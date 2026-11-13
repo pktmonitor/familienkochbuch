@@ -1,0 +1,48 @@
+# 08 – App-Updates, Datenbankmigrationen und Schlüsselkontinuität
+
+## 1. Android-App-Update
+
+Für normale Updates müssen folgende Bedingungen dauerhaft erhalten bleiben:
+- gleiche Android Application ID / Package ID
+- gleicher Signaturschlüssel bzw. kompatible Signatur
+- höhere `versionCode`
+- keine Deinstallation der bisherigen App
+- Datenbank- und Medienpfade stabil halten
+
+Der Signaturschlüssel ist kritisch. Er muss offline und verschlüsselt gesichert werden; nicht in Git oder in Cloud-CI-Geheimnissen ohne bewusstes Sicherheitskonzept ablegen.
+
+## 2. Datenbankmigrationen
+
+- Jede Schemaänderung bekommt eine neue fortlaufende Migration.
+- Migrationen laufen in kontrollierter Reihenfolge.
+- Vor destruktiven Änderungen interne Sicherung plus Empfehlung für externes Backup.
+- Migration möglichst transaktional durchführen.
+- Bei Fehlern Rollback und verständliche Fehlermeldung.
+- Migration nie durch Löschen/Neuerstellung der Datenbank umgehen.
+- Nach Migration Integritätsprüfung und Smoke-Test.
+- Upgrade-Tests von mindestens der vorherigen unterstützten App-Version durchführen.
+
+## 3. Medienmigrationen
+
+- Medienpfade sind relative IDs, keine absoluten Dateisystempfade.
+- Bei Verschlüsselungsänderungen Medien schrittweise migrieren.
+- Alte Datei erst löschen, wenn neue Datei geprüft und Datenbankreferenz aktualisiert ist.
+- Stromausfall/App-Abbruch während Migration berücksichtigen.
+
+## 4. Schlüsselverwaltung
+
+- Keystore-Schlüssel nicht exportieren.
+- Bei Neuinstallation oder Gerätewechsel ist der alte Keystore-Schlüssel nicht automatisch verfügbar.
+- Wiederherstellung auf neuem Gerät erfolgt über passwortgeschütztes Export-/Backupformat, nicht durch Kopieren des alten Keystore-Schlüssels.
+- Schlüsselrotation mit Versionskennung und Recovery-Strategie planen.
+
+## 5. Update-Testfälle
+
+- Update von leerer Datenbank.
+- Update mit vielen Rezepten und Fotos.
+- Update mit Wochenplan und Historie.
+- Update während/kurz nach Dateneingabe.
+- Migration schlägt absichtlich fehl: vorhandene Daten bleiben nutzbar.
+- Signatur/Package ID bleibt gleich.
+- APK lässt sich als Update über bestehende Installation installieren.
+- Keine neue Internetberechtigung im finalen Manifest.

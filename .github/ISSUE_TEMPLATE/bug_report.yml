@@ -1,6 +1,7 @@
 name: Fehler melden
 description: Einen Fehler in der Familienkochbuch-App melden.
 title: "[Fehler]: "
+labels: ["bug"]
 body:
   - type: markdown
     attributes:
@@ -11,14 +12,12 @@ body:
     id: problem
     attributes:
       label: Was ist passiert?
-      description: Beschreibe den Fehler möglichst genau.
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
       label: Wie kann der Fehler reproduziert werden?
-      description: Welche Schritte führen zum Fehler?
     validations:
       required: true
   - type: textarea
@@ -31,7 +30,6 @@ body:
     id: environment
     attributes:
       label: Gerät und App-Version
-      description: Zum Beispiel Android-Version und verwendete App-Version.
   - type: checkboxes
     id: privacy
     attributes:

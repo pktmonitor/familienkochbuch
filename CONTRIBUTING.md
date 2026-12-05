@@ -1,41 +1,34 @@
 # Mitarbeit am Familienkochbuch
 
-Vielen Dank für dein Interesse am Familienkochbuch!
+Vielen Dank für dein Interesse!
 
-## Ideen und Fehler melden
+## Fehler und Ideen
 
-Nutze im GitHub-Repository die Issue-Vorlagen:
-
-- Fehler melden
-- Verbesserung oder neue Funktion vorschlagen
-
-Bitte prüfe vorher, ob es bereits einen entsprechenden Eintrag gibt.
+Nutze die GitHub-Issue-Vorlagen für Fehlerberichte und neue Funktionen.
+Prüfe vorher, ob das Thema bereits gemeldet wurde.
 
 ## Code-Beiträge
 
 1. Repository forken.
-2. Einen eigenen Branch für die Änderung erstellen.
-3. Die Änderung nachvollziehbar und möglichst klein halten.
+2. Eigenen Branch erstellen.
+3. Änderungen nachvollziehbar und möglichst klein halten.
 4. Tests ausführen.
-5. Einen Pull Request mit Beschreibung der Änderung erstellen.
+5. Pull Request mit Beschreibung erstellen.
 
 ## Tests
 
 Im Verzeichnis `app/`:
 
-- `npm install`
+- `npm ci`
 - `npm run test`
 - `npm run build`
 
 ## Datenschutz
 
-Bitte niemals private Familienrezepte, persönliche Daten,
-Passwörter, API-Schlüssel oder Android-Signaturschlüssel
-in Issues oder Pull Requests veröffentlichen.
+Keine privaten Familienrezepte, persönlichen Daten, Passwörter,
+API-Schlüssel oder Android-Signaturschlüssel veröffentlichen.
 
-Screenshots sollten keine persönlichen Informationen enthalten.
+Screenshots dürfen keine persönlichen Informationen enthalten.
 
-## Zusammenarbeit
-
-Vorschläge und Beiträge werden vom Projektverantwortlichen geprüft.
-Ein Anspruch auf Übernahme oder eine bestimmte Reaktionszeit besteht nicht.
+Alle Beiträge werden vom Projektverantwortlichen geprüft.
+Eine Übernahme oder bestimmte Reaktionszeit ist nicht garantiert.

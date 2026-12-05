@@ -65,3 +65,14 @@ eingereicht werden. Für Code-Beiträge gelten die Hinweise in
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Bitte keine privaten Familien- oder Zugangsdaten veröffentlichen.
+
+
+## Lizenz
+
+Copyright (C) 2026 pktmonitor
+
+Dieses Projekt ist unter der GNU General Public License
+Version 3.0 (GPL-3.0-only) lizenziert.
+
+Die vollständigen Lizenzbedingungen stehen in der Datei `LICENSE`.
+Drittanbieter-Komponenten behalten ihre jeweiligen Lizenzbedingungen.

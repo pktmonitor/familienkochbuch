@@ -56,3 +56,12 @@ und verfolgt einen Offline-first-Ansatz.
 
 Das Familienkochbuch wird aktiv weiterentwickelt.
 Technische Details und Funktionen sind in `docs/` dokumentiert.
+
+
+## Feedback und Mitarbeit
+
+Fehlerberichte und Verbesserungsvorschläge können über GitHub Issues
+eingereicht werden. Für Code-Beiträge gelten die Hinweise in
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
+Bitte keine privaten Familien- oder Zugangsdaten veröffentlichen.

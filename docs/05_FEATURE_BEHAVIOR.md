@@ -8,8 +8,19 @@ Formel für numerische Zutatenmengen:
 
 - Mengen ohne numerischen Wert bleiben unverändert.
 - Einheiten werden nicht automatisch ineinander umgerechnet.
-- Anzeige darf sinnvolle Bruchteile/Rundungen verwenden, gespeicherte Rezeptbasis bleibt unverändert.
-- Wiederholtes Verändern der Portionenzahl muss immer von der Originalmenge ausgehen, damit sich keine Rundungsfehler aufaddieren.
+- Gerundete Werte betreffen zunächst ausschließlich die Anzeige.
+- Wiederholte Änderungen werden immer aus den gespeicherten Originalmengen berechnet.
+- Die Portionsauswahl in der Rezeptdetailansicht verändert zunächst nur die Anzeige.
+- Über „Als neuen Rezeptstandard speichern“ werden Portionszahl und proportionale Zutatenmengen ausdrücklich dauerhaft übernommen.
+- Ohne diese Aktion bleiben die ursprüngliche Portionszahl und die gespeicherten Zutatenmengen unverändert.
+
+### Rezeptneuanlage
+
+- Bei der Neuanlage legt der Portionsregler den Rezeptstandard fest.
+- Der Regler beginnt bei 1 bis 5 Personen. Über das Zahnradsymbol lässt sich das Maximum bis auf 20 Personen erhöhen.
+- Zutatenmengen werden exakt so gespeichert, wie sie eingegeben wurden.
+- Eine zusätzliche Eingabe-Portionsbasis und eine automatische Umrechnung beim Speichern gibt es nicht.
+- Beispiel: 400 g Mehl und ein Rezeptstandard von 4 Personen werden genau als 400 g und 4 Personen gespeichert.
 
 ## 2. Wochenplanung
 

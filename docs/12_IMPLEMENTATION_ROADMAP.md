@@ -41,7 +41,7 @@ Diese Roadmap beschreibt die Reihenfolge. Ziel bleibt der gesamte definierte Umf
 - Rezept-CRUD.
 - Zutaten, Einheiten, Schritte und Fotos.
 - Suche, Filter, Favoriten.
-- Portionsskalierung.
+- Portionsskalierung mit ausdrücklich bestätigbarer Übernahme als neuer Rezeptstandard (Unit-Tests vorhanden; Android-Gerätetest offen).
 - PDF-Export.
 
 **Ergebnis:** vollständige Rezeptverwaltung.

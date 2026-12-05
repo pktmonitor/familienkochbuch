@@ -56,11 +56,15 @@ Die konkrete Crypto-Bibliothek, Algorithmen und Parameter werden erst nach einem
 
 ## 6. Android-Backups und Geräteübertragung
 
-- Automatische Cloud-Backups ausschließen.
-- Geräte-zu-Geräte-Übertragung ebenfalls ausdrücklich konfigurieren und testen.
-- `allowBackup` sowie versionsabhängige `dataExtractionRules` und Legacy-Regeln korrekt setzen.
-- Auf echtem Zielgerät testen; Herstellerverhalten kann sich unterscheiden.
-- Die manuelle Export-/Backup-Funktion bleibt davon unabhängig.
+- `android:allowBackup="false"` als Basiseinstellung verwenden.
+- `dataExtractionRules` schließen private Daten sowohl von Cloud-Backups
+  als auch von Geräte-zu-Geräte-Übertragungen aus.
+- `fullBackupContent` enthält ergänzende Ausschlüsse für Android 11 und älter.
+- Die zusammengeführte Release-Manifestdatei vor jeder APK-Freigabe prüfen.
+- Ausschlussregeln auf einem echten Zielgerät kontrollieren; das Verhalten
+  der Gerätehersteller kann abweichen.
+- Die manuelle, passwortgeschützte Export-/Backup-Funktion bleibt davon
+  unabhängig und ist der vorgesehene Sicherungsweg.
 
 ## 7. Import-Sicherheit
 

@@ -15,9 +15,9 @@ Die Navigation soll unten als gut erreichbare Leiste gestaltet sein. Auf breiter
 
 ### Rezeptübersicht
 - Suchfeld oben.
-- Kategorie-Filter: Alle, Suppe, Hauptgericht, Beilage, Sonstiges.
+- Rezeptsammlung nach Abschnitten: Hauptgerichte, Suppen & Vorspeisen, Beilagen und Ohne Kategorie.
 - Lieblingsfilter.
-- Rezeptkarten mit Foto, Name und Kategorie.
+- Rezeptkarten mit großem Foto links, Name und kompakten Angaben rechts; maximal drei Spalten auf großen Displays.
 - Primäre Aktion „Rezept hinzufügen“.
 
 ### Rezeptdetails
@@ -135,3 +135,24 @@ Dialoge nur bei sinnvollen Entscheidungen:
 - Import: Vorschau und Bestätigung obligatorisch.
 - Vollständige Wiederherstellung/Ersetzen vorhandener Daten: deutliche Bestätigung.
 - Normale Navigation und kleinere Textänderungen: keine zusätzliche Bestätigung.
+
+
+## Vollbildansichten für Rezepte
+
+Die Rezeptdetailansicht sowie die Formulare zum Erstellen und Bearbeiten füllen den gesamten verfügbaren Bildschirm. Sie berücksichtigen die Android-Sicherheitsabstände und besitzen eigene Schließen-Aktionen. Die Löschbestätigung bleibt ein kompakter Dialog.
+
+
+## Suche und Filter in der Rezeptübersicht
+
+- Das Suchfeld bleibt dauerhaft sichtbar und durchsucht Namen, Beschreibung, Kategorien und Zutaten.
+- Ein einzelner Filter-Button öffnet und schließt Kategorie-, Favoriten- und Zutatenfilter.
+- Mehrere Zutaten können gleichzeitig ausgewählt werden.
+- Zutaten-Auswahl ist eine Sortierhilfe, kein Ausschlussfilter: Alle sonst passenden Rezepte bleiben sichtbar.
+- Rezepte werden nach der Anzahl übereinstimmender ausgewählter Zutaten absteigend sortiert.
+- Die Rezeptkarte zeigt die Treffer kompakt als `Treffer/ausgewählte Zutaten`, zum Beispiel `3/5` oder `0/5`.
+- Bei gleicher Trefferzahl bleibt die bisherige Reihenfolge erhalten.
+- Kategorie- und Favoritenfilter können mit der Suche und der Zutaten-Sortierung kombiniert werden.
+- Leere Kategorien sind über „Kategorisiz“ filterbar; ältere deutsche Kategorienwerte bleiben gruppiert.
+- Aktive Such- und Filterbedingungen erscheinen als Chips und können einzeln über `×` entfernt werden.
+- „Alle löschen“ setzt die gesamte Auswahl zurück.
+- Die Auswahl von Familienmitgliedern und deren Rezeptvorlieben wird in Phase 4 mit der Familienverwaltung umgesetzt.

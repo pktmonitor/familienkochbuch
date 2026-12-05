@@ -19,3 +19,33 @@ android/.gradle/
 /backups/
 /exports/
 /family-data/
+.aider*
+
+# Familienkochbuch Build-Dateien
+*.apk
+*.aab
+app/android/.gradle/
+app/android/local.properties
+app/android/build/
+app/android/app/build/
+
+# Lokale Entwicklungsartefakte
+/Build-Ergebnis
+/Changes
+/git diff
+/ort -nr | head -n1 | cut -d' ' -f2-)
+/re
+/tatus --short
+/tellt:"
+/Familienkochbuch-debug*.apk
+
+# Alte Prototypen im Hauptverzeichnis
+/android/
+/src/
+/package.json
+/package-lock.json
+/capacitor.config.ts
+/recipe-photo-service.ts
+/recipe-photo-service.spec.ts
+/recipe-repository.ts
+/recipe-repository.spec.ts

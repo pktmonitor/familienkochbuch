@@ -1,45 +1,58 @@
-# Familienkochbuch – Technischer Projektplan
+# Familienkochbuch
 
-**Dokumentationsstand:** 0.1 (Planungsgrundlage, noch kein Programmcode)  
-**Zielplattform:** Android, ein Smartphone pro Installation  
-**Arbeitsprinzip:** Offline-first, lokale Datenhaltung, manueller Datenaustausch
+Ein digitales Familienkochbuch zur Verwaltung von Rezepten,
+Familienvorlieben, Essensplanung und Kochhistorie.
 
-## Wozu dieses Paket dient
+## Funktionen
 
-Dieses Verzeichnis ist die dauerhafte Wissensbasis für die Entwicklung. Es ersetzt nicht den Quellcode und ist auch kein einzelner Riesenprompt. Die KI soll jeweils nur die Dokumente lesen, die für die aktuelle Aufgabe nötig sind.
+- Rezepte anlegen, bearbeiten und organisieren
+- Zutaten und Rezeptbilder verwalten
+- Familienmitglieder und Essensvorlieben berücksichtigen
+- Wochenplanung und Tagesübersicht
+- Zufällige Essensvorschläge mit Shuffle
+- Kochhistorie mit automatischem Tagesabschluss
+- Lokale Datenspeicherung
 
-## Dokumente
+## Technologien
 
-- `AGENTS.md` – dauerhafte Regeln für KI-Coding-Agenten
-- `docs/00_SCOPE.md` – verbindlicher Funktionsumfang und Ausschlüsse
-- `docs/01_ARCHITECTURE.md` – Architektur und technische Bausteine
-- `docs/02_DATABASE.md` – vorgeschlagenes Datenmodell
-- `docs/03_SCREENS_UX.md` – Navigation, Seiten und Bedienabläufe
-- `docs/04_DESIGN_SYSTEM.md` – warmes Design und responsive Regeln
-- `docs/05_FEATURE_BEHAVIOR.md` – genaue Funktionsregeln für Planer, Shuffle, Historie und Vorrat
-- `docs/06_PRIVACY_SECURITY.md` – Datenschutz, Bedrohungsmodell und Grenzen
-- `docs/07_IMPORT_EXPORT_BACKUP.md` – Austauschdateien, Backup und Wiederherstellung
-- `docs/08_UPDATES_MIGRATIONS.md` – App-Updates und Datenbankmigrationen
-- `docs/09_TEST_PLAN.md` – Teststrategie und Abnahmekriterien
-- `docs/10_AI_WORKFLOW_GIT.md` – lokaler KI-Arbeitsablauf und Git/GitHub
-- `docs/11_DECISIONS_OPEN_QUESTIONS.md` – getroffene Vorschläge und offene Entscheidungen
-- `docs/12_IMPLEMENTATION_ROADMAP.md` – empfohlene Entwicklungsreihenfolge
-- `docs/13_REFERENCE.md` – offizielle technische Referenzen zur erneuten Prüfung
-- `docs/features/` – Platz für detaillierte Spezifikationen einzelner Funktionen
-- `templates/TASK_TEMPLATE.md` – Vorlage für einzelne KI-Aufgaben
+- Vue 3
+- TypeScript
+- Vite
+- Capacitor
+- SQLite
+- Vitest
 
-## Wichtig: Status der technischen Entscheidungen
+## Projektstruktur
 
-Die fachlichen Anforderungen sind aus dem Gespräch übernommen. Einige technische Entscheidungen sind als **Vorschlag** markiert und müssen vor dem Projektstart anhand des tatsächlichen Android-Smartphones und eines kleinen technischen Prototyps geprüft werden. Insbesondere SQLite-Plugin, SQLCipher, Schlüsselverwaltung und Foto-Verschlüsselung dürfen nicht nur auf dem Papier beschlossen werden.
+- `app/` – eigentliche Anwendung
+- `app/src/` – Vue-Komponenten und Anwendungslogik
+- `app/src/services/` – Datenbank und Fachlogik
+- `app/android/` – Android-Projekt
+- `docs/` – technische und fachliche Dokumentation
+- `templates/` – Entwicklungsvorlagen
+- `AGENTS.md` – Arbeitsanweisungen für Coding-Agenten
 
-## Erste Verwendung
+## Entwicklung
 
-1. Dieses Verzeichnis als Projektordner verwenden.
-2. `AGENTS.md` als dauerhafte Arbeitsanweisung für den Coding-Agenten einrichten.
-3. Vor jeder Aufgabe `docs/11_DECISIONS_OPEN_QUESTIONS.md` und die betroffenen Fach-/Technikdokumente prüfen.
-4. Erst nach dem technischen Prototyp die konkreten Paketversionen festlegen.
-5. Jede abgeschlossene Aufgabe testen und dokumentieren.
+Im Ordner `app/` ausführen:
+`npm install`, `npm run test` und `npm run build`.
 
-## Nicht enthalten
+## Android-Debug-APK
 
-Dies ist ein Planungspaket. Es enthält noch keine fertige App, keine APK, keine installierbaren Abhängigkeiten und keine persönliche Rezeptdatenbank.
+Im Ordner `app/` zunächst `npx cap sync android` ausführen.
+Danach in `app/android/` den Befehl `./gradlew assembleDebug` ausführen.
+
+Die APK liegt anschließend unter:
+`app/android/app/build/outputs/apk/debug/app-debug.apk`
+
+Private Signaturschlüssel gehören nicht in dieses Repository.
+
+## Datenschutz
+
+Die Anwendung verwendet eine lokale SQLite-Datenbank
+und verfolgt einen Offline-first-Ansatz.
+
+## Projektstatus
+
+Das Familienkochbuch wird aktiv weiterentwickelt.
+Technische Details und Funktionen sind in `docs/` dokumentiert.

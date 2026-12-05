@@ -1,0 +1,447 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  db: {
+    isDBOpen: vi.fn(),
+    open: vi.fn(),
+    execute: vi.fn(),
+    run: vi.fn(),
+    query: vi.fn(),
+  },
+  sqlite: {
+    isInConfigEncryption: vi.fn(),
+    isSecretStored: vi.fn(),
+    isConnection: vi.fn(),
+    createConnection: vi.fn(),
+    retrieveConnection: vi.fn(),
+    addUpgradeStatement: vi.fn(),
+    closeConnection: vi.fn(),
+  },
+  state: {
+    userVersion: 8,
+    hasArchivedAt: true,
+    hasCompletionType: false,
+  },
+}));
+
+vi.mock('@capacitor-community/sqlite', () => ({
+  CapacitorSQLite: {},
+  SQLiteConnection: vi.fn(function SQLiteConnectionMock() {
+    return mocks.sqlite;
+  }),
+}));
+
+let service: import('./database-service').DatabaseService;
+
+beforeEach(async () => {
+  vi.resetModules();
+  vi.clearAllMocks();
+
+  mocks.state.userVersion = 8;
+  mocks.state.hasArchivedAt = true;
+  mocks.state.hasCompletionType = false;
+
+  const { DatabaseService } = await import('./database-service');
+  service = DatabaseService.getInstance();
+
+  mocks.sqlite.isInConfigEncryption.mockResolvedValue({ result: true });
+  mocks.sqlite.isSecretStored.mockResolvedValue({ result: true });
+  mocks.sqlite.isConnection.mockResolvedValue({ result: false });
+  mocks.sqlite.createConnection.mockResolvedValue(mocks.db);
+  mocks.sqlite.addUpgradeStatement.mockResolvedValue(undefined);
+
+  mocks.db.isDBOpen.mockResolvedValue({ result: false });
+  mocks.db.open.mockResolvedValue(undefined);
+  mocks.db.execute.mockImplementation(async (statement: string) => {
+    const versionMatch = statement.match(
+      /PRAGMA\s+user_version\s*=\s*(\d+)/i
+    );
+
+    if (versionMatch) {
+      mocks.state.userVersion = Number(versionMatch[1]);
+    }
+
+    if (/ALTER TABLE recipes ADD COLUMN archived_at/i.test(statement)) {
+      mocks.state.hasArchivedAt = true;
+    }
+
+    if (/ALTER TABLE cooking_events ADD COLUMN completion_type/i.test(statement)) {
+      mocks.state.hasCompletionType = true;
+    }
+
+    return { changes: { changes: 0 } };
+  });
+
+  mocks.db.run.mockResolvedValue({ changes: { changes: 1 } });
+
+  mocks.db.query.mockImplementation(async (statement: string) => {
+    if (/PRAGMA\s+user_version/i.test(statement)) {
+      return {
+        values: [{ user_version: mocks.state.userVersion }],
+      };
+    }
+
+    if (/PRAGMA\s+table_info\s*\(\s*recipes\s*\)/i.test(statement)) {
+      return {
+        values: [
+          { name: 'id' },
+          { name: 'name' },
+          ...(mocks.state.hasArchivedAt
+            ? [{ name: 'archived_at' }]
+            : []),
+        ],
+      };
+    }
+
+    if (/PRAGMA\s+table_info\s*\(\s*cooking_events\s*\)/i.test(statement)) {
+      return {
+        values: [
+          { name: 'id' },
+          { name: 'recipe_id' },
+          ...(mocks.state.hasCompletionType
+            ? [{ name: 'completion_type' }]
+            : []),
+        ],
+      };
+    }
+
+    return { values: [] };
+  });
+});
+
+describe('DatabaseService – Migration Version 9', () => {
+  it('registriert das Upgrade vor dem Verbindungsaufbau', async () => {
+    await service.getDatabase();
+
+    const [name, upgrades] =
+      mocks.sqlite.addUpgradeStatement.mock.calls[0] as unknown as [
+        string,
+        { toVersion: number; statements: string[] }[],
+      ];
+
+    expect(name).toBe('familienkochbuch');
+    expect(upgrades[0].toVersion).toBe(2);
+    expect(upgrades[0].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS media_assets',
+    );
+    expect(upgrades).toHaveLength(6);
+    expect(upgrades[1].toVersion).toBe(3);
+    expect(upgrades[1].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS family_members',
+    );
+    expect(upgrades[1].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS member_recipe_preferences',
+    );
+    expect(upgrades[2].toVersion).toBe(4);
+    expect(upgrades[2].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS weekly_plans',
+    );
+    expect(upgrades[2].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS weekly_plan_days',
+    );
+    expect(upgrades[2].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS weekly_plan_attendees',
+    );
+    expect(upgrades[2].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS planned_items',
+    );
+    expect(upgrades[3].toVersion).toBe(5);
+    expect(upgrades[3].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS planned_item_attendees',
+    );
+    expect(upgrades[3].statements.join('\n')).toContain(
+      'idx_planned_item_attendees_item',
+    );
+    expect(upgrades[3].statements.join('\n')).toContain(
+      'INSERT OR IGNORE INTO planned_item_attendees',
+    );
+    expect(upgrades[4].toVersion).toBe(6);
+    expect(upgrades[4].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS cooking_events',
+    );
+    expect(upgrades[4].statements.join('\n')).toContain(
+      'idx_cooking_events_recipe_cooked_at',
+    );
+    expect(upgrades[4].statements.join('\n')).toContain(
+      'idx_cooking_events_planned_item',
+    );
+    expect(upgrades[5].toVersion).toBe(7);
+    expect(upgrades[5].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS weekly_shuffle_confirmations',
+    );
+
+    expect(
+      mocks.sqlite.addUpgradeStatement.mock.invocationCallOrder[0],
+    ).toBeLessThan(
+      mocks.sqlite.createConnection.mock.invocationCallOrder[0],
+    );
+
+    expect(mocks.sqlite.createConnection).toHaveBeenCalledWith(
+      'familienkochbuch',
+      true,
+      'secret',
+      9,
+      false,
+    );
+  });
+
+  it('stellt die Medientabelle im allgemeinen Schema sicher', async () => {
+    await service.getDatabase();
+
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining('CREATE TABLE IF NOT EXISTS media_assets'),
+    );
+  });
+
+  it('stellt die Familientabellen im allgemeinen Schema sicher', async () => {
+    await service.getDatabase();
+
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining('CREATE TABLE IF NOT EXISTS family_members'),
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining('CREATE TABLE IF NOT EXISTS member_recipe_preferences'),
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining('idx_member_recipe_preferences_recipe_id'),
+    );
+  });
+
+  it('trägt Version 2 in schema_migrations ein', async () => {
+    await service.getDatabase();
+
+    expect(mocks.db.run).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT OR IGNORE INTO schema_migrations'),
+      [2, 'Add media assets', expect.any(String)],
+    );
+  });
+
+  it('stellt die Wochenplantabellen im allgemeinen Schema sicher', async () => {
+    await service.getDatabase();
+
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining('CREATE TABLE IF NOT EXISTS weekly_plans'),
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining('CREATE TABLE IF NOT EXISTS weekly_plan_days'),
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining('CREATE TABLE IF NOT EXISTS weekly_plan_attendees'),
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining('CREATE TABLE IF NOT EXISTS planned_items'),
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining('idx_planned_items_active_slot'),
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining('CREATE TABLE IF NOT EXISTS planned_item_attendees'),
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining('idx_planned_item_attendees_item'),
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining('CREATE TABLE IF NOT EXISTS cooking_events'),
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining('idx_cooking_events_recipe_cooked_at'),
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining('idx_cooking_events_planned_item'),
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining(
+        'CREATE TABLE IF NOT EXISTS weekly_shuffle_confirmations',
+      ),
+    );
+  });
+
+  it('trägt Version 3 in schema_migrations ein', async () => {
+    await service.getDatabase();
+
+    expect(mocks.db.run).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT OR IGNORE INTO schema_migrations'),
+      [3, 'Add family members and recipe preferences', expect.any(String)],
+    );
+  });
+
+  it('trägt Version 4 in schema_migrations ein', async () => {
+    await service.getDatabase();
+
+    expect(mocks.db.run).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT OR IGNORE INTO schema_migrations'),
+      [4, 'Add weekly plans and daily attendees', expect.any(String)],
+    );
+  });
+
+  it('trägt Version 5 in schema_migrations ein', async () => {
+    await service.getDatabase();
+
+    expect(mocks.db.run).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT OR IGNORE INTO schema_migrations'),
+      [5, 'Add individual planned item attendees', expect.any(String)],
+    );
+  });
+
+  it('trägt Version 6 in schema_migrations ein', async () => {
+    await service.getDatabase();
+
+    expect(mocks.db.run).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT OR IGNORE INTO schema_migrations'),
+      [6, 'Add cooking history events', expect.any(String)],
+    );
+  });
+
+  it('trägt Version 7 in schema_migrations ein', async () => {
+    await service.getDatabase();
+
+    expect(mocks.db.run).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT OR IGNORE INTO schema_migrations'),
+      [7, 'Add weekly shuffle confirmations', expect.any(String)],
+    );
+  });
+
+  it('trägt Version 8 in schema_migrations ein', async () => {
+    await service.getDatabase();
+
+    expect(mocks.db.run).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT OR IGNORE INTO schema_migrations'),
+      [8, 'Add archived recipes', expect.any(String)],
+    );
+  });
+
+  it('trägt Version 9 in schema_migrations ein', async () => {
+    await service.getDatabase();
+
+    expect(mocks.db.run).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT OR IGNORE INTO schema_migrations'),
+      [9, 'Distinguish cooked and auto-archived events', expect.any(String)],
+    );
+  });
+
+  it('ergänzt completion_type bei einer bestehenden Version-8-Datenbank', async () => {
+    mocks.state.userVersion = 8;
+    mocks.state.hasArchivedAt = true;
+    mocks.state.hasCompletionType = false;
+
+    await service.getDatabase();
+
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      "ALTER TABLE cooking_events ADD COLUMN completion_type TEXT NOT NULL DEFAULT 'cooked' CHECK (completion_type IN ('cooked', 'auto_archived'));",
+    );
+
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      'PRAGMA user_version = 9;',
+    );
+
+    expect(mocks.db.execute).not.toHaveBeenCalledWith(
+      'ALTER TABLE recipes ADD COLUMN archived_at TEXT;',
+    );
+  });
+
+  it('ergänzt Archiv- und Abschlussfelder bei einer bestehenden Version-7-Datenbank', async () => {
+    mocks.state.userVersion = 7;
+    mocks.state.hasArchivedAt = false;
+    mocks.state.hasCompletionType = false;
+
+    await service.getDatabase();
+
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      'ALTER TABLE recipes ADD COLUMN archived_at TEXT;',
+    );
+
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      "ALTER TABLE cooking_events ADD COLUMN completion_type TEXT NOT NULL DEFAULT 'cooked' CHECK (completion_type IN ('cooked', 'auto_archived'));",
+    );
+
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      'PRAGMA user_version = 9;',
+    );
+  });
+
+  it('öffnet keine Verbindung bei fehlgeschlagener Registrierung', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.sqlite.addUpgradeStatement.mockRejectedValueOnce(
+      new Error('Registrierung fehlgeschlagen'),
+    );
+
+    await expect(service.getDatabase()).rejects.toThrow(
+      'Registrierung fehlgeschlagen',
+    );
+
+    expect(mocks.sqlite.createConnection).not.toHaveBeenCalled();
+  });
+
+  it('aktualisiert user_version bei einer wiederverwendeten Version-5-Verbindung', async () => {
+    mocks.sqlite.isConnection.mockResolvedValue({ result: true });
+    mocks.sqlite.retrieveConnection.mockResolvedValue(mocks.db);
+    mocks.db.isDBOpen.mockResolvedValue({ result: true });
+
+    mocks.state.userVersion = 5;
+    mocks.state.hasArchivedAt = false;
+
+    await service.getDatabase();
+
+    expect(mocks.sqlite.retrieveConnection).toHaveBeenCalledWith(
+      'familienkochbuch',
+      false,
+    );
+
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT OR IGNORE INTO planned_item_attendees'),
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining('CREATE TABLE IF NOT EXISTS cooking_events'),
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining(
+        'CREATE TABLE IF NOT EXISTS weekly_shuffle_confirmations',
+      ),
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      'PRAGMA user_version = 9;',
+    );
+
+    expect(mocks.db.query).toHaveBeenCalledTimes(4);
+  });
+
+  it('wiederholt den Teilnehmer-Backfill beim Upgrade von Version 6 nicht', async () => {
+    mocks.sqlite.isConnection.mockResolvedValue({ result: true });
+    mocks.sqlite.retrieveConnection.mockResolvedValue(mocks.db);
+    mocks.db.isDBOpen.mockResolvedValue({ result: true });
+
+    mocks.state.userVersion = 6;
+    mocks.state.hasArchivedAt = false;
+
+    await service.getDatabase();
+
+    expect(mocks.db.execute).not.toHaveBeenCalledWith(
+      expect.stringContaining('INSERT OR IGNORE INTO planned_item_attendees'),
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining(
+        'CREATE TABLE IF NOT EXISTS weekly_shuffle_confirmations',
+      ),
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      'PRAGMA user_version = 9;',
+    );
+    expect(mocks.db.query).toHaveBeenCalledTimes(4);
+  });
+
+  it('verändert keine Datenbank mit einer unbekannten neueren Version', async () => {
+    mocks.sqlite.isConnection.mockResolvedValue({ result: true });
+    mocks.sqlite.retrieveConnection.mockResolvedValue(mocks.db);
+    mocks.db.isDBOpen.mockResolvedValue({ result: true });
+
+    mocks.state.userVersion = 10;
+
+    await expect(service.getDatabase()).rejects.toThrow(
+      'neuer als die unterstützte Version',
+    );
+
+    expect(mocks.db.execute).not.toHaveBeenCalled();
+    expect(mocks.db.run).not.toHaveBeenCalled();
+  });
+
+});

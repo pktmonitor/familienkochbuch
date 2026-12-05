@@ -10,7 +10,7 @@ Eine einfache, warm gestaltete Android-App für Familienrezepte, Wochenplanung, 
 Jedes Rezept kann enthalten:
 - Name
 - Hauptfoto des fertigen Gerichts
-- Kategorie: Suppe, Hauptgericht, Beilage oder Sonstiges
+- Kategorie: Hauptgericht, Suppe / Vorspeise oder Beilage; optional ohne Kategorie
 - Zutaten mit Menge und Einheit
 - Zubereitungstext
 - Standard-Portionsgröße
@@ -40,7 +40,7 @@ Funktionen: anlegen, ansehen, bearbeiten, löschen, suchen, nach Kategorie/Zutat
 - Drei gleichzeitige Vorschläge A, B und C.
 - Jeder Vorschlag kann – abhängig von der verfügbaren Auswahl – Suppe, Hauptgericht und Beilage enthalten.
 - Einen Vorschlag einzeln annehmen oder neu mischen.
-- Nur eine Kategorie eines Vorschlags neu mischen (Suppe, Hauptgericht oder Beilage).
+- Nur eine Kategorie eines Vorschlags neu mischen (Hauptgericht, Suppe / Vorspeise oder Beilage).
 - Bereits bestätigte Vorschläge bleiben gesperrt und werden nicht überschrieben.
 - Kein Vorschlag wird ohne Bestätigung in den Wochenplan eingetragen.
 - Familienmitglieder, die ein Rezept nicht mögen, werden bei Vorschlägen berücksichtigt.

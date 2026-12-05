@@ -17,7 +17,7 @@
 - `name` TEXT NOT NULL
 - `category` TEXT NOT NULL CHECK IN (`soup`, `main`, `side`, `other`)
 - `main_photo_id` TEXT NULL REFERENCES `media_assets(id)`
-- `default_servings` REAL NOT NULL DEFAULT 4
+- `default_servings` REAL NOT NULL DEFAULT 5
 - `is_favorite` INTEGER NOT NULL DEFAULT 0
 - `created_at`, `updated_at` TEXT NOT NULL
 - optional `deleted_at` nur falls Soft-Delete später begründet wird; nicht ohne Bedarf einführen

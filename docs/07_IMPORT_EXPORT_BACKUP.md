@@ -93,3 +93,22 @@ Optionale personenbezogene Bereiche standardmäßig nicht ungefragt mitexportier
 ## 9. Datenschutz beim Teilen
 
 Die App selbst benötigt keine Internetberechtigung. Wählt der Nutzer jedoch eine Online-App im Android-Teilen-Menü, wird die Datei über diesen Dienst versendet. Für möglichst lokale Übergabe USB oder Offline-Dateiübertragung nutzen.
+
+
+## 10. Android-Systembackups
+
+Automatische Android-Systembackups und Geräteübertragungen sind für die App
+nicht der vorgesehene Sicherungsweg.
+
+Die Android-Konfiguration verwendet:
+- `android:allowBackup="false"`
+- `@xml/data_extraction_rules` mit Ausschlüssen für Cloud-Backup und
+  Geräte-zu-Geräte-Übertragung
+- `@xml/backup_rules` als Legacy-Regeln für ältere Android-Versionen
+
+Die Regeln schließen die privaten Datei-, Datenbank- und Einstellungsbereiche
+aus. Fotos liegen zusätzlich unter `noBackupFilesDir`.
+
+Die manuelle Export-/Backup-Funktion bleibt davon unabhängig. Die endgültige
+Konfiguration muss im zusammengeführten Android-Manifest und auf dem Zielgerät
+überprüft werden.

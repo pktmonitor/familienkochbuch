@@ -99,29 +99,77 @@ describe('Shuffle-Service', () => {
     }
   });
 
-  it('schließt ein Rezept aus, das ein Familienmitglied nicht mag', () => {
+  it('schließt jedes Rezept aus, das eine berücksichtigte Person nicht mag, und lässt gemochte sowie neutrale zu', () => {
+    const threeMains: TestRecipe[] = [
+      { id: 'liked-main', name: 'Beliebtes Gericht', category: 'Hauptgericht' },
+      { id: 'neutral-main', name: 'Neutrales Gericht', category: 'Hauptgericht' },
+      { id: 'disliked-main', name: 'Nicht gemochtes Gericht', category: 'Hauptgericht' },
+    ];
+
     const preferences = [
       {
         member_id: 'member-1',
-        recipe_id: 'm1',
+        recipe_id: 'liked-main',
         preference: 'likes' as const,
       },
       {
         member_id: 'member-2',
-        recipe_id: 'm1',
+        recipe_id: 'disliked-main',
         preference: 'dislikes' as const,
       },
     ];
 
-    const proposals = createShuffleProposals(
-      recipes,
-      ['member-1', 'member-2'],
-      preferences,
-      { seed: 10 },
-    );
+    let likedHits = 0;
+    let neutralHits = 0;
 
-    for (const proposal of proposals) {
-      expect(proposal.slots.main?.id).not.toBe('m1');
+    for (let seed = 1; seed <= 40; seed += 1) {
+      const proposal = createShuffleProposals(
+        threeMains,
+        ['member-1', 'member-2'],
+        preferences,
+        { seed },
+      )[0];
+
+      expect(proposal.slots.main?.id).not.toBe('disliked-main');
+      if (proposal.slots.main?.id === 'liked-main') likedHits += 1;
+      if (proposal.slots.main?.id === 'neutral-main') neutralHits += 1;
+    }
+
+    expect(likedHits).toBeGreaterThan(0);
+    expect(neutralHits).toBeGreaterThan(0);
+  });
+
+  it('berücksichtigt nur ausgewählte Familienmitglieder und ignoriert Dislikes nicht ausgewählter Personen', () => {
+    const twoMains: TestRecipe[] = [
+      { id: 'm1', name: 'Gemüseauflauf', category: 'Hauptgericht' },
+      { id: 'm2', name: 'Linsenpfanne', category: 'Hauptgericht' },
+    ];
+
+    const preferences = [
+      // Nicht ausgewählte Person mag m1 nicht:
+      {
+        member_id: 'member-unselected',
+        recipe_id: 'm1',
+        preference: 'dislikes' as const,
+      },
+      // Ausgewählte Person mag m2 nicht:
+      {
+        member_id: 'member-selected',
+        recipe_id: 'm2',
+        preference: 'dislikes' as const,
+      },
+    ];
+
+    for (let seed = 1; seed <= 10; seed += 1) {
+      const proposal = createShuffleProposals(
+        twoMains,
+        ['member-selected'],
+        preferences,
+        { seed },
+      )[0];
+
+      expect(proposal.slots.main?.id).toBe('m1');
+      expect(proposal.unavailableReasons.main).toBeUndefined();
     }
   });
 
@@ -148,7 +196,7 @@ describe('Shuffle-Service', () => {
     expect(proposal.unavailableReasons.main).toBeUndefined();
   });
 
-  it('meldet, wenn alle Rezepte einer Kategorie abgelehnt werden', () => {
+  it('meldet excluded-by-family-preferences, wenn alle Rezepte einer Kategorie abgelehnt wurden', () => {
     const mainRecipes = recipes.filter(
       recipe => recipe.category === 'Ana Yemek' ||
         recipe.category === 'Hauptgericht',

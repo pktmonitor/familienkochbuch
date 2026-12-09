@@ -480,6 +480,42 @@ describe('WeeklyPlanRepository', () => {
     expect(mocks.db.rollbackTransaction).not.toHaveBeenCalled();
   });
 
+  it('löscht beim bestätigten Überschreiben alte geplante Gerichte des Tages ohne gekochte Einträge zu berühren', async () => {
+    mocks.db.query
+      .mockResolvedValueOnce({
+        values: [{ week_start_date: '2026-11-30' }],
+      })
+      .mockResolvedValueOnce({
+        values: [{ id: 'day-1' }],
+      })
+      .mockResolvedValueOnce({
+        values: [],
+      });
+
+    await repository.saveDayMenu(
+      'p1',
+      '2026-11-30',
+      [{
+        slot: 'main',
+        recipeId: 'recipe-new',
+        servings: 4,
+        memberIds: [],
+      }],
+      'B',
+      true,
+    );
+
+    const deletePlannedCall = mocks.db.run.mock.calls.find(
+      ([sql]) =>
+        String(sql).includes('DELETE FROM planned_items') &&
+        String(sql).includes("status = 'planned'"),
+    );
+
+    expect(deletePlannedCall).toBeDefined();
+    expect(deletePlannedCall?.[1]).toEqual(['2026-11-30']);
+    expect(mocks.db.commitTransaction).toHaveBeenCalledTimes(1);
+  });
+
   it('weist doppelte Slots zurück, bevor eine Datenbankverbindung geöffnet wird', async () => {
     await expect(
       repository.saveDayMenu('p1', '2026-11-30', [

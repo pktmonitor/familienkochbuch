@@ -560,8 +560,95 @@ describe('CookingHistoryRepository', () => {
   it('weist ein ungültiges Historienlimit zurück', async () => {
     await expect(
       repository.getRecentHistory(0),
-    ).rejects.toThrow('zwischen 1 und 500');
+    ).rejects.toThrow('größer als 0');
 
     expect(mocks.getDatabase).not.toHaveBeenCalled();
+  });
+
+  it('erlaubt unbegrenzte Abfragen sowie Limits über 500 Einträge', async () => {
+    mocks.db.query
+      .mockResolvedValueOnce({ values: [] })
+      .mockResolvedValueOnce({ values: [] });
+
+    await repository.getRecentHistory();
+    expect(String(mocks.db.query.mock.calls[0][0])).not.toContain('LIMIT ?');
+
+    await repository.getRecentHistory(1200);
+    expect(String(mocks.db.query.mock.calls[1][0])).toContain('LIMIT ?');
+    expect(mocks.db.query.mock.calls[1][1]).toEqual([1200]);
+  });
+
+  it('lädt Ereignisse für einen Datumsbereich und unterstützt Rezeptsuche', async () => {
+    mocks.db.query
+      .mockResolvedValueOnce({ values: [] })
+      .mockResolvedValueOnce({ values: [] });
+
+    await repository.getHistoryByDateRange(
+      '2026-12-01T00:00:00.000Z',
+      '2027-01-01T00:00:00.000Z',
+    );
+    expect(String(mocks.db.query.mock.calls[0][0])).toContain('e.cooked_at >= ? AND e.cooked_at < ?');
+    expect(mocks.db.query.mock.calls[0][1]).toEqual([
+      '2026-12-01T00:00:00.000Z',
+      '2027-01-01T00:00:00.000Z',
+    ]);
+
+    await repository.searchHistory(' Linsensuppe ');
+    expect(String(mocks.db.query.mock.calls[1][0])).toContain('r.name LIKE ? COLLATE NOCASE');
+    expect(mocks.db.query.mock.calls[1][1]).toEqual(['%Linsensuppe%']);
+  });
+
+  it('liefert Kochhäufigkeiten je Rezept ohne auto_archived-Einträge', async () => {
+    mocks.db.query.mockResolvedValueOnce({
+      values: [
+        {
+          recipe_id: 'r1',
+          recipe_name: 'Kässpätzle',
+          cooked_count: '4',
+          last_cooked_at: '2026-12-05T18:00:00.000Z',
+        },
+      ],
+    });
+
+    const stats = await repository.getRecipeCookingStats();
+    expect(stats).toEqual([
+      {
+        recipe_id: 'r1',
+        recipe_name: 'Kässpätzle',
+        cooked_count: 4,
+        last_cooked_at: '2026-12-05T18:00:00.000Z',
+      },
+    ]);
+    expect(String(mocks.db.query.mock.calls[0][0])).toContain("e.completion_type = 'cooked'");
+  });
+
+  it('speichert optionales Kochfoto als Media-Asset bei markPlannedItemCooked', async () => {
+    mocks.db.query.mockResolvedValueOnce({
+      values: [{ id: 'plan-1', recipe_id: 'recipe-1', servings: 4, status: 'planned' }],
+    });
+
+    await repository.markPlannedItemCooked('plan-1', {
+      cookedByMemberId: 'member-1',
+      photoAsset: {
+        mediaId: 'cook-photo-1',
+        relativePath: 'media/cook-photo-1.fkm',
+        mimeType: 'image/jpeg',
+        byteSize: 2048,
+        sha256: 'abc',
+        encryptionVersion: 1,
+      },
+    });
+
+    expect(mocks.db.run).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT OR IGNORE INTO media_assets'),
+      expect.arrayContaining(['cook-photo-1', 'media/cook-photo-1.fkm']),
+      false,
+    );
+    expect(mocks.db.run).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO cooking_events'),
+      expect.arrayContaining(['recipe-1', 'plan-1', 'member-1', 'cook-photo-1']),
+      false,
+    );
+    expect(mocks.db.commitTransaction).toHaveBeenCalledTimes(1);
   });
 });

@@ -450,4 +450,23 @@ export class RecipeRepository {
       [archivedAt, archivedAt, id]
     );
   }
+
+  /**
+   * Stellt ein archiviertes Rezept wieder in die aktive Sammlung her.
+   */
+  public async unarchive(id: string): Promise<void> {
+    if (!id.trim()) {
+      throw new Error('Die Rezept-ID darf nicht leer sein.');
+    }
+
+    const db = await this.connection();
+    const updatedAt = new Date().toISOString();
+
+    await db.run(
+      `UPDATE recipes
+       SET archived_at = NULL, updated_at = ?
+       WHERE id = ? AND archived_at IS NOT NULL`,
+      [updatedAt, id]
+    );
+  }
 }

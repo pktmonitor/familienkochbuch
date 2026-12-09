@@ -1,11 +1,13 @@
+import { Capacitor } from '@capacitor/core';
 import {
   CapacitorSQLite,
   SQLiteConnection,
-  type SQLiteDBConnection,
+  type ISQLiteDBConnection,
 } from '@capacitor-community/sqlite';
+import { WebSQLiteConnection } from './web-sqlite-connection';
 
 const DATABASE_NAME = 'familienkochbuch';
-const DATABASE_VERSION = 9;
+const DATABASE_VERSION = 11;
 
 const MEDIA_ASSETS_SCHEMA = `
   CREATE TABLE IF NOT EXISTS media_assets (
@@ -155,6 +157,11 @@ const COOKING_EVENTS_RECIPE_DATE_INDEX = `
   ON cooking_events(recipe_id, cooked_at DESC);
 `;
 
+const COOKING_EVENTS_DATE_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_cooking_events_cooked_at
+  ON cooking_events(cooked_at DESC, created_at DESC);
+`;
+
 const COOKING_EVENTS_PLANNED_ITEM_INDEX = `
   CREATE UNIQUE INDEX IF NOT EXISTS idx_cooking_events_planned_item
   ON cooking_events(planned_item_id)
@@ -172,6 +179,94 @@ const WEEKLY_SHUFFLE_CONFIRMATIONS_SCHEMA = `
   );
 `;
 
+const STORAGE_LOCATIONS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS storage_locations (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+    parent_id TEXT,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    photo_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (parent_id)
+      REFERENCES storage_locations(id) ON DELETE RESTRICT,
+    FOREIGN KEY (photo_id)
+      REFERENCES media_assets(id) ON DELETE SET NULL
+  );
+`;
+
+const STORAGE_LOCATIONS_PARENT_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_storage_locations_parent
+  ON storage_locations(parent_id, sort_order, name);
+`;
+
+const PANTRY_ITEMS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS pantry_items (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+    normalized_name TEXT NOT NULL,
+    quantity REAL CHECK (quantity IS NULL OR quantity >= 0),
+    unit TEXT NOT NULL DEFAULT '',
+    storage_location_id TEXT,
+    product_photo_id TEXT,
+    best_before_date TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (storage_location_id)
+      REFERENCES storage_locations(id) ON DELETE SET NULL,
+    FOREIGN KEY (product_photo_id)
+      REFERENCES media_assets(id) ON DELETE SET NULL
+  );
+`;
+
+const PANTRY_ITEMS_NAME_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_pantry_items_normalized_name
+  ON pantry_items(normalized_name);
+`;
+
+const PANTRY_ITEMS_LOCATION_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_pantry_items_location
+  ON pantry_items(storage_location_id);
+`;
+
+const APP_SETTINGS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY NOT NULL,
+    value_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+`;
+
+const WEEK_TEMPLATES_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS week_templates (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+`;
+
+const WEEK_TEMPLATE_ITEMS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS week_template_items (
+    id TEXT PRIMARY KEY NOT NULL,
+    template_id TEXT NOT NULL,
+    day_offset INTEGER NOT NULL CHECK (day_offset >= 0 AND day_offset <= 6),
+    slot TEXT NOT NULL CHECK (slot IN ('soup', 'main', 'side')),
+    recipe_id TEXT NOT NULL,
+    servings REAL NOT NULL CHECK (servings > 0),
+    FOREIGN KEY (template_id)
+      REFERENCES week_templates(id) ON DELETE CASCADE,
+    FOREIGN KEY (recipe_id)
+      REFERENCES recipes(id) ON DELETE CASCADE,
+    UNIQUE (template_id, day_offset, slot)
+  );
+`;
+
+const WEEK_TEMPLATE_ITEMS_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_week_template_items_template
+  ON week_template_items(template_id, day_offset);
+`;
+
 const PLANNED_ITEM_ATTENDEES_BACKFILL = `
   INSERT OR IGNORE INTO planned_item_attendees
     (id, planned_item_id, member_id)
@@ -187,10 +282,18 @@ const PLANNED_ITEM_ATTENDEES_BACKFILL = `
 export class DatabaseService {
   private static instance: DatabaseService;
   private readonly sqlite = new SQLiteConnection(CapacitorSQLite);
-  private db: SQLiteDBConnection | null = null;
+  private db: ISQLiteDBConnection | null = null;
   private initPromise: Promise<void> | null = null;
 
   private constructor() {}
+
+  private isWebRuntime(): boolean {
+    return (
+      Capacitor.getPlatform() === 'web' &&
+      typeof window !== 'undefined' &&
+      !import.meta.env.VITEST
+    );
+  }
 
   public static getInstance(): DatabaseService {
     if (!DatabaseService.instance) {
@@ -231,6 +334,14 @@ export class DatabaseService {
   }
 
   private async openDatabase(): Promise<void> {
+    if (this.isWebRuntime()) {
+      const webConnection = new WebSQLiteConnection(DATABASE_NAME, false);
+      await webConnection.open();
+      await this.prepareSchema(webConnection);
+      this.db = webConnection;
+      return;
+    }
+
     const encryption = await this.sqlite.isInConfigEncryption();
     if (encryption.result !== true) {
       throw new Error('SQLCipher ist nicht aktiviert.');
@@ -288,6 +399,26 @@ export class DatabaseService {
           WEEKLY_SHUFFLE_CONFIRMATIONS_SCHEMA,
         ],
       },
+      {
+        toVersion: 10,
+        statements: [
+          COOKING_EVENTS_DATE_INDEX,
+          STORAGE_LOCATIONS_SCHEMA,
+          STORAGE_LOCATIONS_PARENT_INDEX,
+          PANTRY_ITEMS_SCHEMA,
+          PANTRY_ITEMS_NAME_INDEX,
+          PANTRY_ITEMS_LOCATION_INDEX,
+          APP_SETTINGS_SCHEMA,
+        ],
+      },
+      {
+        toVersion: 11,
+        statements: [
+          WEEK_TEMPLATES_SCHEMA,
+          WEEK_TEMPLATE_ITEMS_SCHEMA,
+          WEEK_TEMPLATE_ITEMS_INDEX,
+        ],
+      },
     ]);
 
     const exists = await this.sqlite.isConnection(
@@ -295,7 +426,7 @@ export class DatabaseService {
       false
     );
 
-    let connection: SQLiteDBConnection;
+    let connection: ISQLiteDBConnection;
 
     if (exists.result === true) {
       connection = await this.sqlite.retrieveConnection(
@@ -325,7 +456,7 @@ export class DatabaseService {
   }
 
   private async createSchema(
-    db: SQLiteDBConnection
+    db: ISQLiteDBConnection
   ): Promise<void> {
     await db.execute('PRAGMA foreign_keys = ON;');
 
@@ -399,8 +530,18 @@ export class DatabaseService {
     await db.execute(PLANNED_ITEM_ATTENDEES_INDEX);
     await db.execute(COOKING_EVENTS_SCHEMA);
     await db.execute(COOKING_EVENTS_RECIPE_DATE_INDEX);
+    await db.execute(COOKING_EVENTS_DATE_INDEX);
     await db.execute(COOKING_EVENTS_PLANNED_ITEM_INDEX);
     await db.execute(WEEKLY_SHUFFLE_CONFIRMATIONS_SCHEMA);
+    await db.execute(STORAGE_LOCATIONS_SCHEMA);
+    await db.execute(STORAGE_LOCATIONS_PARENT_INDEX);
+    await db.execute(PANTRY_ITEMS_SCHEMA);
+    await db.execute(PANTRY_ITEMS_NAME_INDEX);
+    await db.execute(PANTRY_ITEMS_LOCATION_INDEX);
+    await db.execute(APP_SETTINGS_SCHEMA);
+    await db.execute(WEEK_TEMPLATES_SCHEMA);
+    await db.execute(WEEK_TEMPLATE_ITEMS_SCHEMA);
+    await db.execute(WEEK_TEMPLATE_ITEMS_INDEX);
 
     await db.run(
       `INSERT OR IGNORE INTO schema_migrations
@@ -428,7 +569,7 @@ export class DatabaseService {
   }
 
   private async readUserVersion(
-    db: SQLiteDBConnection
+    db: ISQLiteDBConnection
   ): Promise<number> {
     const result = await db.query('PRAGMA user_version;');
     const row = (result.values ?? [])[0] as
@@ -444,7 +585,7 @@ export class DatabaseService {
   }
 
   private async prepareSchema(
-    db: SQLiteDBConnection
+    db: ISQLiteDBConnection
   ): Promise<void> {
     // Zuerst prüfen, damit eine unbekannte neuere Datenbankversion
     // nicht versehentlich durch ältere App-Versionen verändert wird.
@@ -557,9 +698,21 @@ export class DatabaseService {
        (version, name, applied_at) VALUES (?, ?, ?)`,
       [7, 'Add weekly shuffle confirmations', new Date().toISOString()]
     );
+
+    await db.run(
+      `INSERT OR IGNORE INTO schema_migrations
+       (version, name, applied_at) VALUES (?, ?, ?)`,
+      [10, 'Add pantry items, storage locations, and app settings', new Date().toISOString()]
+    );
+
+    await db.run(
+      `INSERT OR IGNORE INTO schema_migrations
+       (version, name, applied_at) VALUES (?, ?, ?)`,
+      [11, 'Add weekly plan templates', new Date().toISOString()]
+    );
   }
 
-  public async getDatabase(): Promise<SQLiteDBConnection> {
+  public async getDatabase(): Promise<ISQLiteDBConnection> {
     await this.initDatabase();
 
     if (!this.db) {
@@ -584,6 +737,14 @@ export class DatabaseService {
           error,
         );
       }
+    }
+
+    if (this.isWebRuntime()) {
+      if (this.db) {
+        await this.db.close();
+        this.db = null;
+      }
+      return;
     }
 
     const exists = await this.sqlite.isConnection(

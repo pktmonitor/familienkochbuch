@@ -1,16 +1,20 @@
 import { DatabaseService } from './database-service';
+import type { StoredMediaAsset } from './media-vault';
 
 export interface CookingEventOptions {
   cookedAt?: string;
   servings?: number | null;
   cookedByMemberId?: string | null;
   photoId?: string | null;
+  photoAsset?: StoredMediaAsset | null;
 }
 
 export interface CookingEventUpdate {
   cookedAt: string;
   servings: number | null;
   cookedByMemberId: string | null;
+  photoId?: string | null;
+  photoAsset?: StoredMediaAsset | null;
 }
 
 export type CookingCompletionType = 'cooked' | 'auto_archived';
@@ -31,6 +35,13 @@ export interface CookingEvent {
 export interface CookingHistoryEntry extends CookingEvent {
   recipe_name: string;
   cooked_by_member_name: string | null;
+}
+
+export interface RecipeCookingStat {
+  recipe_id: string;
+  recipe_name: string;
+  cooked_count: number;
+  last_cooked_at: string;
 }
 
 export type UndoPlannedCookResult =
@@ -179,6 +190,28 @@ export class CookingHistoryRepository {
     return this.database.getDatabase();
   }
 
+  private async saveMediaAsset(
+    db: Awaited<ReturnType<DatabaseService['getDatabase']>>,
+    asset: StoredMediaAsset,
+  ): Promise<void> {
+    await db.run(
+      `INSERT OR IGNORE INTO media_assets (
+        id, relative_path, mime_type, byte_size,
+        sha256, encryption_version, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        asset.mediaId,
+        asset.relativePath,
+        asset.mimeType,
+        asset.byteSize,
+        asset.sha256,
+        asset.encryptionVersion,
+        new Date().toISOString(),
+      ],
+      false,
+    );
+  }
+
   /**
    * Markiert einen geplanten Planeintrag als gekocht.
    * Kochereignis und Statusänderung erfolgen gemeinsam in einer Transaktion.
@@ -196,7 +229,9 @@ export class CookingHistoryRepository {
       options.cookedByMemberId,
       'Die Personen-ID',
     );
-    const photoId = normalizeOptionalId(options.photoId, 'Die Foto-ID');
+    const photoId = options.photoAsset
+      ? options.photoAsset.mediaId
+      : normalizeOptionalId(options.photoId, 'Die Foto-ID');
 
     const db = await this.connection();
     await db.beginTransaction();
@@ -218,6 +253,10 @@ export class CookingHistoryRepository {
 
       if (item.status !== 'planned') {
         throw new Error('Dieses Gericht ist bereits als gekocht markiert.');
+      }
+
+      if (options.photoAsset) {
+        await this.saveMediaAsset(db, options.photoAsset);
       }
 
       const eventId = makeUuid();
@@ -265,13 +304,6 @@ export class CookingHistoryRepository {
    *
    * Die Einträge werden ausdrücklich NICHT als tatsächlich gekocht
    * klassifiziert. Das Ereignis erhält completion_type = 'auto_archived'.
-   *
-   * Kochereignis und Statusänderung erfolgen gemeinsam in einer Transaktion.
-   * Der eindeutige Index auf cooking_events.planned_item_id und
-   * ein gezieltes ON CONFLICT verhindern doppelte Ereignisse.
-   * Bereits abgeschlossene Einträge ohne Ereignis werden nachrepariert.
-   *
-   * todayDate verwendet das lokale Kalenderdatum der App.
    */
   public async archivePastPlannedItems(
     todayDate = getLocalDateIso(),
@@ -334,9 +366,6 @@ export class CookingHistoryRepository {
           false,
         );
 
-        // Nach dem Einfügen ausdrücklich prüfen, dass ein verknüpftes
-        // Historienereignis vorhanden ist. Bei einem fehlenden oder
-        // falschen Datensatz wird die gesamte Transaktion zurückgerollt.
         const linkedEventResult = await db.query(
           `SELECT id, recipe_id
            FROM cooking_events
@@ -461,11 +490,43 @@ export class CookingHistoryRepository {
       options.cookedByMemberId,
       'Die Personen-ID',
     );
-    const photoId = normalizeOptionalId(options.photoId, 'Die Foto-ID');
+    const photoId = options.photoAsset
+      ? options.photoAsset.mediaId
+      : normalizeOptionalId(options.photoId, 'Die Foto-ID');
 
     const db = await this.connection();
     const id = makeUuid();
     const now = new Date().toISOString();
+
+    if (options.photoAsset) {
+      await db.beginTransaction();
+      try {
+        await this.saveMediaAsset(db, options.photoAsset);
+        await db.run(
+          `INSERT INTO cooking_events
+           (id, recipe_id, planned_item_id, cooked_at, servings,
+            cooked_by_member_id, photo_id, completion_type,
+            created_at, updated_at)
+           VALUES (?, ?, NULL, ?, ?, ?, ?, 'cooked', ?, ?)`,
+          [
+            id,
+            recipeId.trim(),
+            cookedAt,
+            servings,
+            cookedByMemberId,
+            photoId,
+            now,
+            now,
+          ],
+          false,
+        );
+        await db.commitTransaction();
+        return id;
+      } catch (error) {
+        await db.rollbackTransaction();
+        throw error;
+      }
+    }
 
     await db.run(
       `INSERT INTO cooking_events
@@ -489,7 +550,7 @@ export class CookingHistoryRepository {
   }
 
   /**
-   * Korrigiert Datum, Portionen und kochende Person.
+   * Korrigiert Datum, Portionen, kochende Person und optional Foto.
    * Rezept und Verbindung zum Wochenplan bleiben unverändert.
    */
   public async updateEvent(
@@ -506,6 +567,13 @@ export class CookingHistoryRepository {
       options.cookedByMemberId,
       'Die Personen-ID',
     );
+    const hasPhotoUpdate =
+      options.photoAsset !== undefined || options.photoId !== undefined;
+    const nextPhotoId = options.photoAsset
+      ? options.photoAsset.mediaId
+      : options.photoId === undefined
+        ? undefined
+        : normalizeOptionalId(options.photoId, 'Die Foto-ID');
 
     const db = await this.connection();
     await db.beginTransaction();
@@ -524,20 +592,42 @@ export class CookingHistoryRepository {
         return false;
       }
 
-      await db.run(
-        `UPDATE cooking_events
-         SET cooked_at = ?, servings = ?, cooked_by_member_id = ?,
-             updated_at = ?
-         WHERE id = ?`,
-        [
-          cookedAt,
-          servings,
-          cookedByMemberId,
-          new Date().toISOString(),
-          eventId,
-        ],
-        false,
-      );
+      if (options.photoAsset) {
+        await this.saveMediaAsset(db, options.photoAsset);
+      }
+
+      if (hasPhotoUpdate) {
+        await db.run(
+          `UPDATE cooking_events
+           SET cooked_at = ?, servings = ?, cooked_by_member_id = ?,
+               photo_id = ?, updated_at = ?
+           WHERE id = ?`,
+          [
+            cookedAt,
+            servings,
+            cookedByMemberId,
+            nextPhotoId ?? null,
+            new Date().toISOString(),
+            eventId,
+          ],
+          false,
+        );
+      } else {
+        await db.run(
+          `UPDATE cooking_events
+           SET cooked_at = ?, servings = ?, cooked_by_member_id = ?,
+               updated_at = ?
+           WHERE id = ?`,
+          [
+            cookedAt,
+            servings,
+            cookedByMemberId,
+            new Date().toISOString(),
+            eventId,
+          ],
+          false,
+        );
+      }
 
       await db.commitTransaction();
       return true;
@@ -598,16 +688,35 @@ export class CookingHistoryRepository {
   }
 
   /**
-   * Liefert die jüngsten Kochereignisse mit Rezept- und Personennamen.
+   * Liefert Kochereignisse ohne künstliche 500-Einträge-Obergrenze.
+   * Optional kann ein positives Limit übergeben werden.
    */
   public async getRecentHistory(
-    limit = 100,
+    limit?: number,
   ): Promise<CookingHistoryEntry[]> {
-    if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
-      throw new Error('Das Historienlimit muss zwischen 1 und 500 liegen.');
+    if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) {
+      throw new Error('Das Historienlimit muss eine ganze Zahl größer als 0 sein.');
     }
 
     const db = await this.connection();
+
+    if (limit !== undefined) {
+      const result = await db.query(
+        `SELECT e.id, e.recipe_id, e.planned_item_id, e.cooked_at,
+                e.servings, e.cooked_by_member_id, e.photo_id,
+                e.completion_type, e.created_at, e.updated_at,
+                r.name AS recipe_name,
+                m.name AS cooked_by_member_name
+         FROM cooking_events e
+         INNER JOIN recipes r ON r.id = e.recipe_id
+         LEFT JOIN family_members m ON m.id = e.cooked_by_member_id
+         ORDER BY e.cooked_at DESC, e.created_at DESC
+         LIMIT ?`,
+        [limit],
+      );
+
+      return (result.values ?? []) as CookingHistoryEntry[];
+    }
 
     const result = await db.query(
       `SELECT e.id, e.recipe_id, e.planned_item_id, e.cooked_at,
@@ -618,12 +727,91 @@ export class CookingHistoryRepository {
        FROM cooking_events e
        INNER JOIN recipes r ON r.id = e.recipe_id
        LEFT JOIN family_members m ON m.id = e.cooked_by_member_id
-       ORDER BY e.cooked_at DESC, e.created_at DESC
-       LIMIT ?`,
-      [limit],
+       ORDER BY e.cooked_at DESC, e.created_at DESC`,
     );
 
     return (result.values ?? []) as CookingHistoryEntry[];
+  }
+
+  /**
+   * Lädt alle Kochereignisse für einen Datumsbereich (z. B. Monatskalender)
+   * ohne globale Obergrenze.
+   */
+  public async getHistoryByDateRange(
+    startIsoInclusive: string,
+    endIsoExclusive: string,
+  ): Promise<CookingHistoryEntry[]> {
+    const startIso = normalizeTimestamp(startIsoInclusive);
+    const endIso = normalizeTimestamp(endIsoExclusive);
+
+    const db = await this.connection();
+    const result = await db.query(
+      `SELECT e.id, e.recipe_id, e.planned_item_id, e.cooked_at,
+              e.servings, e.cooked_by_member_id, e.photo_id,
+              e.completion_type, e.created_at, e.updated_at,
+              r.name AS recipe_name,
+              m.name AS cooked_by_member_name
+       FROM cooking_events e
+       INNER JOIN recipes r ON r.id = e.recipe_id
+       LEFT JOIN family_members m ON m.id = e.cooked_by_member_id
+       WHERE e.cooked_at >= ? AND e.cooked_at < ?
+       ORDER BY e.cooked_at DESC, e.created_at DESC`,
+      [startIso, endIso],
+    );
+
+    return (result.values ?? []) as CookingHistoryEntry[];
+  }
+
+  /**
+   * Durchsucht die vollständige Kochhistorie nach Rezeptnamen.
+   */
+  public async searchHistory(
+    queryText: string,
+  ): Promise<CookingHistoryEntry[]> {
+    const normalized = queryText.trim();
+    if (!normalized) {
+      return this.getRecentHistory();
+    }
+
+    const db = await this.connection();
+    const result = await db.query(
+      `SELECT e.id, e.recipe_id, e.planned_item_id, e.cooked_at,
+              e.servings, e.cooked_by_member_id, e.photo_id,
+              e.completion_type, e.created_at, e.updated_at,
+              r.name AS recipe_name,
+              m.name AS cooked_by_member_name
+       FROM cooking_events e
+       INNER JOIN recipes r ON r.id = e.recipe_id
+       LEFT JOIN family_members m ON m.id = e.cooked_by_member_id
+       WHERE r.name LIKE ? COLLATE NOCASE
+       ORDER BY e.cooked_at DESC, e.created_at DESC`,
+      [`%${normalized}%`],
+    );
+
+    return (result.values ?? []) as CookingHistoryEntry[];
+  }
+
+  /**
+   * Liefert Häufigkeitsdaten je Rezept als Grundlage für spätere Statistiken.
+   */
+  public async getRecipeCookingStats(): Promise<RecipeCookingStat[]> {
+    const db = await this.connection();
+    const result = await db.query(
+      `SELECT e.recipe_id,
+              r.name AS recipe_name,
+              COUNT(e.id) AS cooked_count,
+              MAX(e.cooked_at) AS last_cooked_at
+       FROM cooking_events e
+       INNER JOIN recipes r ON r.id = e.recipe_id
+       WHERE e.completion_type = 'cooked'
+       GROUP BY e.recipe_id, r.name
+       ORDER BY cooked_count DESC, last_cooked_at DESC`,
+    );
+
+    return ((result.values ?? []) as RecipeCookingStat[]).map(row => ({
+      ...row,
+      cooked_count: Number(row.cooked_count ?? 0),
+    }));
   }
 
   /**

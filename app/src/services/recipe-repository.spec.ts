@@ -277,6 +277,26 @@ describe('RecipeRepository', () => {
     expect(database.rollbackTransaction).not.toHaveBeenCalled();
   });
 
+  it('stellt ein archiviertes Rezept wieder her', async () => {
+    await repository.unarchive('recipe-1');
+
+    expect(database.run).toHaveBeenCalledTimes(1);
+    expect(database.run).toHaveBeenCalledWith(
+      expect.stringContaining('SET archived_at = NULL'),
+      [
+        expect.any(String),
+        'recipe-1',
+      ]
+    );
+  });
+
+  it('lehnt eine leere Rezept-ID beim Wiederherstellen ab', async () => {
+    await expect(repository.unarchive('   ')).rejects.toThrow(
+      'Die Rezept-ID darf nicht leer sein.'
+    );
+    expect(database.run).not.toHaveBeenCalled();
+  });
+
   it('lädt archivierte Rezepte separat', async () => {
     database.query.mockResolvedValueOnce({
       values: [

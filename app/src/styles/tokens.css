@@ -1,0 +1,214 @@
+/* ==========================================================================
+   Designsystem-Tokens für das Familienkochbuch (Phase 2)
+   Warmes, ruhiges, offline-fähiges Kochbuchdesign
+   ========================================================================== */
+
+:root {
+  /* Farbpalette: Hintergrund & Flächen */
+  --color-bg-canvas: #FAF7F2;
+  --color-bg-surface: #FFFFFF;
+  --color-bg-secondary: #F1EDE5;
+  --color-bg-muted: #E9E3D8;
+  --color-bg-elevated: #FFFDF9;
+
+  /* Marken- & Akzentfarben */
+  --color-primary: #3D6B58;
+  --color-primary-hover: #325949;
+  --color-primary-active: #28493B;
+  --color-primary-soft: #E9F1EC;
+  --color-primary-border: #B5CCC0;
+  --color-primary-text: #274A3B;
+
+  --color-accent: #C46D4E;
+  --color-accent-hover: #AF5C3F;
+  --color-accent-soft: #F9EDE8;
+  --color-accent-border: #E5BBAE;
+  --color-accent-text: #8D4329;
+
+  /* Textfarben */
+  --color-text-primary: #2B2A28;
+  --color-text-secondary: #686259;
+  --color-text-muted: #787167;
+  --color-text-on-primary: #FFFFFF;
+  --color-text-on-accent: #FFFFFF;
+
+  /* Rahmen & Trennlinien */
+  --color-border: #E3DDD3;
+  --color-border-strong: #CCC3B4;
+  --color-border-subtle: #EDE8DF;
+
+  /* Semantische Statusfarben */
+  --color-success: #356B4E;
+  --color-success-soft: #EAF3ED;
+  --color-success-border: #B8D5C2;
+
+  --color-danger: #B8423B;
+  --color-danger-hover: #9E342E;
+  --color-danger-soft: #FDF0EE;
+  --color-danger-border: #EAC2BE;
+
+  --color-warning-soft: #FCF4E6;
+  --color-warning-border: #E8CFA4;
+  --color-warning-text: #7C5214;
+
+  --color-favorite: #C88425;
+  --color-favorite-soft: #FDF5E6;
+  --color-favorite-border: #EBD1A0;
+
+  /* Overlays */
+  --color-overlay: rgba(43, 42, 40, 0.54);
+  --color-nav-backdrop: rgba(255, 255, 255, 0.94);
+  --color-header-backdrop: rgba(250, 247, 242, 0.94);
+
+  /* Typografie (ausschließlich Systemschriften für vollständigen Offline-Betrieb) */
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen,
+    Ubuntu, Cantarell, 'Helvetica Neue', Arial, sans-serif;
+
+  --text-xs: 0.78rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-md: 1.08rem;
+  --text-lg: clamp(1.125rem, 2.2vw, 1.3rem);
+  --text-xl: clamp(1.35rem, 3vw, 1.72rem);
+  --text-2xl: clamp(1.55rem, 3.6vw, 2.05rem);
+
+  --leading-tight: 1.25;
+  --leading-snug: 1.4;
+  --leading-normal: 1.55;
+
+  /* Abstände */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Radien */
+  --radius-xs: 6px;
+  --radius-sm: 9px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
+  /* Schatten (ruhig & zurückhaltend) */
+  --shadow-card: 0 2px 10px rgba(43, 42, 40, 0.045);
+  --shadow-elevated: 0 8px 24px rgba(43, 42, 40, 0.085);
+  --shadow-modal: 0 18px 48px rgba(43, 42, 40, 0.18);
+  --shadow-nav: 0 -2px 14px rgba(43, 42, 40, 0.06);
+
+  /* Layout, Touch & Medien */
+  --container-max: 1160px;
+  --touch-min: 44px;
+  --header-height: 58px;
+  --bottom-nav-height: 64px;
+  --aspect-recipe-card: 4 / 3;
+  --aspect-recipe-thumb: 1 / 1;
+
+  /* Fokus & Übergänge */
+  --focus-ring: 3px solid rgba(61, 107, 88, 0.42);
+  --transition-fast: 150ms ease;
+  --transition-normal: 200ms ease;
+
+  /* Z-Index-Ebenen */
+  --z-sticky: 25;
+  --z-header: 40;
+  --z-bottom-nav: 50;
+  --z-modal: 1100;
+  --z-dialog: 1250;
+  --z-confirm: 1350;
+
+  /* Kompatibilitäts-Aliase */
+  --card-background: var(--color-bg-surface);
+  --surface-secondary: var(--color-bg-secondary);
+  --border-color: var(--color-border);
+  --text-primary: var(--color-text-primary);
+  --text-secondary: var(--color-text-secondary);
+  --accent-primary: var(--color-primary);
+  --accent-soft: var(--color-primary-soft);
+}
+
+/* ==========================================================================
+   Lokale Darstellungseinstellungen (Phase 3)
+   ========================================================================== */
+
+:root[data-theme="dark"] {
+  --color-bg-canvas: #191816;
+  --color-bg-surface: #23211E;
+  --color-bg-secondary: #2C2925;
+  --color-bg-muted: #35312C;
+  --color-bg-elevated: #282522;
+
+  --color-primary: #5D987E;
+  --color-primary-hover: #6EAD91;
+  --color-primary-active: #4F846D;
+  --color-primary-soft: #21342C;
+  --color-primary-border: #3C5E4E;
+  --color-primary-text: #AED9C5;
+
+  --color-accent: #D78263;
+  --color-accent-hover: #E09275;
+  --color-accent-soft: #38251E;
+  --color-accent-border: #6E4638;
+  --color-accent-text: #F0B69F;
+
+  --color-text-primary: #F2EDE4;
+  --color-text-secondary: #BFB7AA;
+  --color-text-muted: #9D9589;
+  --color-text-on-primary: #FFFFFF;
+  --color-text-on-accent: #FFFFFF;
+
+  --color-border: #3B3731;
+  --color-border-strong: #514B43;
+  --color-border-subtle: #2F2C27;
+
+  --color-success: #64A983;
+  --color-success-soft: #1E3328;
+  --color-success-border: #39624B;
+
+  --color-danger: #E0746E;
+  --color-danger-hover: #EA8882;
+  --color-danger-soft: #3B2120;
+  --color-danger-border: #6D3B39;
+
+  --color-warning-soft: #382D1D;
+  --color-warning-border: #6A5331;
+  --color-warning-text: #F2CE96;
+
+  --color-favorite: #E2A34B;
+  --color-favorite-soft: #382D1D;
+  --color-favorite-border: #68512F;
+
+  --color-overlay: rgba(10, 9, 8, 0.72);
+  --color-nav-backdrop: rgba(35, 33, 30, 0.95);
+  --color-header-backdrop: rgba(25, 24, 22, 0.94);
+
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.28);
+  --shadow-elevated: 0 8px 24px rgba(0, 0, 0, 0.36);
+  --shadow-modal: 0 18px 48px rgba(0, 0, 0, 0.5);
+  --shadow-nav: 0 -2px 14px rgba(0, 0, 0, 0.32);
+}
+
+:root[data-font-size="large"] {
+  font-size: 112.5%;
+}
+
+:root[data-font-size="xlarge"] {
+  font-size: 125%;
+}
+
+:root[data-image-size="compact"] {
+  --aspect-recipe-card: 16 / 9;
+}
+
+:root[data-image-size="large"] {
+  --aspect-recipe-card: 1 / 1;
+}
+
+:root[data-card-density="compact"] {
+  --space-4: 12px;
+  --space-5: 15px;
+  --space-6: 18px;
+}

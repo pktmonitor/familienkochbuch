@@ -8,7 +8,7 @@ export interface RecipeWithId {
 }
 
 function normalizeIngredient(value: string): string {
-  return value.trim().toLocaleLowerCase('tr-TR');
+  return value.trim().toLocaleLowerCase('de-DE');
 }
 
 /**
@@ -154,3 +154,32 @@ export function sortRecipesByFamilyPreferences<T extends RecipeWithId>(
     )
     .map(entry => entry.recipe);
 }
+
+/**
+ * Sortiert Rezepte nach letztem tatsächlichem Kochdatum (neueste zuerst).
+ * Noch nie gekochte Rezepte folgen am Ende unter Beibehaltung der Reihenfolge.
+ */
+export function sortRecipesByLastCooked<T extends RecipeWithId>(
+  recipes: readonly T[],
+  latestCookedAtByRecipe: ReadonlyMap<string, string>,
+): T[] {
+  return recipes
+    .map((recipe, index) => ({
+      recipe,
+      index,
+      lastCookedAt: latestCookedAtByRecipe.get(recipe.id) ?? '',
+    }))
+    .sort((left, right) => {
+      if (left.lastCookedAt && right.lastCookedAt) {
+        return (
+          right.lastCookedAt.localeCompare(left.lastCookedAt) ||
+          left.index - right.index
+        );
+      }
+      if (left.lastCookedAt) return -1;
+      if (right.lastCookedAt) return 1;
+      return left.index - right.index;
+    })
+    .map(entry => entry.recipe);
+}
+

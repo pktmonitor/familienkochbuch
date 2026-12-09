@@ -1,28 +1,10 @@
 <template>
-  <div class="app-container">
-    <header class="app-header">
-      <template v-if="currentView === 'home'">
-        <h1>Familienkochbuch</h1>
-        <p>Deine Rezeptsammlung</p>
-      </template>
-
-      <div v-else class="app-subpage-header">
-        <button
-          type="button"
-          class="app-home-button"
-          aria-label="Zurück"
-          @click="handleAppBack"
-        >
-          ←
-        </button>
-        <h1>
-          {{ currentView === 'recipes' ? 'Rezepte' :
-             currentView === 'family' ? 'Familie' :
-             currentView === 'history' ? 'Kochhistorie' :
-             currentView === 'today' ? 'Heute' : 'Wochenplanung' }}
-        </h1>
-      </div>
-    </header>
+  <div class="app-container" :class="{ 'has-bottom-nav': showBottomNav }">
+    <AppHeader
+      :current-view="currentView"
+      @back="handleAppBack"
+      @home="goHome"
+    />
 
     <main class="app-main">
       <!-- Ladezustand -->
@@ -33,767 +15,127 @@
       <!-- Fehlerzustand -->
       <div v-else-if="error" class="error-state">
         <p>{{ error }}</p>
-        <button @click="retryLoad">Erneut laden</button>
-      </div>
-
-      <!-- Hauptmenü -->
-      <div v-else-if="currentView === 'home'" class="home-menu">
-        <button type="button" class="home-menu-card" @click="openTodayView">
-          <span class="home-menu-icon" aria-hidden="true">☀️</span>
-          <strong>Heute</strong>
-          <small>Die drei Gerichte des heutigen Tages ansehen</small>
-        </button>
-
-        <button type="button" class="home-menu-card" @click="openRecipeView">
-          <span class="home-menu-icon" aria-hidden="true">🍲</span>
-          <strong>Rezepte</strong>
-          <small>Deine Rezeptsammlung ansehen und bearbeiten</small>
-        </button>
-
-        <button type="button" class="home-menu-card" @click="openFamilyView">
-          <span class="home-menu-icon" aria-hidden="true">👨‍👩‍👧‍👦</span>
-          <strong>Familie</strong>
-          <small>Familienmitglieder und Vorlieben verwalten</small>
-        </button>
-
-        <button type="button" class="home-menu-card" @click="openWeeklyPlanView">
-          <span class="home-menu-icon" aria-hidden="true">📅</span>
-          <strong>Wochenplanung</strong>
-          <small>Wochen planen, Gerichte mischen und bearbeiten</small>
-        </button>
-
-        <button type="button" class="home-menu-card" @click="openCookingHistoryView">
-          <span class="home-menu-icon" aria-hidden="true">📖</span>
-          <strong>Kochhistorie</strong>
-          <small>Bereits gekochte Gerichte ansehen und eintragen</small>
+        <button type="button" class="btn btn-primary" @click="retryLoad">
+          Erneut laden
         </button>
       </div>
 
-      <!-- Einfache Tagesansicht -->
-      <div
-        v-else-if="currentView === 'today'"
-        class="today-view"
-      >
-        <header class="today-view-heading">
-          <h2>{{ todayDateLabel }}</h2>
-          <p>Deine Gerichte für heute</p>
-        </header>
-
-        <p
-          v-if="weeklyLoading"
-          class="today-loading"
-          role="status"
-        >
-          Tagesplan wird geladen ...
-        </p>
-
-        <p
-          v-else-if="weeklyError"
-          class="weekly-message weekly-error"
-          role="alert"
-        >
-          {{ weeklyError }}
-        </p>
-
-        <section
-          v-else-if="todayWeeklyDay"
-          class="today-meal-grid"
-          aria-label="Die drei Gerichte des heutigen Tages"
-        >
-          <button
-            v-for="slot in weeklySlots"
-            :key="slot.value"
-            type="button"
-            class="today-meal-card"
-            :disabled="!getTodayDisplayedPlanItem(slot.value)"
-            @click="openTodayPlannedRecipe(slot.value)"
-          >
-            <div class="today-meal-card-image">
-              <img
-                v-if="
-                  getTodayDisplayedPlanItem(slot.value)?.recipe_id &&
-                  recipePhotoPreviews[
-                    getTodayDisplayedPlanItem(slot.value)?.recipe_id ?? ''
-                  ]
-                "
-                :src="
-                  recipePhotoPreviews[
-                    getTodayDisplayedPlanItem(slot.value)?.recipe_id ?? ''
-                  ]
-                "
-                :alt="
-                  'Foto von ' +
-                  recipeNameForId(
-                    getTodayDisplayedPlanItem(slot.value)?.recipe_id ?? ''
-                  )
-                "
-                loading="lazy"
-                decoding="async"
-              />
-
-              <span
-                v-else
-                class="today-meal-placeholder"
-                aria-hidden="true"
-              >
-                {{ slot.value === 'soup' ? '🍲' : slot.value === 'main' ? '🍽️' : '🥗' }}
-              </span>
+      <!-- Startseite: Ruhige Kochbuch-Übersicht ohne doppelte Navigationskacheln -->
+      <div v-else-if="currentView === 'home'" class="home-dashboard">
+        <section class="home-section home-today-section" aria-labelledby="home-today-title">
+          <div class="home-section-header">
+            <div>
+              <h2 id="home-today-title">Heute auf dem Tisch</h2>
+              <p class="home-section-subtitle">{{ todayDateLabel }}</p>
             </div>
-
-            <div class="today-meal-card-content">
-              <span class="today-meal-category">
-                {{ slot.label }}
-              </span>
-
-              <strong>
-                {{
-                  getTodayDisplayedPlanItem(slot.value)
-                    ? recipeNameForId(
-                        getTodayDisplayedPlanItem(slot.value)?.recipe_id ?? ''
-                      )
-                    : 'Noch nicht geplant'
-                }}
-              </strong>
-            </div>
-
-            <span
-              v-if="getTodayDisplayedPlanItem(slot.value)"
-              class="today-meal-arrow"
-              aria-hidden="true"
-            >
-              ›
-            </span>
-          </button>
-        </section>
-
-        <p
-          v-else-if="!weeklyLoading"
-          class="family-empty-state"
-        >
-          Für heute ist noch kein Tagesplan vorhanden.
-        </p>
-      </div>
-
-      <!-- Wochenplanung -->
-      <div
-        v-else-if="currentView === 'weekly'"
-        class="weekly-plan-view"
-        @touchstart.passive="handleWeekTouchStart"
-        @touchend.passive="handleWeekTouchEnd"
-      >
-        <div class="weekly-view-heading">
-          <div>
-            <h2>Wochenplanung</h2>
-            <p>
-              {{ weeklyRangeLabel }}
-              · Kalenderwoche {{ weeklyCalendarWeekNumber }}
-            </p>
-          </div>
-        </div>
-
-        <nav
-          v-if="!weeklyLoading && weeklyPlan"
-          class="weekly-week-strip"
-          aria-label="Wochentage auswählen"
-        >
-          <button
-            v-for="(day, index) in weeklyPlan.days"
-            :key="day.id"
-            type="button"
-            class="weekly-week-day"
-            :class="{ 'is-active': index === weeklyWindowOffset }"
-            :aria-current="index === weeklyWindowOffset ? 'date' : undefined"
-            :aria-label="formatWeeklyDay(day.plan_date)"
-            @click="shiftWeeklyWindow(index - weeklyWindowOffset)"
-          >
-            <span>{{ formatWeeklyDayShort(day.plan_date) }}</span>
-            <strong>{{ day.plan_date.slice(8, 10) }}</strong>
-          </button>
-        </nav>
-
-        <section
-          v-if="!weeklyLoading && weeklyPlan"
-          class="weekly-shuffle-entry weekly-shuffle-primary-entry"
-        >
-          <div class="weekly-shuffle-primary-actions">
             <button
+              v-if="hasTodayPlannedMeals"
               type="button"
-              class="weekly-shuffle-start-button"
-              :disabled="weeklyBusy || weeklyShuffleBusy || !todayWeeklyDay"
-              @click="startWeeklyShuffleForToday"
+              class="home-text-link"
+              @click="openTodayView"
             >
-              🎲 Heutigen Essensplan erstellen
-            </button>
-
-            <button
-              v-if="weeklyShuffleEnabled"
-              type="button"
-              class="weekly-shuffle-start-button"
-              :disabled="
-                weeklyBusy ||
-                weeklyShuffleBusy ||
-                !hasUnconfirmedWeeklyShuffleDays
-              "
-              @click="startWeeklyShuffleForWeek"
-            >
-              🎲 Essenspläne für die Woche vorbereiten
-            </button>
-
-            <button
-              type="button"
-              class="weekly-shuffle-settings-button"
-              :disabled="weeklyBusy || weeklyShuffleBusy"
-              @click="openShuffleSettings"
-            >
-              ⚙ Einstellungen
+              Zur Tagesansicht ›
             </button>
           </div>
 
-          <p>
-            Heute kannst du deinen Essensplan direkt erstellen.
-            Für kommende Tage gibt es jeweils einen eigenen Shuffle-Button.
-            Der Wochenmodus lässt sich in den Einstellungen aktivieren.
+          <p v-if="weeklyLoading && !todayWeeklyDay" class="home-muted-status" role="status">
+            Tagesplan wird geladen ...
           </p>
+
+          <div v-else-if="hasTodayPlannedMeals" class="home-today-grid">
+            <button
+              v-for="slot in todayDisplayedSlots"
+              :key="slot.value"
+              type="button"
+              class="home-today-card"
+              :class="{ 'is-cooked': getTodayDisplayedPlanItem(slot.value)?.status === 'cooked' }"
+              @click="openTodayPlannedRecipe(slot.value)"
+            >
+              <div class="home-today-card-media">
+                <img
+                  v-if="
+                    getTodayDisplayedPlanItem(slot.value)?.recipe_id &&
+                    recipePhotoPreviews[getTodayDisplayedPlanItem(slot.value)?.recipe_id ?? '']
+                  "
+                  :src="recipePhotoPreviews[getTodayDisplayedPlanItem(slot.value)?.recipe_id ?? '']"
+                  :alt="'Foto von ' + recipeNameForId(getTodayDisplayedPlanItem(slot.value)?.recipe_id ?? '')"
+                  loading="lazy"
+                  decoding="async"
+                />
+                <span v-else class="home-card-placeholder" aria-hidden="true">
+                  {{ slot.value === 'soup' ? '🍲' : slot.value === 'main' ? '🍽️' : '🥗' }}
+                </span>
+              </div>
+              <div class="home-today-card-body">
+                <span class="home-card-meta">
+                  {{ slot.label }}
+                  <span aria-hidden="true">·</span>
+                  <span class="tabular-nums">{{ getTodayDisplayedPlanItem(slot.value)?.servings }} Portionen</span>
+                </span>
+                <strong>{{ recipeNameForId(getTodayDisplayedPlanItem(slot.value)?.recipe_id ?? '') }}</strong>
+                <span
+                  v-if="getTodayDisplayedPlanItem(slot.value)?.status === 'cooked'"
+                  class="home-cooked-text"
+                >
+                  ✓ Gekocht
+                </span>
+              </div>
+            </button>
+          </div>
+
+          <div v-else class="home-today-empty">
+            <p>Für heute ist noch kein Gericht eingeplant.</p>
+            <button
+              type="button"
+              class="btn btn-primary"
+              @click="openWeeklyPlanView"
+            >
+              Wochenplan öffnen
+            </button>
+          </div>
         </section>
 
-        <!-- Separates Fenster für Shuffle-Einstellungen -->
-        <div
-          v-if="showShuffleSettings"
-          class="weekly-settings-overlay"
-          @click.self="closeShuffleSettings"
-        >
-          <section
-            class="weekly-settings-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="weekly-settings-title"
-          >
-            <header class="weekly-settings-heading">
-              <h3 id="weekly-settings-title">
-                Vorschlagseinstellungen
-              </h3>
+        <section class="home-stats-strip" aria-label="Kochbuch-Überblick">
+          <button type="button" class="home-stat-card" @click="openRecipeView">
+            <strong class="tabular-nums">{{ recipes.length }}</strong>
+            <span>Rezepte</span>
+          </button>
+          <button type="button" class="home-stat-card" @click="openFavoriteRecipesView">
+            <strong class="tabular-nums">{{ favoriteRecipesCount }}</strong>
+            <span>Favoriten</span>
+          </button>
+          <button type="button" class="home-stat-card" @click="openFamilyView">
+            <strong class="tabular-nums">{{ familyMembers.length }}</strong>
+            <span>Familie</span>
+          </button>
+        </section>
 
-              <button
-                type="button"
-                class="history-back-button"
-                @click="closeShuffleSettings"
-              >
-                Schließen
-              </button>
-            </header>
-
-            <section class="weekly-settings-group">
-              <h4>Wer soll berücksichtigt werden?</h4>
-              <p>
-                Standardmäßig sind alle Familienmitglieder ausgewählt.
-              </p>
-
-              <div
-                v-if="familyMembers.length"
-                class="weekly-settings-member-list"
-              >
-                <label
-                  v-for="member in familyMembers"
-                  :key="member.id"
-                  class="weekly-settings-member"
-                >
-                  <input
-                    type="checkbox"
-                    :checked="
-                      shuffleFamilyMemberIdsDraft.includes(member.id)
-                    "
-                    @change="toggleShuffleMemberDraft(member.id)"
-                  />
-                  <span>{{ member.name }}</span>
-                </label>
-              </div>
-
-              <p v-else class="weekly-muted">
-                Lege zuerst Familienmitglieder an.
-              </p>
-            </section>
-
-            <section class="weekly-settings-group">
-              <h4>Kürzlich gekochte Gerichte vermeiden</h4>
-
-              <label class="weekly-settings-switch">
-                <input
-                  v-model="excludeRecentlyCookedDraft"
-                  type="checkbox"
-                />
-                <span>Gerichte aus dem letzten Zeitraum ausschließen</span>
-              </label>
-
-              <div
-                v-if="excludeRecentlyCookedDraft"
-                class="weekly-shuffle-period"
-              >
-                <label for="weekly-recent-cooked-days-draft">
-                  Zeitraum:
-                </label>
-
-                <select
-                  id="weekly-recent-cooked-days-draft"
-                  v-model.number="recentlyCookedDaysDraft"
-                >
-                  <option :value="3">Letzte 3 Tage</option>
-                  <option :value="5">Letzte 5 Tage</option>
-                  <option :value="7">Letzte 7 Tage</option>
-                  <option :value="10">Letzte 10 Tage</option>
-                  <option :value="14">Letzte 14 Tage</option>
-                </select>
-              </div>
-            </section>
-
-            <section class="weekly-settings-section">
-              <h4>Shuffle-Modus</h4>
-
-              <label class="weekly-attendee-option">
-                <input
-                  v-model="weeklyShuffleEnabledDraft"
-                  type="checkbox"
-                />
-                <span>
-                  <strong>Wochen-Shuffle aktivieren</strong>
-                  <small>
-                    Bereitet Vorschläge für heute und kommende Tage vor.
-                    Du kannst die Gerichte anschließend Tag für Tag prüfen
-                    und übernehmen.
-                  </small>
-                </span>
-              </label>
-
-              <label class="weekly-attendee-option">
-                <input
-                  v-model="shuffleIgnoreFamilyPreferencesDraft"
-                  type="checkbox"
-                />
-                <span>
-                  <strong>Ohne Familienvorlieben mischen</strong>
-                  <small>
-                    Likes und Dislikes werden ignoriert. Die passenden
-                    Rezepte werden zufällig ausgewählt.
-                  </small>
-                </span>
-              </label>
-            </section>
-
-            <p
-              v-if="shuffleSettingsError"
-              class="weekly-message weekly-error"
-              role="alert"
-            >
-              {{ shuffleSettingsError }}
-            </p>
-
-            <div class="weekly-settings-actions">
-              <button
-                type="button"
-                class="weekly-cancel-button"
-                @click="closeShuffleSettings"
-              >
-                Abbrechen
-              </button>
-
-              <button
-                type="button"
-                class="weekly-save-button"
-                :disabled="!shuffleIgnoreFamilyPreferencesDraft && (familyMembers.length === 0 || shuffleFamilyMemberIdsDraft.length === 0)"
-                @click="applyShuffleSettings"
-              >
-                Einstellungen übernehmen
-              </button>
+        <section class="home-section home-recipes-section" aria-labelledby="home-recipes-title">
+          <div class="home-section-header">
+            <div>
+              <h2 id="home-recipes-title">
+                {{ favoriteRecipesCount > 0 ? 'Lieblingsrezepte' : 'Aus dem Kochbuch' }}
+              </h2>
             </div>
-          </section>
-        </div>
-
-        <p v-if="weeklyLoading" class="weekly-message">
-          Wochenplan wird geladen ...
-        </p>
-
-        <p v-if="weeklyError" class="weekly-message weekly-error" role="alert">
-          {{ weeklyError }}
-        </p>
-
-        <p v-if="weeklySuccess" class="weekly-message weekly-success" role="status">
-          {{ weeklySuccess }}
-        </p>
-
-        <div v-if="!weeklyLoading && weeklyPlan" class="weekly-days-grid">
-          <article
-            v-for="day in visibleWeeklyDays"
-            :key="day.id"
-            class="weekly-day-card"
-          >
-            <header class="weekly-day-heading">
-              <h3>{{ formatWeeklyDay(day.plan_date) }}</h3>
-              <span>{{ day.plan_date.split('-').reverse().join('.') }}</span>
-
-              <button
-                v-if="
-                  canShufflePlanDate(day.plan_date) &&
-                  day.plan_date !== todayWeeklyDay?.plan_date
-                "
-                type="button"
-                class="weekly-day-shuffle-button"
-                :disabled="weeklyBusy || weeklyShuffleBusy"
-                @click="startWeeklyShuffle(day)"
-              >
-                🎲 Essensplan für diesen Tag
-              </button>
-            </header>
-
-            <section class="weekly-attendees">
-              <button
-                type="button"
-                class="weekly-attendees-toggle"
-                :aria-expanded="Boolean(weeklyAttendeesExpanded[day.plan_date])"
-                :disabled="weeklyBusy"
-                @click="toggleWeeklyAttendees(day.plan_date)"
-              >
-                <span class="weekly-attendees-toggle-main">
-                  <span class="weekly-attendees-icon" aria-hidden="true">👥</span>
-                  <span>
-                    <strong>Mitessende</strong>
-                    <small>
-                      {{ day.attendees.length }} von {{ familyMembers.length }} Personen
-                    </small>
-                  </span>
-                </span>
-                <span class="weekly-collapse-symbol" aria-hidden="true">
-                  {{ weeklyAttendeesExpanded[day.plan_date] ? '−' : '+' }}
-                </span>
-              </button>
-
-              <div
-                v-if="weeklyAttendeesExpanded[day.plan_date]"
-                class="weekly-attendee-list"
-              >
-                <label
-                  v-for="member in familyMembers"
-                  :key="member.id"
-                  class="weekly-attendee-option"
-                >
-                  <input
-                    type="checkbox"
-                    :checked="day.attendees.includes(member.id)"
-                    :disabled="weeklyBusy"
-                    @change="toggleWeeklyAttendee(day, member.id, $event)"
-                  />
-                  <span>{{ member.name }}</span>
-                </label>
-
-                <p v-if="familyMembers.length === 0" class="weekly-muted">
-                  Noch keine Familienmitglieder angelegt.
-                </p>
-              </div>
-            </section>
-
-
-
-            <p
-              v-if="canShufflePlanDate(day.plan_date) && day.shuffleConfirmedProposalKey &&
-                !weeklyShuffleSessions[day.plan_date]"
-              class="weekly-shuffle-note"
-              role="status"
+            <button
+              v-if="recipes.length > 0"
+              type="button"
+              class="home-text-link"
+              @click="openRecipeView"
             >
-              Für diesen Tag wurde Vorschlag
-              {{ day.shuffleConfirmedProposalKey }}
-              bereits übernommen. Eine erneute Shuffle-Übernahme ist gesperrt.
-            </p>
+              Alle Rezepte ›
+            </button>
+          </div>
 
-            <section
-              v-if="canShufflePlanDate(day.plan_date) && weeklyShuffleSessions[day.plan_date]"
-              class="weekly-shuffle-panel"
-              aria-label="Zufallsvorschläge"
+          <div v-if="homeFeaturedRecipes.length > 0" class="home-recipes-grid">
+            <button
+              v-for="recipe in homeFeaturedRecipes"
+              :key="recipe.id"
+              type="button"
+              class="home-recipe-card"
+              @click="openRecipe(recipe)"
             >
-              <p class="weekly-shuffle-note">
-                Nicht verfügbare Kategorien bleiben beim Übernehmen unverändert.
-                Die Portionenzahl entspricht zunächst der Tages-Teilnehmerzahl.
-              </p>
-
-              <p
-                v-if="canShufflePlanDate(day.plan_date) && weeklyShuffleSessions[day.plan_date]?.confirmedKey"
-                class="weekly-shuffle-confirmed-message"
-                role="status"
-              >
-                Dieser Tag wurde bereits mit Vorschlag
-                {{ weeklyShuffleSessions[day.plan_date]?.confirmedKey }}
-                übernommen. Die Vorschläge bleiben für diesen Tag gesperrt.
-              </p>
-
-              <div class="weekly-shuffle-grid">
-                <article
-                  v-for="proposal in weeklyShuffleSessions[day.plan_date].proposals"
-                  :key="proposal.key"
-                  class="weekly-shuffle-card"
-                  :class="{
-                    'weekly-shuffle-card-confirmed':
-                      weeklyShuffleSessions[day.plan_date]?.confirmedKey === proposal.key
-                  }"
-                >
-                  <header class="weekly-shuffle-card-heading">
-                    <h4>Vorschlag {{ proposal.key }}</h4>
-                    <span
-                      v-if="canShufflePlanDate(day.plan_date) && weeklyShuffleSessions[day.plan_date]?.confirmedKey === proposal.key"
-                      class="weekly-shuffle-accepted-label"
-                    >
-                      Übernommen
-                    </span>
-                  </header>
-
-                  <div class="weekly-shuffle-slots">
-                    <section
-                      v-for="slot in weeklySlots"
-                      :key="slot.value"
-                      class="weekly-shuffle-slot"
-                    >
-                      <div class="weekly-shuffle-slot-content">
-                        <img
-                          v-if="
-                            getWeeklyShuffleSlotRecipe(proposal, slot.value) &&
-                            recipePhotoPreviews[
-                              getWeeklyShuffleSlotRecipe(proposal, slot.value)?.id ?? ''
-                            ]
-                          "
-                          :src="recipePhotoPreviews[
-                            getWeeklyShuffleSlotRecipe(proposal, slot.value)?.id ?? ''
-                          ]"
-                          :alt="'Foto von ' + (
-                            getWeeklyShuffleSlotRecipe(proposal, slot.value)?.name ?? ''
-                          )"
-                          loading="lazy"
-                          decoding="async"
-                        />
-                        <div
-                          v-else
-                          class="weekly-shuffle-photo-placeholder"
-                          aria-hidden="true"
-                        >
-                          {{ slot.value === 'soup' ? '🍲' : slot.value === 'main' ? '🍽' : '🥗' }}
-                        </div>
-
-                        <div class="weekly-shuffle-slot-text">
-                          <strong>{{ slot.label }}</strong>
-                          <span
-                            v-if="getWeeklyShuffleSlotRecipe(proposal, slot.value)"
-                          >
-                            {{ getWeeklyShuffleSlotRecipe(proposal, slot.value)?.name }}
-                          </span>
-                          <small
-                            v-if="proposal.unavailableReasons[slot.value]"
-                          >
-                            {{
-                              getWeeklyShuffleUnavailableMessage(
-                                proposal.unavailableReasons[slot.value]
-                              )
-                            }}
-                          </small>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        class="weekly-shuffle-remix-button"
-                        :disabled="weeklyBusy || weeklyShuffleBusy"
-                        @click="
-                          reshuffleWeeklyProposalCategory(
-                            day.plan_date,
-                            proposal.key,
-                            slot.value
-                          )
-                        "
-                      >
-                        Neu mischen
-                      </button>
-                    </section>
-                  </div>
-
-                  <button
-                    type="button"
-                    class="weekly-shuffle-accept-button"
-                    :disabled="weeklyBusy || weeklyShuffleBusy || !hasWeeklyShuffleCandidates(proposal)"
-                    @click="acceptWeeklyShuffleProposal(day, proposal)"
-                  >
-                    {{
-                      weeklyShuffleSessions[day.plan_date]?.confirmedKey === proposal.key
-                        ? 'Übernommen'
-                        : weeklyShuffleSessions[day.plan_date]?.confirmedKey
-                          ? 'Tag bereits übernommen'
-                          : 'Diesen Vorschlag übernehmen'
-                    }}
-                  </button>
-                </article>
-              </div>
-            </section>
-
-            <section class="weekly-meals">
-              <article
-                v-for="slot in weeklySlots"
-                :key="slot.value"
-                class="weekly-meal-slot"
-              >
-                <button
-                  type="button"
-                  class="weekly-slot-summary"
-                  :disabled="weeklyBusy"
-                  @click="openWeeklyRecipePicker(day, slot.value)"
-                >
-                  <template v-if="getWeeklyDisplayedPlanItem(day, slot.value)">
-                    <img
-                      v-if="recipePhotoPreviews[getWeeklyDisplayedPlanItem(day, slot.value)?.recipe_id ?? '']"
-                      class="weekly-slot-photo"
-                      :src="recipePhotoPreviews[getWeeklyDisplayedPlanItem(day, slot.value)?.recipe_id ?? '']"
-                      :alt="'Foto von ' + recipeNameForId(getWeeklyDisplayedPlanItem(day, slot.value)?.recipe_id ?? '')"
-                      loading="lazy"
-                      decoding="async"
-                    />
-                    <div v-else class="weekly-slot-photo-placeholder" aria-hidden="true">
-                      🍽
-                    </div>
-
-                    <span class="weekly-slot-summary-content">
-                      <strong>
-                        {{ recipeNameForId(getWeeklyDisplayedPlanItem(day, slot.value)?.recipe_id ?? '') }}
-                      </strong>
-                      <small>
-                        {{ getWeeklyDisplayedPlanItem(day, slot.value)?.servings }} Portionen
-                      </small>
-                    </span>
-                  </template>
-
-                  <template v-else>
-                    <span class="weekly-empty-slot-icon" aria-hidden="true">
-                      {{ slot.value === 'soup' ? '🍲' : slot.value === 'main' ? '🍽️' : '🥗' }}
-                    </span>
-                    <span class="weekly-slot-summary-content">
-                      <strong>{{ slot.label }}</strong>
-                      <small>Antippen und Gericht auswählen</small>
-                    </span>
-                    <span class="weekly-slot-add-icon" aria-hidden="true">+</span>
-                  </template>
-                </button>
-
-                <div
-                  v-if="getWeeklyDisplayedPlanItem(day, slot.value)"
-                  class="weekly-slot-actions weekly-cooked-actions"
-                >
-                  <template
-                    v-if="getWeeklyDisplayedPlanItem(day, slot.value)?.status === 'cooked'"
-                  >
-                    <span class="weekly-cooked-status" role="status">
-                      {{
-                        getWeeklyDisplayedPlanItem(day, slot.value)?.completion_type === 'auto_archived'
-                          ? 'Automatisch abgeschlossen'
-                          : '✓ Gekocht'
-                      }}
-                    </span>
-
-                    <small
-                      v-if="getWeeklyDisplayedPlanItem(day, slot.value)?.completion_type === 'auto_archived'"
-                    >
-                      Nicht als tatsächlich gekocht bestätigt
-                    </small>
-
-                    <button
-                      v-if="getWeeklyDisplayedPlanItem(day, slot.value)?.completion_type !== 'auto_archived'"
-                      type="button"
-                      class="weekly-cooked-undo-button"
-                      :disabled="weeklyBusy"
-                      @click="undoWeeklyPlanItemCooked(day, slot.value)"
-                    >
-                      Rückgängig
-                    </button>
-                  </template>
-
-                  <button
-                    v-else
-                    type="button"
-                    class="weekly-save-button"
-                    :disabled="weeklyBusy"
-                    @click="markWeeklyPlanItemCooked(day, slot.value)"
-                  >
-                    Als gekocht markieren
-                  </button>
-                </div>
-              </article>
-            </section>
-          </article>
-        </div>
-
-        <!-- Tagesnavigation steht jetzt unter den Gerichten -->
-        <div v-if="!weeklyLoading && weeklyPlan" class="weekly-navigation" role="navigation" aria-label="Tagesnavigation">
-          <button
-            type="button"
-            class="weekly-nav-button"
-            :disabled="weeklyWindowOffset === 0"
-            aria-label="Vorheriger Tag"
-            @click="shiftWeeklyWindow(-1)"
-          >
-            ‹
-          </button>
-
-          <span class="weekly-navigation-label">
-            {{ weeklyWindowOffset + 1 }} von 7 Tagen
-          </span>
-
-          <button
-            type="button"
-            class="weekly-nav-button"
-            :disabled="weeklyWindowOffset >= 6"
-            aria-label="Nächster Tag"
-            @click="shiftWeeklyWindow(1)"
-          >
-            ›
-          </button>
-        </div>
-
-        <!-- Zweistufiges Auswahl- und Bearbeitungsfenster -->
-        <div
-          v-if="weeklyRecipePicker"
-          class="weekly-picker-overlay"
-          @click.self="closeWeeklyRecipePicker"
-        >
-          <section
-            class="weekly-picker-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="weekly-picker-title"
-          >
-            <header class="weekly-picker-heading">
-              <div>
-                <h3 id="weekly-picker-title">
-                  {{ weeklyPickerSlotLabel }}
-                  {{ weeklyRecipePicker.recipeId ? 'einplanen' : 'auswählen' }}
-                </h3>
-                <p v-if="!weeklyRecipePicker.recipeId">
-                  Wähle ein Rezept anhand seines Bildes.
-                </p>
-                <p v-else>
-                  Wähle die Mitesser und passe die Portionszahl an.
-                </p>
-              </div>
-              <button
-                type="button"
-                class="weekly-picker-close"
-                aria-label="Fenster schließen"
-                @click="closeWeeklyRecipePicker"
-              >
-                ×
-              </button>
-            </header>
-
-            <div
-              v-if="!weeklyRecipePicker.recipeId"
-              class="weekly-recipe-picker-grid"
-            >
-              <button
-                v-for="recipe in weeklyPickerRecipes"
-                :key="recipe.id"
-                type="button"
-                class="weekly-recipe-choice"
-                @click="chooseWeeklyRecipe(recipe)"
-              >
+              <div class="home-recipe-card-media">
                 <img
                   v-if="recipePhotoPreviews[recipe.id]"
                   :src="recipePhotoPreviews[recipe.id]"
@@ -801,1842 +143,579 @@
                   loading="lazy"
                   decoding="async"
                 />
-                <span v-else class="weekly-picker-photo-placeholder" aria-hidden="true">
-                  🍽
-                </span>
+                <span v-else class="home-card-placeholder" aria-hidden="true">🍽️</span>
+              </div>
+              <div class="home-recipe-card-body">
                 <strong>{{ recipe.name }}</strong>
-              </button>
-            </div>
-
-            <p
-              v-if="!weeklyRecipePicker.recipeId && weeklyPickerRecipes.length === 0"
-              class="weekly-picker-empty"
-            >
-              In dieser Kategorie gibt es noch keine Rezepte.
-              Lege zuerst passende Rezepte in deiner Rezeptsammlung an.
-            </p>
-
-            <div
-              v-else-if="weeklyPickerDay && weeklyPickerSelectedRecipe"
-              class="weekly-picker-edit"
-            >
-              <div class="weekly-picker-selected-recipe">
-                <img
-                  v-if="recipePhotoPreviews[weeklyPickerSelectedRecipe.id]"
-                  :src="recipePhotoPreviews[weeklyPickerSelectedRecipe.id]"
-                  :alt="'Foto von ' + weeklyPickerSelectedRecipe.name"
-                  decoding="async"
-                />
-                <span v-else class="weekly-picker-photo-placeholder" aria-hidden="true">
-                  🍽
+                <span v-if="categoryLabelForCard(recipe.category)" class="home-card-meta">
+                  {{ categoryLabelForCard(recipe.category) }}
                 </span>
-                <strong>{{ weeklyPickerSelectedRecipe.name }}</strong>
               </div>
-
-              <button
-                type="button"
-                class="weekly-change-recipe-button"
-                :disabled="weeklyBusy"
-                @click="showWeeklyRecipeChoices"
-              >
-                Anderes Gericht auswählen
-              </button>
-
-              <h4>Wer isst dieses Gericht?</h4>
-
-              <div
-                v-if="familyMembers.length"
-                class="weekly-item-attendees"
-              >
-                <label
-                  v-for="member in familyMembers"
-                  :key="member.id"
-                  class="weekly-attendee-option"
-                >
-                  <input
-                    type="checkbox"
-                    :checked="weeklyItemAttendeeIds(weeklyPickerDay, weeklyRecipePicker.slot).includes(member.id)"
-                    :disabled="weeklyBusy"
-                    @change="toggleWeeklyItemAttendee(weeklyPickerDay, weeklyRecipePicker.slot, member.id, $event)"
-                  />
-                  <span>{{ member.name }}</span>
-                </label>
-              </div>
-
-              <p v-else class="weekly-muted">
-                Lege zuerst Familienmitglieder an.
-              </p>
-
-              <label
-                class="weekly-field-label"
-                :for="'weekly-servings-' + weeklyPickerDay.plan_date + '-' + weeklyRecipePicker.slot"
-              >
-                Portionen
-              </label>
-
-              <input
-                :id="'weekly-servings-' + weeklyPickerDay.plan_date + '-' + weeklyRecipePicker.slot"
-                type="number"
-                min="1"
-                max="100"
-                step="1"
-                :value="weeklyServingsValue(weeklyPickerDay, weeklyRecipePicker.slot)"
-                :disabled="weeklyBusy"
-                @input="setWeeklyServings(weeklyPickerDay.plan_date, weeklyRecipePicker.slot, $event)"
-              />
-
-              <p class="weekly-serving-hint">
-                Anzahl der ausgewählten Personen als Vorschlag; manuell änderbar.
-              </p>
-
-              <p v-if="weeklyError" class="weekly-message weekly-error" role="alert">
-                {{ weeklyError }}
-              </p>
-
-              <div class="weekly-slot-actions">
-                <button
-                  type="button"
-                  class="weekly-save-button"
-                  :disabled="weeklyBusy
-                    || weeklyItemAttendeeIds(weeklyPickerDay, weeklyRecipePicker.slot).length === 0"
-                  @click="saveWeeklyPlanItem(weeklyPickerDay, weeklyRecipePicker.slot)"
-                >
-                  Speichern
-                </button>
-
-                <button
-                  v-if="getWeeklyPlanItem(weeklyPickerDay, weeklyRecipePicker.slot)"
-                  type="button"
-                  class="weekly-remove-button"
-                  :disabled="weeklyBusy"
-                  @click="removeWeeklyPlanItem(weeklyPickerDay, weeklyRecipePicker.slot)"
-                >
-                  Entfernen
-                </button>
-
-                <button
-                  type="button"
-                  class="weekly-cancel-button"
-                  :disabled="weeklyBusy"
-                  @click="closeWeeklyRecipePicker"
-                >
-                  Abbrechen
-                </button>
-              </div>
-            </div>
-          </section>
-        </div>
-      </div>
-
-      <!-- Kochhistorie: Monat -> Woche -> Tag -->
-      <div v-else-if="currentView === 'history'" class="cooking-history-view">
-
-        <div class="history-main-heading">
-          <div>
-            <h2>Kochhistorie</h2>
-            <p>Tatsächlich gekochte und automatisch abgeschlossene Gerichte im Überblick.</p>
-          </div>
-
-          <button
-            type="button"
-            class="history-add-button"
-            @click="openManualHistoryForm"
-          >
-            + Nachträglich eintragen
-          </button>
-        </div>
-
-        <p v-if="cookingHistoryError" class="weekly-message weekly-error" role="alert">
-          {{ cookingHistoryError }}
-        </p>
-
-        <p v-if="cookingHistorySuccess" class="weekly-message weekly-success" role="status">
-          {{ cookingHistorySuccess }}
-        </p>
-
-        <!-- Manuelles Formular: standardmäßig geschlossen -->
-        <section
-          v-if="showManualHistoryForm"
-          class="cooking-history-form-section"
-        >
-          <div class="history-section-heading">
-            <h3>Gericht nachträglich eintragen</h3>
-
-            <button
-              type="button"
-              class="history-back-button"
-              :disabled="cookingHistoryBusy"
-              @click="closeManualHistoryForm"
-            >
-              Schließen
             </button>
           </div>
 
-          <p>Erfasse hier ein Gericht, das nicht im Wochenplan stand.</p>
-
-          <form
-            class="cooking-history-form"
-            @submit.prevent="addManualCookingHistoryEntry"
-          >
-            <label for="history-recipe">Rezept</label>
-
-            <select
-              id="history-recipe"
-              v-model="manualHistoryRecipeId"
-              required
-              :disabled="cookingHistoryBusy || recipes.length === 0"
-              @change="updateManualHistoryRecipe"
-            >
-              <option value="" disabled>Rezept auswählen</option>
-
-              <option
-                v-for="recipe in recipes"
-                :key="recipe.id"
-                :value="recipe.id"
-              >
-                {{ recipe.name }}
-              </option>
-            </select>
-
-            <label for="history-date">Kochdatum und Uhrzeit</label>
-
-            <input
-              id="history-date"
-              v-model="manualHistoryCookedAt"
-              type="datetime-local"
-              required
-              :disabled="cookingHistoryBusy"
-            />
-
-            <label for="history-servings">Portionen (optional)</label>
-
-            <input
-              id="history-servings"
-              v-model="manualHistoryServings"
-              type="number"
-              min="1"
-              max="100"
-              step="1"
-              placeholder="Nicht angegeben"
-              :disabled="cookingHistoryBusy"
-            />
-
-            <label for="history-cooked-by">
-              Wer hat gekocht? (optional)
-            </label>
-
-            <select
-              id="history-cooked-by"
-              v-model="manualHistoryCookedByMemberId"
-              :disabled="cookingHistoryBusy"
-            >
-              <option value="">Keine Person zuordnen</option>
-
-              <option
-                v-for="member in familyMembers"
-                :key="member.id"
-                :value="member.id"
-              >
-                {{ member.name }}
-              </option>
-            </select>
-
-            <div class="cooking-history-entry-actions">
-              <button
-                type="submit"
-                class="submit-btn"
-                :disabled="cookingHistoryBusy || !manualHistoryRecipeId"
-              >
-                Kochereignis speichern
-              </button>
-
-              <button
-                type="button"
-                class="history-back-button"
-                :disabled="cookingHistoryBusy"
-                @click="closeManualHistoryForm"
-              >
-                Abbrechen
-              </button>
-            </div>
-          </form>
+          <div v-else class="home-today-empty">
+            <p>Noch keine Rezepte gespeichert.</p>
+            <button type="button" class="btn btn-primary" @click="openCreateForm">
+              Erstes Rezept anlegen
+            </button>
+          </div>
         </section>
-
-        <p v-if="cookingHistoryLoading" class="family-empty-state">
-          Kochhistorie wird geladen ...
-        </p>
-
-        <div v-else class="history-calendar">
-
-          <!-- MONATSANSICHT -->
-          <section
-            v-if="historyViewLevel === 'month'"
-            class="history-calendar-section"
-          >
-            <div class="history-calendar-toolbar">
-              <button
-                type="button"
-                class="weekly-nav-button"
-                aria-label="Vorheriger Monat"
-                @click="changeHistoryMonth(-1)"
-              >
-                ‹
-              </button>
-
-              <h3>{{ historyMonthTitle }}</h3>
-
-              <button
-                type="button"
-                class="weekly-nav-button"
-                aria-label="Nächster Monat"
-                @click="changeHistoryMonth(1)"
-              >
-                ›
-              </button>
-
-              <button
-                type="button"
-                class="history-back-button"
-                @click="goHistoryToday"
-              >
-                Heute
-              </button>
-            </div>
-
-            <div class="history-month-weekdays">
-              <span
-                v-for="weekday in ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']"
-                :key="weekday"
-              >
-                {{ weekday }}
-              </span>
-            </div>
-
-            <div class="history-month-weeks">
-              <section
-                v-for="week in historyCalendarWeeks"
-                :key="week.start"
-                class="history-month-week"
-              >
-                <button
-                  type="button"
-                  class="history-week-open-button"
-                  @click="openHistoryWeek(week.start)"
-                >
-                  <span>KW {{ week.weekNumber }}</span>
-                  <span>Woche ansehen →</span>
-                </button>
-
-                <div class="history-month-days">
-                  <button
-                    v-for="day in week.days"
-                    :key="day.date"
-                    type="button"
-                    class="history-month-day"
-                    :class="{
-                      'history-day-outside-month': !day.inCurrentMonth,
-                      'history-day-has-meals': day.entries.length > 0
-                    }"
-                    :aria-label="'Tag öffnen: ' + day.date"
-                    @click="openHistoryDay(day.date)"
-                  >
-                    <strong>{{ day.dayNumber }}</strong>
-
-                    <div
-                      v-if="day.entries.length"
-                      class="history-month-thumbnails"
-                    >
-                      <template
-                        v-for="entry in day.entries.slice(0, 2)"
-                        :key="entry.id"
-                      >
-                        <img
-                          v-if="recipePhotoPreviews[entry.recipe_id]"
-                          :src="recipePhotoPreviews[entry.recipe_id]"
-                          :alt="entry.recipe_name"
-                          loading="lazy"
-                        />
-
-                        <span
-                          v-else
-                          class="history-thumbnail-placeholder"
-                        >
-                          🍽
-                        </span>
-                      </template>
-                    </div>
-
-                    <small v-if="day.entries.length">
-                      {{ day.entries.length }}
-                    </small>
-                  </button>
-                </div>
-              </section>
-            </div>
-
-            <p
-              v-if="cookingHistory.length === 0"
-              class="family-empty-state"
-            >
-              Noch keine Kochereignisse vorhanden.
-              Trage ein Gericht nachträglich ein oder markiere es
-              im Wochenplan als gekocht.
-            </p>
-          </section>
-
-          <!-- WOCHENANSICHT -->
-          <section
-            v-else-if="historyViewLevel === 'week'"
-            class="history-calendar-section"
-          >
-            <div class="history-calendar-toolbar">
-              <button
-                type="button"
-                class="history-back-button"
-                @click="backHistoryToMonth"
-              >
-                ← Monat
-              </button>
-
-              <button
-                type="button"
-                class="weekly-nav-button"
-                aria-label="Vorherige Woche"
-                @click="changeHistoryWeek(-1)"
-              >
-                ‹
-              </button>
-
-              <h3>{{ historyWeekTitle }}</h3>
-
-              <button
-                type="button"
-                class="weekly-nav-button"
-                aria-label="Nächste Woche"
-                @click="changeHistoryWeek(1)"
-              >
-                ›
-              </button>
-
-              <button
-                type="button"
-                class="history-back-button"
-                @click="goHistoryToday"
-              >
-                Heute
-              </button>
-            </div>
-
-            <div class="history-week-days">
-              <button
-                v-for="day in historySelectedWeekDays"
-                :key="day.date"
-                type="button"
-                class="history-week-day-card"
-                :class="{
-                  'history-week-day-has-meals': day.entries.length > 0
-                }"
-                @click="openHistoryDay(day.date)"
-              >
-                <span class="history-week-day-name">
-                  {{ day.weekday }}
-                </span>
-
-                <strong>{{ day.dayNumber }}.</strong>
-
-                <div
-                  v-if="day.entries.length"
-                  class="history-week-thumbnails"
-                >
-                  <template
-                    v-for="entry in day.entries.slice(0, 3)"
-                    :key="entry.id"
-                  >
-                    <img
-                      v-if="recipePhotoPreviews[entry.recipe_id]"
-                      :src="recipePhotoPreviews[entry.recipe_id]"
-                      :alt="entry.recipe_name"
-                      loading="lazy"
-                    />
-
-                    <span
-                      v-else
-                      class="history-thumbnail-placeholder"
-                    >
-                      🍽
-                    </span>
-                  </template>
-                </div>
-
-                <span v-else class="history-week-empty">
-                  Keine Gerichte
-                </span>
-
-                <small v-if="day.entries.length">
-                  {{ day.entries.length }}
-                  {{ day.entries.length === 1 ? 'Gericht' : 'Gerichte' }}
-                </small>
-              </button>
-            </div>
-          </section>
-
-          <!-- TAGESANSICHT -->
-          <section
-            v-else
-            class="history-calendar-section"
-          >
-            <div class="history-day-toolbar" aria-label="Tagesnavigation">
-              <button
-                type="button"
-                class="weekly-nav-button"
-                aria-label="Vorheriger Tag"
-                @click="changeHistoryDay(-1)"
-              >
-                ‹
-              </button>
-
-              <h3>{{ historyDayTitle }}</h3>
-
-              <button
-                type="button"
-                class="weekly-nav-button"
-                aria-label="Nächster Tag"
-                @click="changeHistoryDay(1)"
-              >
-                ›
-              </button>
-            </div>
-
-            <nav class="history-quick-navigation" aria-label="Zeitraum auswählen">
-              <button
-                type="button"
-                class="history-back-button"
-                @click="goHistoryToday"
-              >
-                Heute
-              </button>
-
-              <button
-                type="button"
-                class="history-back-button"
-                @click="backHistoryToWeek"
-              >
-                Woche
-              </button>
-
-              <button
-                type="button"
-                class="history-back-button"
-                @click="backHistoryToMonth"
-              >
-                Monat
-              </button>
-            </nav>
-
-            <div
-              v-if="historySelectedDayEntries.length === 0"
-              class="family-empty-state"
-            >
-              An diesem Tag sind keine Kochereignisse gespeichert.
-            </div>
-
-            <div
-              v-else
-              class="cooking-history-list history-day-list"
-            >
-              <article
-                v-for="entry in historySelectedDayEntries"
-                :key="entry.id"
-                class="cooking-history-card history-day-entry"
-              >
-                <div class="history-entry-photo">
-                  <img
-                    v-if="recipePhotoPreviews[entry.recipe_id]"
-                    :src="recipePhotoPreviews[entry.recipe_id]"
-                    :alt="'Foto von ' + entry.recipe_name"
-                    loading="lazy"
-                  />
-
-                  <span
-                    v-else
-                    class="history-entry-photo-placeholder"
-                  >
-                    🍽
-                  </span>
-                </div>
-
-                <div class="cooking-history-card-main">
-                  <strong>{{ entry.recipe_name }}</strong>
-
-                  <span v-if="entry.completion_type === 'auto_archived'">
-                    Automatisch abgeschlossen – nicht als gekocht bestätigt
-                  </span>
-                  <span v-else>
-                    Tatsächlich gekocht
-                  </span>
-
-                  <time :datetime="entry.cooked_at">
-                    {{ formatCookingHistoryDate(entry.cooked_at) }}
-                  </time>
-
-                  <span>
-                    {{
-                      entry.servings === null
-                        ? 'Portionszahl nicht angegeben'
-                        : entry.servings + ' Portionen'
-                    }}
-                  </span>
-
-                  <span v-if="entry.cooked_by_member_name">
-                    Gekocht von: {{ entry.cooked_by_member_name }}
-                  </span>
-                </div>
-
-                <button
-                  v-if="historyEditTargetId !== entry.id"
-                  type="button"
-                  class="weekly-cooked-undo-button"
-                  :disabled="cookingHistoryBusy"
-                  @click="startEditCookingHistoryEntry(entry)"
-                >
-                  Eintrag bearbeiten
-                </button>
-
-                <form
-                  v-if="historyEditTargetId === entry.id"
-                  class="cooking-history-form cooking-history-edit-form"
-                  @submit.prevent="saveCookingHistoryEntry(entry)"
-                >
-                  <label :for="'history-edit-date-' + entry.id">
-                    Datum und Uhrzeit
-                  </label>
-
-                  <input
-                    :id="'history-edit-date-' + entry.id"
-                    v-model="historyEditCookedAt"
-                    type="datetime-local"
-                    required
-                    :disabled="cookingHistoryBusy"
-                  />
-
-                  <label :for="'history-edit-servings-' + entry.id">
-                    Portionen (optional)
-                  </label>
-
-                  <input
-                    :id="'history-edit-servings-' + entry.id"
-                    v-model="historyEditServings"
-                    type="number"
-                    min="1"
-                    max="100"
-                    step="1"
-                    :disabled="cookingHistoryBusy"
-                  />
-
-                  <label :for="'history-edit-person-' + entry.id">
-                    Wer hat gekocht? (optional)
-                  </label>
-
-                  <select
-                    :id="'history-edit-person-' + entry.id"
-                    v-model="historyEditCookedByMemberId"
-                    :disabled="cookingHistoryBusy"
-                  >
-                    <option value="">Keine Person zuordnen</option>
-
-                    <option
-                      v-for="member in familyMembers"
-                      :key="member.id"
-                      :value="member.id"
-                    >
-                      {{ member.name }}
-                    </option>
-                  </select>
-
-                  <div class="cooking-history-entry-actions">
-                    <button
-                      type="submit"
-                      class="submit-btn"
-                      :disabled="cookingHistoryBusy"
-                    >
-                      Änderungen speichern
-                    </button>
-
-                    <button
-                      type="button"
-                      class="weekly-cooked-undo-button"
-                      :disabled="cookingHistoryBusy"
-                      @click="cancelEditCookingHistoryEntry"
-                    >
-                      Abbrechen
-                    </button>
-                  </div>
-                </form>
-
-                <div
-                  v-if="entry.planned_item_id === null"
-                  class="cooking-history-entry-actions"
-                >
-                  <template v-if="historyDeleteTargetId !== entry.id">
-                    <button
-                      type="button"
-                      class="weekly-cooked-undo-button"
-                      :disabled="cookingHistoryBusy"
-                      @click="historyDeleteTargetId = entry.id"
-                    >
-                      Eintrag löschen
-                    </button>
-                  </template>
-
-                  <div
-                    v-else
-                    class="cooking-history-delete-confirm"
-                  >
-                    <p>Diesen Historieneintrag wirklich löschen?</p>
-
-                    <button
-                      type="button"
-                      class="weekly-remove-button"
-                      :disabled="cookingHistoryBusy"
-                      @click="deleteCookingHistoryEntry(entry)"
-                    >
-                      Endgültig löschen
-                    </button>
-
-                    <button
-                      type="button"
-                      class="weekly-cooked-undo-button"
-                      :disabled="cookingHistoryBusy"
-                      @click="historyDeleteTargetId = null"
-                    >
-                      Abbrechen
-                    </button>
-                  </div>
-                </div>
-
-                <p
-                  v-else
-                  class="cooking-history-linked-note"
-                >
-                  Mit dem Wochenplan verknüpft.
-                  Zum Rückgängigmachen bitte den Wochenplan verwenden.
-                </p>
-              </article>
-            </div>
-          </section>
-        </div>
       </div>
+
+      <!-- Einfache Tagesansicht -->
+      <TodayView
+        v-else-if="currentView === 'today'"
+        :today-date-label="todayDateLabel"
+        :weekly-loading="weeklyLoading"
+        :weekly-error="weeklyError"
+        :weekly-busy="weeklyBusy"
+        :today-weekly-day="todayWeeklyDay"
+        :weekly-slots="weeklySlots"
+        :recipe-photo-previews="recipePhotoPreviews"
+        :recipe-name-for-id="recipeNameForId"
+        :get-today-displayed-plan-item="getTodayDisplayedPlanItem"
+        @open-weekly="openWeeklyPlanView"
+        @open-planned-recipe="openTodayPlannedRecipe"
+        @mark-cooked="markWeeklyPlanItemCooked"
+        @undo-cooked="undoWeeklyPlanItemCooked"
+      />
+
+      <!-- Wochenplanung -->
+      <WeeklyPlanView
+        v-else-if="currentView === 'weekly'"
+        :weekly-plan="weeklyPlan"
+        :weekly-loading="weeklyLoading"
+        :weekly-busy="weeklyBusy"
+        :weekly-error="weeklyError"
+        :weekly-success="weeklySuccess"
+        :weekly-week-start-date="weeklyWeekStartDate"
+        :current-monday-iso="currentMondayIso"
+        :weekly-range-label="weeklyRangeLabel"
+        :weekly-calendar-week-number="weeklyCalendarWeekNumber"
+        :weekly-window-offset="weeklyWindowOffset"
+        :visible-weekly-days="visibleWeeklyDays"
+        :selected-weekly-day="selectedWeeklyDay"
+        :today-weekly-day="todayWeeklyDay"
+        :is-current-weekly-week="isCurrentWeeklyWeek"
+        :has-shuffleable-weekly-days="hasShuffleableWeeklyDays"
+        :weekly-slots="weeklySlots"
+        :family-members="familyMembers"
+        :shuffle-ignore-family-preferences="shuffleIgnoreFamilyPreferences"
+        :active-shuffle-member-ids="activeShuffleMemberIds"
+        :active-shuffle-filter-summary="activeShuffleFilterSummary"
+        :exclude-recently-cooked="excludeRecentlyCooked"
+        :recently-cooked-days="recentlyCookedDays"
+        :weekly-shuffle-busy="weeklyShuffleBusy"
+        :weekly-shuffle-modal-date="weeklyShuffleModalDate"
+        :weekly-shuffle-modal-day="weeklyShuffleModalDay"
+        :weekly-shuffle-modal-session="weeklyShuffleModalSession"
+        :weekly-shuffle-week-days="weeklyShuffleWeekDays"
+        :pending-shuffle-overwrite="pendingShuffleOverwrite"
+        :weekly-recipe-picker="weeklyRecipePicker"
+        :weekly-picker-search="weeklyPickerSearch"
+        :weekly-picker-category-filter="weeklyPickerCategoryFilter"
+        :weekly-picker-slot-label="weeklyPickerSlotLabel"
+        :weekly-picker-recipes="weeklyPickerRecipes"
+        :weekly-picker-day="weeklyPickerDay"
+        :weekly-picker-selected-recipe="weeklyPickerSelectedRecipe"
+        :recipe-photo-previews="recipePhotoPreviews"
+        :week-templates="weekTemplates"
+        :show-template-modal="showTemplateModal"
+        :template-modal-mode="templateModalMode"
+        :weekly-template-busy="weeklyTemplateBusy"
+        :weekly-template-error="weeklyTemplateError"
+        :weekly-apply-preview="weeklyApplyPreview"
+        :is-today-date="isTodayDate"
+        :can-shuffle-plan-date="canShufflePlanDate"
+        :has-planned-weekly-day="hasPlannedWeeklyDay"
+        :has-cooked-weekly-day="hasCookedWeeklyDay"
+        :count-active-planned-for-day="countActivePlannedForDay"
+        :weekly-day-status-badge="weeklyDayStatusBadge"
+        :format-weekly-day="formatWeeklyDay"
+        :format-weekly-day-short="formatWeeklyDayShort"
+        :recipe-name-for-id="recipeNameForId"
+        :category-label-for-card="categoryLabelForCard"
+        :get-weekly-plan-item="getWeeklyPlanItem"
+        :get-weekly-displayed-plan-item="getWeeklyDisplayedPlanItem"
+        :weekly-servings-value="weeklyServingsValue"
+        :get-weekly-shuffle-slot-recipe="getWeeklyShuffleSlotRecipe"
+        :get-weekly-shuffle-unavailable-message="getWeeklyShuffleUnavailableMessage"
+        :has-weekly-shuffle-candidates="hasWeeklyShuffleCandidates"
+        @touch-start="handleWeekTouchStart"
+        @touch-end="handleWeekTouchEnd"
+        @shift-week="shiftWeeklyWeek"
+        @go-today="goToWeeklyToday"
+        @select-strip-day="selectWeeklyStripDay"
+        @shift-window="shiftWeeklyWindow"
+        @start-shuffle-day="startWeeklyShuffleForSelectedDay"
+        @start-shuffle-week="startWeeklyShuffleForWeek"
+        @select-all-shuffle-members="selectAllShuffleMembers"
+        @toggle-shuffle-member="toggleShuffleMemberInline"
+        @toggle-shuffle-ignore-preferences="toggleShuffleIgnorePreferences"
+        @toggle-exclude-recent="toggleExcludeRecentlyCooked"
+        @change-recent-days="changeRecentlyCookedDays"
+        @close-shuffle-modal="closeWeeklyShuffleModal"
+        @select-shuffle-modal-day="selectWeeklyShuffleModalDay"
+        @reroll-shuffle-day="rerollWeeklyShuffleDay"
+        @cancel-shuffle-overwrite="cancelShuffleOverwrite"
+        @reshuffle-slot="reshuffleWeeklyProposalCategory"
+        @accept-shuffle-proposal="acceptWeeklyShuffleProposal"
+        @open-recipe-picker="openWeeklyRecipePicker"
+        @close-recipe-picker="closeWeeklyRecipePicker"
+        @update:weekly-picker-search="weeklyPickerSearch = $event"
+        @update:weekly-picker-category-filter="weeklyPickerCategoryFilter = $event"
+        @choose-picker-recipe="chooseWeeklyRecipe"
+        @show-picker-choices="showWeeklyRecipeChoices"
+        @open-recipe="openRecipe"
+        @set-servings="setWeeklyServings"
+        @save-plan-item="saveWeeklyPlanItem"
+        @remove-plan-item="removeWeeklyPlanItem"
+        @mark-cooked="markWeeklyPlanItemCooked"
+        @undo-cooked="undoWeeklyPlanItemCooked"
+        @open-template-modal="openWeeklyTemplateModal"
+        @close-template-modal="closeWeeklyTemplateModal"
+        @update:template-modal-mode="templateModalMode = $event"
+        @save-template="saveWeeklyTemplateFromCurrentWeek"
+        @rename-template="renameWeeklyTemplate"
+        @delete-template="deleteWeeklyTemplate"
+        @analyze-week-copy="analyzeWeeklyCopy"
+        @analyze-template-apply="analyzeWeeklyTemplateApply"
+        @clear-apply-preview="clearWeeklyApplyPreview"
+        @confirm-apply-preview="confirmWeeklyApplyPreview"
+      />
+
+      <!-- Kochhistorie: Monat -> Woche -> Tag & Statistiken -->
+      <HistoryView
+        v-else-if="currentView === 'history'"
+        :history-sub-tab="historySubTab"
+        :cooking-history="cookingHistory"
+        :all-known-recipes="allKnownRecipes"
+        :recipes="recipes"
+        :family-members="familyMembers"
+        :cooking-history-loading="cookingHistoryLoading"
+        :cooking-history-busy="cookingHistoryBusy"
+        :cooking-history-error="cookingHistoryError"
+        :cooking-history-success="cookingHistorySuccess"
+        :show-manual-history-form="showManualHistoryForm"
+        :manual-history-recipe-id="manualHistoryRecipeId"
+        :manual-history-cooked-at="manualHistoryCookedAt"
+        :manual-history-servings="manualHistoryServings"
+        :manual-history-cooked-by-member-id="manualHistoryCookedByMemberId"
+        :manual-history-photo-preview="manualHistoryPhotoPreview"
+        :photo-busy="photoBusy"
+        :history-search-query="historySearchQuery"
+        :history-search-results="historySearchResults"
+        :history-view-level="historyViewLevel"
+        :history-month-title="historyMonthTitle"
+        :history-calendar-weeks="historyCalendarWeeks"
+        :history-week-title="historyWeekTitle"
+        :history-selected-week-days="historySelectedWeekDays"
+        :history-day-title="historyDayTitle"
+        :history-selected-day-entries="historySelectedDayEntries"
+        :recent-cooked-history-entries="recentCookedHistoryEntries"
+        :recipe-photo-previews="recipePhotoPreviews"
+        :history-edit-target-id="historyEditTargetId"
+        :history-edit-cooked-at="historyEditCookedAt"
+        :history-edit-servings="historyEditServings"
+        :history-edit-cooked-by-member-id="historyEditCookedByMemberId"
+        :history-edit-photo-preview="historyEditPhotoPreview"
+        :history-edit-photo-changed="historyEditPhotoChanged"
+        :history-delete-target-id="historyDeleteTargetId"
+        :get-history-entry-photo="getHistoryEntryPhoto"
+        :format-cooking-history-date="formatCookingHistoryDate"
+        @update:history-sub-tab="historySubTab = $event"
+        @update:manual-history-recipe-id="manualHistoryRecipeId = $event"
+        @update:manual-history-cooked-at="manualHistoryCookedAt = $event"
+        @update:manual-history-servings="manualHistoryServings = $event"
+        @update:manual-history-cooked-by-member-id="manualHistoryCookedByMemberId = $event"
+        @update:history-search-query="historySearchQuery = $event"
+        @update:history-edit-cooked-at="historyEditCookedAt = $event"
+        @update:history-edit-servings="historyEditServings = $event"
+        @update:history-edit-cooked-by-member-id="historyEditCookedByMemberId = $event"
+        @update:history-delete-target-id="historyDeleteTargetId = $event"
+        @open-manual-form="openManualHistoryForm"
+        @close-manual-form="closeManualHistoryForm"
+        @manual-recipe-change="updateManualHistoryRecipe"
+        @submit-manual-entry="addManualCookingHistoryEntry"
+        @pick-manual-photo="pickManualHistoryPhoto"
+        @clear-manual-photo="clearManualHistoryPhoto"
+        @open-recipe-by-id="openRecipeById"
+        @open-history-date-from-search="openHistoryDateFromSearch"
+        @change-month="changeHistoryMonth"
+        @change-week="changeHistoryWeek"
+        @change-day="changeHistoryDay"
+        @open-week="openHistoryWeek"
+        @open-day="openHistoryDay"
+        @back-to-week="backHistoryToWeek"
+        @back-to-month="backHistoryToMonth"
+        @go-today="goHistoryToday"
+        @start-edit-entry="startEditCookingHistoryEntry"
+        @save-edit-entry="saveCookingHistoryEntry"
+        @cancel-edit-entry="cancelEditCookingHistoryEntry"
+        @pick-edit-photo="pickEditHistoryPhoto"
+        @clear-edit-photo="clearEditHistoryPhoto"
+        @delete-entry="deleteCookingHistoryEntry"
+      />
 
       <!-- Familienverwaltung -->
-      <div v-else-if="currentView === 'family'" class="family-view">
-        <div class="family-view-heading">
-          <h2>Familienmitglieder</h2>
-          <p>Verwalte die Personen deiner Familie.</p>
-        </div>
+      <FamilyView
+        v-else-if="currentView === 'family'"
+        :family-members="familyMembers"
+        :recipes="recipes"
+        :preference-recipes="familyMemberPreferenceRecipes"
+        :family-loading="familyLoading"
+        :family-busy="familyBusy"
+        :family-error="familyError"
+        :family-success="familySuccess"
+        :new-family-member-name="newFamilyMemberName"
+        :editing-family-member-id="editingFamilyMemberId"
+        :editing-family-member-name="editingFamilyMemberName"
+        :family-member-to-delete="familyMemberToDelete"
+        :expanded-preferences-member-id="expandedFamilyMemberPreferencesId"
+        :preferences-search="familyMemberPreferencesSearch"
+        :preferences-by-member="familyMemberPreferencesByMember"
+        :preferences-loading-id="familyMemberPreferencesLoadingId"
+        :preferences-busy-key="familyMemberPreferencesBusyKey"
+        :preference-counts="familyMemberPreferenceCounts"
+        :category-label-for-card="categoryLabelForCard"
+        @update:new-family-member-name="newFamilyMemberName = $event"
+        @update:editing-family-member-name="editingFamilyMemberName = $event"
+        @update:preferences-search="familyMemberPreferencesSearch = $event"
+        @add-member="addFamilyMember"
+        @start-edit="startFamilyEdit"
+        @cancel-edit="cancelFamilyEdit"
+        @save-edit="saveFamilyMemberEdit"
+        @request-delete="requestFamilyMemberDelete"
+        @cancel-delete="cancelFamilyMemberDelete"
+        @confirm-delete="confirmFamilyMemberDelete"
+        @toggle-preferences="toggleFamilyMemberPreferencesPanel"
+        @set-preference="setFamilyMemberRecipePreference"
+      />
 
-        <p v-if="familyError" class="family-message family-error" role="alert">
-          {{ familyError }}
-        </p>
-        <p v-if="familySuccess" class="family-message family-success" role="status">
-          {{ familySuccess }}
-        </p>
+      <!-- Vorrat & Lagerorte -->
+      <PantryView
+        v-else-if="currentView === 'pantry'"
+        ref="pantryViewRef"
+        :capture-photo="captureSharedPhoto"
+        :select-photo="selectSharedPhoto"
+        :load-photo-as-data-url="loadSharedPhotoDataUrl"
+        :cleanup-detached-photo="cleanupDetachedPhoto"
+      />
 
-        <form class="family-add-form" @submit.prevent="addFamilyMember">
-          <label for="new-family-member-name">Neues Familienmitglied</label>
-          <div class="family-form-row">
-            <input
-              id="new-family-member-name"
-              v-model="newFamilyMemberName"
-              type="text"
-              autocomplete="off"
-              required
-              placeholder="Name eingeben"
-              :disabled="familyBusy"
-            />
-            <button type="submit" :disabled="familyBusy || !newFamilyMemberName.trim()">
-              Hinzufügen
-            </button>
-          </div>
-        </form>
+      <!-- Mehr-Hub -->
+      <MoreHubView
+        v-else-if="currentView === 'more'"
+        :recipe-count="recipes.length"
+        :family-count="familyMembers.length"
+        :history-count="cookingHistory.length"
+        @navigate="openMoreSubView"
+      />
 
-        <div v-if="familyLoading" class="family-empty-state">
-          Familienmitglieder werden geladen ...
-        </div>
+      <!-- Backup, Export & Import -->
+      <BackupRestoreView
+        v-else-if="currentView === 'backup'"
+        :recipes="allKnownRecipes"
+        @restored="handleBackupRestored"
+      />
 
-        <div
-          v-else-if="familyMembers.length === 0"
-          class="family-empty-state"
-        >
-          <p>Noch keine Familienmitglieder angelegt.</p>
-          <p>Füge oben die erste Person hinzu.</p>
-        </div>
+      <!-- Darstellungseinstellungen -->
+      <DisplaySettingsView v-else-if="currentView === 'settings'" />
 
-        <div v-else class="family-member-list">
-          <article
-            v-for="member in familyMembers"
-            :key="member.id"
-            class="family-member-card"
-          >
-            <form
-              v-if="editingFamilyMemberId === member.id"
-              class="family-edit-form"
-              @submit.prevent="saveFamilyMemberEdit"
-            >
-              <label :for="'family-member-edit-' + member.id">Name bearbeiten</label>
-              <input
-                :id="'family-member-edit-' + member.id"
-                v-model="editingFamilyMemberName"
-                type="text"
-                required
-                :disabled="familyBusy"
-              />
-              <div class="family-member-actions">
-                <button type="submit" :disabled="familyBusy || !editingFamilyMemberName.trim()">
-                  Speichern
-                </button>
-                <button
-                  type="button"
-                  class="family-secondary-btn"
-                  :disabled="familyBusy"
-                  @click="cancelFamilyEdit"
-                >
-                  Abbrechen
-                </button>
-              </div>
-            </form>
-
-            <template v-else>
-              <div class="family-member-info">
-                <h3>{{ member.name }}</h3>
-              </div>
-              <div class="family-member-actions">
-                <button
-                  type="button"
-                  class="family-secondary-btn"
-                  :disabled="familyBusy"
-                  @click="startFamilyEdit(member)"
-                >
-                  Umbenennen
-                </button>
-                <button
-                  type="button"
-                  class="family-delete-btn"
-                  :disabled="familyBusy"
-                  @click="requestFamilyMemberDelete(member.id)"
-                >
-                  Löschen
-                </button>
-              </div>
-            </template>
-
-            <div
-              v-if="familyMemberToDelete === member.id"
-              class="family-delete-confirm"
-            >
-              <p>
-                Familienmitglied „{{ member.name }}“ wirklich löschen?
-                Die gespeicherten Rezeptvorlieben dieser Person werden ebenfalls entfernt.
-              </p>
-              <div class="family-member-actions">
-                <button
-                  type="button"
-                  class="family-delete-btn"
-                  :disabled="familyBusy"
-                  @click="confirmFamilyMemberDelete(member)"
-                >
-                  Ja, löschen
-                </button>
-                <button
-                  type="button"
-                  class="family-secondary-btn"
-                  :disabled="familyBusy"
-                  @click="cancelFamilyMemberDelete"
-                >
-                  Abbrechen
-                </button>
-              </div>
-            </div>
-          </article>
-        </div>
-      </div>
-
-      <!-- Rezeptübersicht -->
-      <div v-else class="recipe-list">
-        <!-- Suchfeld und Filter -->
-        <div class="controls recipe-filter-controls">
-          <div class="recipe-search-row">
-            <input
-              type="text"
-              v-model="searchQuery"
-              placeholder="Rezepte suchen..."
-              class="search-input"
-            />
-
-            <button
-              type="button"
-              class="filter-toggle-btn"
-              :aria-expanded="showFilterPanel"
-              @click="showFilterPanel = !showFilterPanel"
-            >
-              Filter
-              <span v-if="activeFilterCount">({{ activeFilterCount }})</span>
-              <span aria-hidden="true">{{ showFilterPanel ? '▴' : '▾' }}</span>
-            </button>
-
-            <button type="button" class="create-btn" @click="openCreateForm">
-              + Rezept erstellen
-            </button>
-          </div>
-
-          <!-- Aktive Filter können einzeln entfernt werden. -->
-          <div v-if="hasActiveRecipeFilters" class="active-filter-chips">
-            <button
-              v-if="searchQuery.trim()"
-              type="button"
-              class="filter-chip"
-              @click="searchQuery = ''"
-            >
-              Suche: {{ searchQuery }} <span aria-hidden="true">×</span>
-            </button>
-
-            <button
-              v-if="selectedCategoryFilter"
-              type="button"
-              class="filter-chip"
-              @click="selectedCategoryFilter = ''"
-            >
-              {{ categoryFilterLabel(selectedCategoryFilter) }}
-              <span aria-hidden="true">×</span>
-            </button>
-
-            <button
-              v-for="member in selectedFamilyMembers"
-              :key="member.id"
-              type="button"
-              class="filter-chip"
-              @click="removeSelectedFamilyMember(member.id)"
-            >
-              Familie: {{ member.name }} <span aria-hidden="true">×</span>
-            </button>
-
-            <button
-              v-for="ingredient in selectedIngredientFilters"
-              :key="ingredient"
-              type="button"
-              class="filter-chip"
-              @click="removeSelectedIngredient(ingredient)"
-            >
-              {{ ingredient }} <span aria-hidden="true">×</span>
-            </button>
-
-            <button
-              v-if="showFavoritesOnly"
-              type="button"
-              class="filter-chip"
-              @click="showFavoritesOnly = false"
-            >
-              Favoriten <span aria-hidden="true">×</span>
-            </button>
-
-            <button
-              type="button"
-              class="filter-clear-all"
-              @click="resetRecipeFilters"
-            >
-              Alle löschen
-            </button>
-          </div>
-
-          <!-- Der Filterbereich klappt erst nach Klick auf Filter auf. -->
-          <div v-if="showFilterPanel" class="filter-panel">
-            <fieldset class="filter-family-fieldset">
-              <legend>Familienmitglieder</legend>
-              <p class="filter-help">
-                Rezepte mit mindestens einer Ablehnung werden ausgeblendet.
-                Die übrigen werden nach positiven Vorlieben sortiert.
-              </p>
-
-              <div v-if="familyMembers.length > 0" class="filter-family-options">
-                <label
-                  v-for="member in familyMembers"
-                  :key="member.id"
-                  class="filter-family-option"
-                >
-                  <input
-                    type="checkbox"
-                    :value="member.id"
-                    v-model="selectedFamilyMemberIds"
-                    @change="handleFamilyFilterChange"
-                  />
-                  <span>{{ member.name }}</span>
-                </label>
-              </div>
-
-              <p v-else-if="familyLoading" class="filter-help">
-                Familienmitglieder werden geladen ...
-              </p>
-              <p v-else class="filter-help">
-                Noch keine Familienmitglieder angelegt.
-              </p>
-
-              <p v-if="familyFilterLoading" class="filter-help">
-                Familienvorlieben werden aktualisiert ...
-              </p>
-              <p v-if="familyFilterError" class="family-filter-error" role="alert">
-                {{ familyFilterError }}
-              </p>
-            </fieldset>
-
-            <div class="filter-panel-section">
-              <label for="recipe-category-filter">Kategorie</label>
-              <select
-                id="recipe-category-filter"
-                v-model="selectedCategoryFilter"
-                class="filter-select"
-              >
-                <option value="">Alle Kategorien</option>
-                <option value="main">Ana Yemek</option>
-                <option value="soups">Çorba / Başlangıç</option>
-                <option value="sides">Yan Yemek</option>
-                <option value="none">Kategorisiz</option>
-                <option value="other">Diğer Tarifler</option>
-              </select>
-            </div>
-
-            <div class="filter-panel-section">
-              <button
-                type="button"
-                class="filter-favorites-btn"
-                :aria-pressed="showFavoritesOnly"
-                @click="showFavoritesOnly = !showFavoritesOnly"
-              >
-                {{ showFavoritesOnly ? '⭐ Favoriten aktiv' : '☆ Nur Favoriten anzeigen' }}
-              </button>
-            </div>
-
-            <fieldset class="filter-ingredient-fieldset">
-              <legend>Zutaten auswählen</legend>
-              <p class="filter-help">
-                Mehrere Zutaten möglich. Rezepte mit mehr Treffern stehen weiter oben.
-              </p>
-
-              <div
-                v-if="ingredientFilterOptions.length > 0"
-                class="filter-ingredient-options"
-              >
-                <label
-                  v-for="ingredient in ingredientFilterOptions"
-                  :key="ingredient"
-                  class="filter-ingredient-option"
-                >
-                  <input
-                    type="checkbox"
-                    :value="ingredient"
-                    v-model="selectedIngredientFilters"
-                  />
-                  <span>{{ ingredient }}</span>
-                </label>
-              </div>
-
-              <p v-else class="filter-help">
-                Noch keine Zutaten in den Rezepten vorhanden.
-              </p>
-            </fieldset>
-
-            <div class="filter-panel-footer">
-              <button
-                type="button"
-                class="filter-clear-all"
-                @click="resetRecipeFilters"
-              >
-                Alle Filter zurücksetzen
-              </button>
-              <button
-                type="button"
-                class="filter-close-btn"
-                @click="showFilterPanel = false"
-              >
-                Schließen
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Leere Ansicht -->
-        <div v-if="filteredRecipes.length === 0" class="empty-state">
-          <p>
-            {{ selectedFamilyMemberIds.length > 0
-              ? 'Keine Rezepte passen zu den ausgewählten Familienmitgliedern.'
-              : 'Keine Rezepte vorhanden' }}
-          </p>
-          <button type="button" class="create-btn" @click="openCreateForm">
-            Rezept erstellen
-          </button>
-        </div>
-
-        <!-- Rezeptliste -->
-        <div v-else class="recipe-category-sections">
-          <section
-            v-for="group in recipeCategoryGroups"
-            :key="group.key"
-            class="recipe-category-section"
-          >
-            <h2 class="recipe-category-heading">{{ group.title }}</h2>
-
-            <div class="recipes-grid">
-              <div
-                v-for="recipe in group.recipes"
-                :key="recipe.id"
-                class="recipe-card"
-                @click="openRecipe(recipe)"
-              >
-                <div class="recipe-card-photo">
-                  <img
-                    v-if="recipePhotoPreviews[recipe.id]"
-                    :src="recipePhotoPreviews[recipe.id]"
-                    :alt="'Foto von ' + recipe.name"
-                    loading="lazy"
-                    decoding="async"
-                  />
-                  <div
-                    v-else
-                    class="recipe-card-photo-placeholder"
-                    aria-hidden="true"
-                  >
-                    🍽️
-                  </div>
-                </div>
-
-                <div class="recipe-card-content">
-                  <div class="recipe-header">
-                    <h3>{{ recipe.name }}</h3>
-                    <span v-if="recipe.is_favorite" class="favorite-badge">⭐</span>
-                  </div>
-
-                  <span
-                    v-if="selectedFamilyMemberIds.length > 0"
-                    class="recipe-family-match-count"
-                    :aria-label="familyPreferenceCountForRecipe(recipe.id) + ' von ' + selectedFamilyMemberIds.length + ' ausgewählten Personen mögen dieses Rezept'"
-                  >
-                    {{ familyPreferenceCountForRecipe(recipe.id) }}/{{ selectedFamilyMemberIds.length }}
-                  </span>
-
-                  <span
-                    v-if="selectedIngredientFilters.length > 0"
-                    class="recipe-ingredient-match-count"
-                    :aria-label="ingredientMatchCountForRecipe(recipe.id) + ' von ' + selectedIngredientFilters.length + ' ausgewählten Zutaten passen'"
-                  >
-                    {{ ingredientMatchCountForRecipe(recipe.id) }}/{{ selectedIngredientFilters.length }}
-                  </span>
-
-                  <div class="recipe-card-meta">
-                    <span
-                      v-if="categoryLabelForCard(recipe.category)"
-                      class="recipe-card-category"
-                    >
-                      {{ categoryLabelForCard(recipe.category) }}
-                    </span>
-
-                    <span
-                      v-if="(recipe.preparation_minutes || 0) + (recipe.cooking_minutes || 0) > 0"
-                      class="recipe-card-time"
-                    >
-                      ⏱ {{ (recipe.preparation_minutes || 0) + (recipe.cooking_minutes || 0) }} Min.
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
-        </div>
-      </div>
+      <!-- Rezeptübersicht & Archiv -->
+      <RecipesView
+        v-else
+        :recipes-count="recipes.length"
+        :archived-count="archivedRecipes.length"
+        :show-archived-recipes="showArchivedRecipes"
+        :archive-notice="archiveNotice"
+        :has-last-archive-action="Boolean(lastArchiveAction)"
+        :archive-restore-confirm-id="archiveRestoreConfirmId"
+        :archive-restore-busy-id="archiveRestoreBusyId"
+        :search-query="searchQuery"
+        :selected-category-filter="selectedCategoryFilter"
+        :selected-ingredient-filters="selectedIngredientFilters"
+        :selected-family-member-ids="selectedFamilyMemberIds"
+        :show-favorites-only="showFavoritesOnly"
+        :show-filter-panel="showFilterPanel"
+        :sort-mode="recipeSortMode"
+        :active-filter-count="activeFilterCount"
+        :has-active-recipe-filters="hasActiveRecipeFilters"
+        :filtered-recipes-count="filteredRecipes.length"
+        :filtered-archived-recipes="filteredArchivedRecipes"
+        :recipe-category-groups="recipeCategoryGroups"
+        :recipe-photo-previews="recipePhotoPreviews"
+        :favorite-busy-id="favoriteBusyId"
+        :family-members="familyMembers"
+        :selected-family-members="selectedFamilyMembers"
+        :family-loading="familyLoading"
+        :family-filter-loading="familyFilterLoading"
+        :family-filter-error="familyFilterError"
+        :ingredient-filter-options="ingredientFilterOptions"
+        :category-label-for-card="categoryLabelForCard"
+        :category-filter-label="categoryFilterLabel"
+        :format-last-cooked-date="formatLastCookedDate"
+        :family-preference-count-for-recipe="familyPreferenceCountForRecipe"
+        :ingredient-match-count-for-recipe="ingredientMatchCountForRecipe"
+        @update:search-query="searchQuery = $event"
+        @update:selected-category-filter="selectedCategoryFilter = $event"
+        @update:selected-ingredient-filters="selectedIngredientFilters = $event"
+        @update:selected-family-member-ids="selectedFamilyMemberIds = $event"
+        @update:show-favorites-only="showFavoritesOnly = $event"
+        @update:show-filter-panel="showFilterPanel = $event"
+        @update:sort-mode="recipeSortMode = $event"
+        @toggle-archived="toggleArchivedRecipesView"
+        @dismiss-archive-notice="dismissArchiveNotice"
+        @undo-archive-action="undoLastArchiveAction"
+        @request-restore-archived="requestRestoreArchivedRecipe"
+        @cancel-restore-archived="cancelRestoreArchivedRecipe"
+        @restore-archived="restoreArchivedRecipe"
+        @family-filter-change="handleFamilyFilterChange"
+        @remove-family-member="removeSelectedFamilyMember"
+        @remove-ingredient="removeSelectedIngredient"
+        @reset-filters="resetRecipeFilters"
+        @open-create="openCreateForm"
+        @open-recipe="openRecipe"
+        @toggle-favorite="toggleFavorite"
+      />
     </main>
 
-    <!-- Detailansicht Modal -->
-    <div v-if="selectedRecipe" class="modal-overlay full-screen-page-overlay" @click="closeDetail">
-      <div class="modal-content full-screen-page" @click.stop>
-        <button class="close-btn fullscreen-close-btn" aria-label="Schließen" @click="closeDetail">&times;</button>
+    <!-- Detailansicht Modal & Teilen/Archivieren -->
+    <RecipeDetailModal
+      :recipe="selectedRecipe"
+      :photo-preview="selectedRecipePhotoPreview"
+      :photo-error="photoError"
+      :favorite-busy-id="favoriteBusyId"
+      :archive-restore-busy-id="archiveRestoreBusyId"
+      :last-cooked-at="selectedRecipeLastCookedAt"
+      :original-servings="originalServings"
+      :effective-target-servings="effectiveTargetServings"
+      :servings-save-busy="servingsSaveBusy"
+      :servings-save-error="servingsSaveError"
+      :scaled-ingredients="scaledIngredients"
+      :family-members="familyMembers"
+      :preferences="selectedRecipePreferences"
+      :preferences-busy="selectedRecipePreferencesBusy"
+      :preferences-error="selectedRecipePreferencesError"
+      :pdf-export-busy="pdfExportBusy"
+      :export-notice="detailExportNotice"
+      :export-error="detailExportError"
+      :show-delete-confirm="showDeleteConfirm"
+      :delete-busy="deleteBusy"
+      :delete-error="deleteError"
+      :show-share-dialog="showRecipeShareDialog"
+      :share-password="recipeSharePassword"
+      :share-include-preferences="recipeShareIncludePreferences"
+      :share-busy="recipeShareBusy"
+      :share-error="recipeShareError"
+      :get-recipe-category-display-label="getRecipeCategoryDisplayLabel"
+      :format-last-cooked-date="formatLastCookedDate"
+      @close="closeDetail"
+      @toggle-favorite="toggleFavorite"
+      @step-target-servings="stepTargetServings"
+      @input-target-servings="setTargetServingsFromInput"
+      @save-scaled-servings="saveScaledServingsAsDefault"
+      @reset-target-servings="resetTargetServings"
+      @set-preference="setSelectedRecipePreference"
+      @edit="openEditForm"
+      @export-pdf="exportSelectedRecipePdf"
+      @open-share="openRecipeShareDialog"
+      @close-share="closeRecipeShareDialog"
+      @export-kochbuch="exportSelectedRecipeKochbuch"
+      @update:share-password="recipeSharePassword = $event"
+      @update:share-include-preferences="recipeShareIncludePreferences = $event"
+      @restore-archived="restoreArchivedRecipe"
+      @confirm-delete="confirmDelete"
+      @cancel-delete="cancelDelete"
+      @delete-recipe="deleteRecipe"
+    />
 
-        <div class="detail-header">
-          <h2>{{ selectedRecipe.name }}</h2>
-          <span v-if="selectedRecipe.is_favorite" class="favorite-badge">⭐ Favorit</span>
-        </div>
+    <!-- Neues Rezept erstellen -->
+    <RecipeFormModal
+      :visible="showCreateForm"
+      mode="create"
+      :form="newRecipe"
+      :busy="createRecipeBusy"
+      :photo-busy="photoBusy"
+      :photo-preview="newRecipePhotoPreview"
+      :photo-error="photoError"
+      :recipe-categories="recipeCategories"
+      :is-recipe-category="isRecipeCategory"
+      :get-recipe-category-display-label="getRecipeCategoryDisplayLabel"
+      :duplicate-matches="createDuplicateMatches"
+      :family-members="familyMembers"
+      :preference-values="newRecipePreferenceValues"
+      @cancel="cancelCreate"
+      @submit="createRecipe"
+      @capture-photo="captureNewPhoto"
+      @select-photo="selectNewPhoto"
+      @remove-photo="removeNewPhoto"
+      @step-servings="stepNewRecipeServings"
+      @open-similar="openSimilarRecipeFromCreate"
+      @set-preference="setNewRecipePreference"
+      @add-ingredient="addIngredient"
+      @remove-ingredient="removeIngredient"
+      @apply-quick-ingredients="applyQuickIngredients"
+      @add-step="addStep"
+      @remove-step="removeStep"
+    />
 
-        <div v-if="selectedRecipe.main_photo_id" class="detail-photo">
-          <img
-            v-if="selectedRecipePhotoPreview"
-            :src="selectedRecipePhotoPreview"
-            :alt="'Foto für ' + selectedRecipe.name"
-          />
-          <p v-else class="photo-placeholder">
-            Das gespeicherte Foto kann gerade nicht angezeigt werden.
-          </p>
-        </div>
+    <!-- Rezept bearbeiten -->
+    <RecipeFormModal
+      :visible="showEditForm"
+      mode="edit"
+      :form="editingRecipe"
+      :busy="editRecipeBusy"
+      :photo-busy="photoBusy"
+      :photo-preview="editingPhotoPreview"
+      :has-existing-photo-id="Boolean(editingRecipe?.main_photo_id)"
+      :photo-changed="editingPhotoChanged"
+      :photo-error="photoError"
+      :recipe-categories="recipeCategories"
+      :is-recipe-category="isRecipeCategory"
+      :get-recipe-category-display-label="getRecipeCategoryDisplayLabel"
+      :duplicate-matches="[]"
+      :family-members="familyMembers"
+      :preference-values="editingRecipePreferenceValues"
+      @cancel="cancelEdit"
+      @submit="updateRecipe"
+      @capture-photo="captureEditPhoto"
+      @select-photo="selectEditPhoto"
+      @remove-photo="removeEditPhoto"
+      @step-servings="stepEditingRecipeServings"
+      @set-preference="setEditingRecipePreference"
+      @add-ingredient="addIngredient"
+      @remove-ingredient="removeIngredient"
+      @apply-quick-ingredients="applyQuickIngredients"
+      @add-step="addStep"
+      @remove-step="removeStep"
+    />
 
-        <p v-if="photoError" class="photo-error" role="alert">
-          {{ photoError }}
-        </p>
-
-        <p v-if="selectedRecipe.description" class="description">{{ selectedRecipe.description }}</p>
-
-        <p
-          class="last-cooked-date"
-          :class="{ 'last-cooked-date-empty': !selectedRecipeLastCookedAt }"
-        >
-          {{
-            selectedRecipeLastCookedAt
-              ? 'Zuletzt gekocht: ' + formatLastCookedDate(selectedRecipeLastCookedAt)
-              : 'Noch nicht gekocht'
-          }}
-        </p>
-
-        <div class="detail-meta">
-          <span v-if="selectedRecipe.default_servings">🍽️ {{ effectiveTargetServings }} Portionen</span>
-          <span v-if="selectedRecipe.preparation_minutes">⏱️ {{ selectedRecipe.preparation_minutes }} min Vorbereiten</span>
-          <span v-if="selectedRecipe.cooking_minutes">🔥 {{ selectedRecipe.cooking_minutes }} min Kochen</span>
-        </div>
-
-        <section class="servings-adjuster">
-          <div class="servings-adjuster-heading">
-            <strong>Zutaten für</strong>
-            <span>Original: {{ originalServings }} Portionen</span>
-          </div>
-
-          <div class="servings-slider-row">
-            <input
-              id="target-servings"
-              type="range"
-              min="1"
-              :max="servingsSliderMax"
-              step="1"
-              :value="effectiveTargetServings"
-              aria-label="Gewünschte Personenzahl"
-              @input="setTargetServingsFromSlider"
-            />
-            <output>{{ effectiveTargetServings }} Personen</output>
-            <button
-              type="button"
-              class="servings-settings-btn"
-              aria-label="Regler-Einstellungen"
-              @click="toggleServingsLimitEditor"
-            >⚙</button>
-          </div>
-
-          <div v-if="showServingsLimitEditor" class="servings-limit-editor">
-            <label for="detail-servings-limit">
-              Regler-Maximum (5 bis 20 Personen)
-            </label>
-            <input
-              id="detail-servings-limit"
-              type="number"
-              min="5"
-              max="20"
-              step="1"
-              v-model.number="servingsLimitInput"
-            />
-            <button type="button" @click="applyServingsSliderLimit">
-              Übernehmen
-            </button>
-          </div>
-
-          <p
-            v-if="effectiveTargetServings !== originalServings"
-            class="servings-save-note"
-          >
-            Die Mengen werden zunächst nur für die Anzeige berechnet. Mit „Als neuen Rezeptstandard speichern“ kannst du die neue Portionszahl und die angepassten Mengen dauerhaft übernehmen.
-          </p>
-
-          <button
-            v-if="effectiveTargetServings !== originalServings"
-            type="button"
-            class="servings-save-button"
-            :disabled="servingsSaveBusy"
-            @click="saveScaledServingsAsDefault"
-          >
-            {{ servingsSaveBusy
-              ? 'Wird gespeichert ...'
-              : 'Als neuen Rezeptstandard speichern' }}
-          </button>
-
-          <p
-            v-if="servingsSaveError"
-            class="servings-save-error"
-            role="alert"
-          >
-            {{ servingsSaveError }}
-          </p>
-
-          <button
-            v-if="effectiveTargetServings !== originalServings"
-            type="button"
-            class="servings-reset"
-            :disabled="servingsSaveBusy"
-            @click="resetTargetServings"
-          >
-            Originalportionen wiederherstellen
-          </button>
-        </section>
-
-        <!-- Zutaten -->
-        <section class="detail-section">
-          <h3>Zutaten</h3>
-          <ul v-if="selectedRecipe.ingredients && selectedRecipe.ingredients.length > 0">
-            <li v-for="(ingredient, index) in scaledIngredients" :key="index">
-              <span v-if="ingredient.displayQuantity !== null">
-                {{ ingredient.displayQuantity }}
-              </span>
-              {{ ingredient.name }}
-              <span v-if="ingredient.unit">{{ ingredient.unit }}</span>
-            </li>
-          </ul>
-          <p v-else class="empty-list">Keine Zutaten angegeben</p>
-        </section>
-
-        <!-- Arbeitsschritte -->
-        <section class="detail-section">
-          <h3>Ablauf</h3>
-          <ol v-if="selectedRecipe.steps && selectedRecipe.steps.length > 0">
-            <li v-for="(step, index) in selectedRecipe.steps" :key="index">{{ step }}</li>
-          </ol>
-          <p v-else class="empty-list">Keine Schritte angegeben</p>
-        </section>
-
-        <div class="favorite-toggle">
-          <button type="button" @click="openEditForm(selectedRecipe)">
-            Rezept bearbeiten
-          </button>
-        </div>
-
-        <!-- Favoriten-Toggle -->
-        <div class="favorite-toggle">
-          <button @click="toggleFavorite(selectedRecipe.id)">
-            {{ selectedRecipe.is_favorite ? 'Aus Favoriten entfernen' : 'Als Favorit markieren' }}
-          </button>
-        </div>
-
-        <!-- Löschen -->
-        <div class="delete-section">
-          <button @click="confirmDelete(selectedRecipe.id)" class="delete-btn">
-            Rezept archivieren
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Löschbestätigung über der Rezeptdetailansicht -->
+    <!-- Als gekocht markieren (mit optionaler Person & Foto) -->
     <div
-      v-if="showDeleteConfirm"
+      v-if="markCookedDialogTarget"
       class="modal-overlay delete-confirm-overlay"
-      @click.self="cancelDelete"
+      @click.self="closeMarkCookedDialog"
     >
       <div
         class="modal-content delete-modal"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="delete-recipe-title"
+        aria-labelledby="mark-cooked-dialog-title"
         @click.stop
       >
-        <h2 id="delete-recipe-title">Rezept archivieren?</h2>
-
+        <h2 id="mark-cooked-dialog-title">Als gekocht markieren</h2>
         <p>
-          Das Rezept wird aus der aktiven Sammlung ausgeblendet.
-          Frühere Wochenplaneinträge, Kochhistorie, Fotos, Zutaten
-          und Zubereitungsschritte bleiben erhalten.
+          {{ markCookedDialogTarget.recipeName }} ({{ markCookedDialogTarget.servings }} Portionen)
         </p>
 
-        <p v-if="deleteError" class="delete-error-message" role="alert">
-          {{ deleteError }}
-        </p>
-
-        <div class="confirm-buttons">
-          <button
-            type="button"
-            class="cancel-btn"
-            :disabled="deleteBusy"
-            @click="cancelDelete"
+        <div class="recipe-share-form">
+          <label for="mark-cooked-member">Wer hat gekocht? (optional)</label>
+          <select
+            id="mark-cooked-member"
+            v-model="markCookedMemberId"
+            :disabled="weeklyBusy || photoBusy"
           >
-            Abbrechen
-          </button>
+            <option value="">Keine Person zuordnen</option>
+            <option
+              v-for="member in familyMembers"
+              :key="member.id"
+              :value="member.id"
+            >
+              {{ member.name }}
+            </option>
+          </select>
 
-          <button
-            type="button"
-            class="confirm-btn"
-            :disabled="deleteBusy"
-            @click="deleteRecipe"
-          >
-            {{ deleteBusy ? 'Wird archiviert ...' : 'Archivieren' }}
-          </button>
+          <label>Kochfoto (optional)</label>
+          <div class="history-photo-editor">
+            <img
+              v-if="markCookedPhotoPreview"
+              class="history-form-photo-preview"
+              :src="markCookedPhotoPreview"
+              alt="Vorschau des Kochfotos"
+            />
+            <div class="history-photo-actions">
+              <button
+                type="button"
+                class="history-back-button"
+                :disabled="weeklyBusy || photoBusy"
+                @click="pickMarkCookedPhoto('camera')"
+              >
+                Foto aufnehmen
+              </button>
+              <button
+                type="button"
+                class="history-back-button"
+                :disabled="weeklyBusy || photoBusy"
+                @click="pickMarkCookedPhoto('gallery')"
+              >
+                Aus Galerie wählen
+              </button>
+              <button
+                v-if="markCookedPhotoPreview"
+                type="button"
+                class="history-back-button"
+                :disabled="weeklyBusy || photoBusy"
+                @click="clearMarkCookedPhoto"
+              >
+                Foto entfernen
+              </button>
+            </div>
+          </div>
+
+          <div class="confirm-buttons">
+            <button
+              type="button"
+              class="btn btn-secondary cancel-btn"
+              :disabled="weeklyBusy || photoBusy"
+              @click="closeMarkCookedDialog"
+            >
+              Abbrechen
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary confirm-btn"
+              :disabled="weeklyBusy || photoBusy"
+              @click="confirmMarkCookedDialog"
+            >
+              {{ weeklyBusy ? 'Wird gespeichert ...' : 'Als gekocht speichern' }}
+            </button>
+          </div>
         </div>
       </div>
     </div>
 
-    <!-- Erstellen Modal -->
-    <div v-if="showCreateForm" class="modal-overlay full-screen-page-overlay" @click="cancelCreate">
-      <div class="modal-content create-modal full-screen-page" @click.stop>
-        <button
-          type="button"
-          class="close-btn fullscreen-close-btn"
-          aria-label="Schließen"
-          @click="cancelCreate"
-        >&times;</button>
-
-        <h2>Neues Rezept erstellen</h2>
-
-        <form @submit.prevent="createRecipe" class="create-form">
-
-<div class="form-group">
-            <label for="name">Name *</label>
-            <input id="name" v-model="newRecipe.name" required placeholder="Rezeptname" />
-          </div>
-
-<!-- Rezeptfoto -->
-          <section class="form-section photo-form-section">
-            <h3>Rezeptfoto (optional)</h3>
-            <div class="photo-actions">
-              <button type="button" @click="captureNewPhoto" :disabled="photoBusy">
-                Foto aufnehmen
-              </button>
-              <button type="button" @click="selectNewPhoto" :disabled="photoBusy">
-                Aus Galerie wählen
-              </button>
-            </div>
-            <img
-              v-if="newRecipePhotoPreview"
-              class="form-photo-preview"
-              :src="newRecipePhotoPreview"
-              alt="Vorschau des neuen Rezeptfotos"
-            />
-            <button
-              v-if="newRecipePhotoPreview"
-              type="button"
-              class="remove-btn"
-              @click="removeNewPhoto"
-              :disabled="photoBusy"
-            >
-              Foto entfernen
-            </button>
-            <p v-if="photoBusy" class="photo-status">Foto wird verarbeitet ...</p>
-            <p v-if="photoError" class="photo-error" role="alert">{{ photoError }}</p>
-          </section>
-
-          <div class="form-group">
-            <label for="category">Kategorie</label>
-            <select id="category" v-model="newRecipe.category">
-              <option value="">Kategorisiz</option>
-              <option
-                v-for="category in recipeCategories"
-                :key="category"
-                :value="category"
-              >
-                {{ category }}
-              </option>
-            </select>
-          </div>
-
-          <div class="form-group servings-picker-group">
-            <label for="new-servings-range">Rezeptstandard (Personen)</label>
-            <div class="servings-slider-row">
-              <input
-                id="new-servings-range"
-                type="range"
-                min="1"
-                :max="servingsSliderMax"
-                step="1"
-                v-model.number="newRecipe.default_servings"
-              />
-              <output>{{ newRecipe.default_servings }} Personen</output>
-              <button
-                type="button"
-                class="servings-settings-btn"
-                aria-label="Regler-Einstellungen"
-                @click="toggleServingsLimitEditor"
-              >⚙</button>
-            </div>
-            <div v-if="showServingsLimitEditor" class="servings-limit-editor">
-              <label for="new-servings-limit">
-                Regler-Maximum (5 bis 20 Personen)
-              </label>
-              <input
-                id="new-servings-limit"
-                type="number"
-                min="5"
-                max="20"
-                step="1"
-                v-model.number="servingsLimitInput"
-              />
-              <button type="button" @click="applyServingsSliderLimit">
-                Übernehmen
-              </button>
-            </div>
-          </div>
-
-<div class="form-group">
-            <label for="description">Beschreibung</label>
-            <textarea id="description" v-model="newRecipe.description" rows="3" placeholder="Kurze Beschreibung (optional)"></textarea>
-          </div>
-
-<div class="form-row">
-            <div class="form-group">
-              <label for="prepTime">Vorbereitungszeit (min)</label>
-              <input id="prepTime" type="number" v-model.number="newRecipe.preparation_minutes" min="0" placeholder="15" />
-            </div>
-
-            <div class="form-group">
-              <label for="cookTime">Kochzeit (min)</label>
-              <input id="cookTime" type="number" v-model.number="newRecipe.cooking_minutes" min="0" placeholder="30" />
-            </div>
-          </div>
-
-                    <!-- Familienvorlieben -->
-          <section class="recipe-preferences-editor">
-            <h3>Familienvorlieben</h3>
-            <p>Wie steht jedes Familienmitglied zu diesem Rezept?</p>
-
-            <div v-if="familyMembers.length">
-              <div
-                v-for="member in familyMembers"
-                :key="member.id"
-                class="recipe-preference-person"
-              >
-                <strong>{{ member.name }}</strong>
-
-                <div class="recipe-preference-choices">
-                  <button
-                    type="button"
-                    :class="{
-                      'preference-active preference-likes':
-                        newRecipePreferenceValues[member.id] === 'likes'
-                    }"
-                    :aria-pressed="
-                      newRecipePreferenceValues[member.id] === 'likes'
-                    "
-                    @click="setNewRecipePreference(member.id, 'likes')"
-                  >
-                    ♥ Mag ich
-                  </button>
-
-                  <button
-                    type="button"
-                    :class="{
-                      'preference-active preference-neutral':
-                        !newRecipePreferenceValues[member.id]
-                    }"
-                    :aria-pressed="!newRecipePreferenceValues[member.id]"
-                    @click="setNewRecipePreference(member.id, null)"
-                  >
-                    Neutral
-                  </button>
-
-                  <button
-                    type="button"
-                    :class="{
-                      'preference-active preference-dislikes':
-                        newRecipePreferenceValues[member.id] === 'dislikes'
-                    }"
-                    :aria-pressed="
-                      newRecipePreferenceValues[member.id] === 'dislikes'
-                    "
-                    @click="setNewRecipePreference(member.id, 'dislikes')"
-                  >
-                    ✕ Mag ich nicht
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <p v-else class="recipe-preference-empty">
-              Noch keine Familienmitglieder angelegt.
-            </p>
-          </section>
-
-<!-- Zutaten -->
-          <section class="form-section">
-            <h3>Zutaten (optional)</h3>
-            <div v-for="(ingredient, index) in newRecipe.ingredients" :key="index" class="ingredient-row">
-              <input
-                type="number"
-                v-model.number="ingredient.quantity"
-                placeholder="Menge (optional)"
-                class="ingredient-quantity"
-              />
-              <input
-                type="text"
-                v-model="ingredient.name"
-                placeholder="Zutat"
-
-                class="ingredient-name"
-              />
-              <input
-                type="text"
-                v-model="ingredient.unit"
-                placeholder="Einheit (z.B. g, ml)"
-                class="ingredient-unit"
-              />
-              <button type="button" @click="removeIngredient(index)" class="remove-btn">×</button>
-            </div>
-            <button type="button" @click="addIngredient" class="add-ingredient-btn">+ Zutat hinzufügen</button>
-          </section>
-
-          <!-- Arbeitsschritte -->
-          <section class="form-section">
-            <h3>Ablauf (optional)</h3>
-            <div v-for="(step, index) in newRecipe.steps" :key="index" class="step-row">
-              <textarea
-                v-model="step.instruction"
-                rows="2"
-                placeholder="Schrittbeschreibung"
-
-                class="step-instruction"
-              ></textarea>
-              <button type="button" @click="removeStep(index)" class="remove-btn">×</button>
-            </div>
-            <button type="button" @click="addStep" class="add-step-btn">+ Schritt hinzufügen</button>
-          </section>
-
-          <div class="form-actions">
-            <button type="button" @click="cancelCreate" class="cancel-btn">Abbrechen</button>
-            <button type="submit" class="submit-btn">Rezept speichern</button>
-          </div>
-        </form>
-      </div>
-    </div>
-
-    <!-- Bearbeiten Modal -->
-    <div v-if="showEditForm && editingRecipe" class="modal-overlay full-screen-page-overlay" @click="cancelEdit">
-      <div class="modal-content edit-modal full-screen-page" @click.stop>
-        <button
-          type="button"
-          class="close-btn fullscreen-close-btn"
-          aria-label="Schließen"
-          @click="cancelEdit"
-        >&times;</button>
-
-        <h2>{{ editingRecipe?.name }} bearbeiten</h2>
-
-        <form @submit.prevent="updateRecipe" class="edit-form">
-          <div class="form-group">
-            <label for="edit-name">Name *</label>
-            <input id="edit-name" v-model="editingRecipe.name" required />
-          </div>
-
-          <div class="form-group">
-            <label for="edit-description">Beschreibung</label>
-            <textarea id="edit-description" v-model="editingRecipe.description" rows="3"></textarea>
-          </div>
-
-          <div class="form-row">
-            <div class="form-group">
-              <label for="edit-category">Kategori</label>
-              <select id="edit-category" v-model="editingRecipe.category">
-              <option value="">Kategorisiz</option>
-              <option
-                v-if="editingRecipe.category && !isRecipeCategory(editingRecipe.category)"
-                :value="editingRecipe.category"
-              >
-                {{ editingRecipe.category }} (eski kategori)
-              </option>
-              <option
-                v-for="category in recipeCategories"
-                :key="category"
-                :value="category"
-              >
-                {{ category }}
-              </option>
-            </select>
-            </div>
-
-            <div class="form-group">
-              <label for="edit-servings">Portionen</label>
-              <input id="edit-servings" type="number" v-model.number="editingRecipe.default_servings" min="1" />
-            </div>
-          </div>
-
-          <div class="form-row">
-            <div class="form-group">
-              <label for="edit-prepTime">Vorbereitungszeit (min)</label>
-              <input id="edit-prepTime" type="number" v-model.number="editingRecipe.preparation_minutes" min="0" />
-            </div>
-
-            <div class="form-group">
-              <label for="edit-cookTime">Kochzeit (min)</label>
-              <input id="edit-cookTime" type="number" v-model.number="editingRecipe.cooking_minutes" min="0" />
-            </div>
-          </div>
-
-          <!-- Rezeptfoto -->
-          <section class="form-section photo-form-section">
-            <h3>Rezeptfoto (optional)</h3>
-            <div class="photo-actions">
-              <button type="button" @click="captureEditPhoto" :disabled="photoBusy">
-                Foto aufnehmen
-              </button>
-              <button type="button" @click="selectEditPhoto" :disabled="photoBusy">
-                Aus Galerie wählen
-              </button>
-            </div>
-            <img
-              v-if="editingPhotoPreview"
-              class="form-photo-preview"
-              :src="editingPhotoPreview"
-              alt="Vorschau des bearbeiteten Rezeptfotos"
-            />
-            <p
-              v-else-if="editingRecipe.main_photo_id && !editingPhotoChanged"
-              class="photo-placeholder"
-            >
-              Das gespeicherte Foto ist gerade nicht als Vorschau verfügbar.
-            </p>
-            <button
-              v-if="editingPhotoPreview || editingRecipe.main_photo_id"
-              type="button"
-              class="remove-btn"
-              @click="removeEditPhoto"
-              :disabled="photoBusy"
-            >
-              Foto entfernen
-            </button>
-            <p v-if="photoBusy" class="photo-status">Foto wird verarbeitet ...</p>
-            <p v-if="photoError" class="photo-error" role="alert">{{ photoError }}</p>
-          </section>
-
-                    <!-- Familienvorlieben -->
-          <section class="recipe-preferences-editor">
-            <h3>Familienvorlieben</h3>
-            <p>Tippe auf eine Auswahl, um sie jederzeit zu ändern.</p>
-
-            <div v-if="familyMembers.length">
-              <div
-                v-for="member in familyMembers"
-                :key="member.id"
-                class="recipe-preference-person"
-              >
-                <strong>{{ member.name }}</strong>
-
-                <div class="recipe-preference-choices">
-                  <button
-                    type="button"
-                    :class="{
-                      'preference-active preference-likes':
-                        editingRecipePreferenceValues[member.id] === 'likes'
-                    }"
-                    :aria-pressed="
-                      editingRecipePreferenceValues[member.id] === 'likes'
-                    "
-                    @click="setEditingRecipePreference(member.id, 'likes')"
-                  >
-                    ♥ Mag ich
-                  </button>
-
-                  <button
-                    type="button"
-                    :class="{
-                      'preference-active preference-neutral':
-                        !editingRecipePreferenceValues[member.id]
-                    }"
-                    :aria-pressed="
-                      !editingRecipePreferenceValues[member.id]
-                    "
-                    @click="setEditingRecipePreference(member.id, null)"
-                  >
-                    Neutral
-                  </button>
-
-                  <button
-                    type="button"
-                    :class="{
-                      'preference-active preference-dislikes':
-                        editingRecipePreferenceValues[member.id] === 'dislikes'
-                    }"
-                    :aria-pressed="
-                      editingRecipePreferenceValues[member.id] === 'dislikes'
-                    "
-                    @click="setEditingRecipePreference(member.id, 'dislikes')"
-                  >
-                    ✕ Mag ich nicht
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <p v-else class="recipe-preference-empty">
-              Noch keine Familienmitglieder angelegt.
-            </p>
-          </section>
-
-<!-- Zutaten -->
-          <section class="form-section">
-            <h3>Zutaten (optional)</h3>
-            <div v-for="(ingredient, index) in editingRecipe.ingredients" :key="index" class="ingredient-row">
-              <input
-                type="number"
-                v-model.number="ingredient.quantity"
-                placeholder="Menge (optional)"
-                class="ingredient-quantity"
-              />
-              <input
-                type="text"
-                v-model="ingredient.name"
-                placeholder="Zutat"
-
-                class="ingredient-name"
-              />
-              <input
-                type="text"
-                v-model="ingredient.unit"
-                placeholder="Einheit (z.B. g, ml)"
-                class="ingredient-unit"
-              />
-              <button type="button" @click="removeIngredient(index)" class="remove-btn">×</button>
-            </div>
-            <button type="button" @click="addIngredient" class="add-ingredient-btn">+ Zutat hinzufügen</button>
-          </section>
-
-          <!-- Arbeitsschritte -->
-          <section class="form-section">
-            <h3>Ablauf (optional)</h3>
-            <div v-for="(step, index) in editingRecipe.steps" :key="index" class="step-row">
-              <textarea
-                v-model="step.instruction"
-                rows="2"
-                placeholder="Schrittbeschreibung"
-
-                class="step-instruction"
-              ></textarea>
-              <button type="button" @click="removeStep(index)" class="remove-btn">×</button>
-            </div>
-            <button type="button" @click="addStep" class="add-step-btn">+ Schritt hinzufügen</button>
-          </section>
-
-          <div class="form-actions">
-            <button type="button" @click="cancelEdit" class="cancel-btn">Abbrechen</button>
-            <button type="submit" class="submit-btn">Änderungen speichern</button>
-          </div>
-        </form>
-      </div>
-    </div>
-
+    <BottomNavigation
+      :current-view="currentView"
+      :visible="showBottomNav"
+      @navigate="navigateFromBottomBar"
+    />
   </div>
 </template>
 
 <script lang="ts">
 import {
+  getRecipeCategoryDisplayLabel,
   getRecipeCategoryGroupKey,
   RECIPE_CATEGORY_OPTIONS,
 } from './services/recipe-categories';
 
 import { defineComponent, ref, computed, onMounted, onUnmounted } from 'vue';
 import { App, type RestoredListenerEvent } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import {
   RecipeRepository,
   type Recipe,
   type RecipeDraft as RepositoryRecipeDraft,
 } from './services/recipe-repository';
 import { RecipePhotoService } from './services/recipe-photo-service';
+import { WebPhotoVaultService } from './services/web-photo-vault';
 import {
   getIngredientMatchCounts,
   sortRecipesByIngredientMatches,
   getFamilyPreferenceMatchCounts,
-  sortRecipesByFamilyPreferences
+  sortRecipesByFamilyPreferences,
+  sortRecipesByLastCooked,
 } from './services/recipe-filtering';
 import { scaleIngredientQuantity, formatIngredientQuantity, createScaledRecipeDraft } from './services/recipe-scaling';
 import { MediaRepository } from './services/media-repository';
@@ -2654,6 +733,12 @@ import {
   type PlannedMenuItemInput,
 } from './services/weekly-plan-repository';
 import {
+  WeeklyTemplateRepository,
+  type WeekApplyPreview,
+  type WeekConflictStrategy,
+  type WeekTemplate,
+} from './services/weekly-template-repository';
+import {
   CookingHistoryRepository,
   type CookingHistoryEntry,
 } from './services/cooking-history-repository';
@@ -2666,6 +751,24 @@ import {
   type ShuffleProposalKey,
   type ShuffleUnavailableReason,
 } from './services/shuffle-service';
+import { syncMealRemindersFromDatabase } from './services/meal-reminder-service';
+import AppHeader from './components/AppHeader.vue';
+import BottomNavigation, { type NavTabView } from './components/BottomNavigation.vue';
+import TodayView from './components/TodayView.vue';
+import WeeklyPlanView from './components/WeeklyPlanView.vue';
+import HistoryView from './components/HistoryView.vue';
+import FamilyView from './components/FamilyView.vue';
+import RecipesView, { type RecipeSortMode } from './components/RecipesView.vue';
+import RecipeDetailModal from './components/RecipeDetailModal.vue';
+import RecipeFormModal, { type FormIngredientDraft } from './components/RecipeFormModal.vue';
+import PantryView from './components/PantryView.vue';
+import MoreHubView, { type MoreTargetView } from './components/MoreHubView.vue';
+import BackupRestoreView from './components/BackupRestoreView.vue';
+import DisplaySettingsView from './components/DisplaySettingsView.vue';
+import { findSimilarRecipes } from './services/recipe-similarity';
+import { generateRecipePdf } from './services/pdf-export-service';
+import { BackupService } from './services/backup-service';
+import { exportBinaryFileOffline, sanitizeExportFilename } from './services/file-transfer';
 
 
 interface WeeklyShuffleSession {
@@ -2673,15 +776,35 @@ interface WeeklyShuffleSession {
   familyMemberIds: string[];
   preferences: MemberRecipePreference[];
   recentlyCookedRecipeIds: string[];
+  ignoreFamilyPreferences: boolean;
   confirmedKey: ShuffleProposalKey | null;
 }
 
 export default defineComponent({
   name: 'App',
+  components: {
+    AppHeader,
+    BottomNavigation,
+    TodayView,
+    WeeklyPlanView,
+    HistoryView,
+    FamilyView,
+    RecipesView,
+    RecipeDetailModal,
+    RecipeFormModal,
+    PantryView,
+    MoreHubView,
+    BackupRestoreView,
+    DisplaySettingsView,
+  },
 
   setup() {
+    const isWebBrowser =
+      Capacitor.getPlatform() === 'web' && !import.meta.env.VITEST;
     const repository = new RecipeRepository();
-    const photoService = new RecipePhotoService();
+    const photoService = isWebBrowser
+      ? new WebPhotoVaultService()
+      : new RecipePhotoService();
     const mediaRepository = new MediaRepository();
     const familyRepository = new FamilyRepository();
 
@@ -2700,6 +823,7 @@ export default defineComponent({
       { recipeId: string; name: string }[]
     >([]);
     const showFavoritesOnly = ref(false);
+    const recipeSortMode = ref<RecipeSortMode>('default');
 
     // Familienfilter in der Rezeptübersicht
     const selectedFamilyMemberIds = ref<string[]>([]);
@@ -2709,8 +833,21 @@ export default defineComponent({
     const familyFilterLoading = ref(false);
     const familyFilterError = ref<string | null>(null);
     let familyFilterRequestId = 0;
+    const showArchivedRecipes = ref(false);
+    const archiveRestoreConfirmId = ref<string | null>(null);
+    const archiveRestoreBusyId = ref<string | null>(null);
+    const archiveNotice = ref<string | null>(null);
+    const lastArchiveAction = ref<{
+      type: 'archived' | 'restored';
+      recipeId: string;
+      recipeName: string;
+    } | null>(null);
+
     const selectedRecipe = ref<Recipe | null>(null);
     const latestCookedAtByRecipe = ref<Map<string, string>>(new Map());
+    const favoriteBusyId = ref<string | null>(null);
+    const createRecipeBusy = ref(false);
+    const editRecipeBusy = ref(false);
     const showDeleteConfirm = ref(false);
     const recipeToDelete = ref<string | null>(null);
     const deleteBusy = ref(false);
@@ -2719,7 +856,7 @@ export default defineComponent({
     const showEditForm = ref(false);
     const editingRecipe = ref<EditingRecipeDraft | null>(null);
 
-    // Familienvorlieben direkt beim Erstellen und Bearbeiten.
+    // Familienvorlieben direkt beim Erstellen, Bearbeiten, in Details und im Profil.
     type RecipePreferenceChoice = 'likes' | 'dislikes' | null;
 
     const newRecipePreferenceValues = ref<
@@ -2730,8 +867,35 @@ export default defineComponent({
       Record<string, RecipePreferenceChoice>
     >({});
 
-    // Familienverwaltung
-    const currentView = ref<'home' | 'recipes' | 'family' | 'weekly' | 'today' | 'history'>('home');
+    const selectedRecipePreferences = ref<
+      Record<string, RecipePreferenceChoice>
+    >({});
+    const selectedRecipePreferencesBusy = ref(false);
+    const selectedRecipePreferencesError = ref<string | null>(null);
+
+    // Navigation & Familienverwaltung
+    const currentView = ref<
+      | 'home'
+      | 'recipes'
+      | 'family'
+      | 'weekly'
+      | 'today'
+      | 'history'
+      | 'pantry'
+      | 'more'
+      | 'backup'
+      | 'settings'
+    >('home');
+    const pantryViewRef = ref<{ refreshData: () => Promise<void> } | null>(null);
+    const backupService = new BackupService();
+    const pdfExportBusy = ref(false);
+    const detailExportNotice = ref<string | null>(null);
+    const detailExportError = ref<string | null>(null);
+    const showRecipeShareDialog = ref(false);
+    const recipeSharePassword = ref('');
+    const recipeShareIncludePreferences = ref(true);
+    const recipeShareBusy = ref(false);
+    const recipeShareError = ref<string | null>(null);
     const familyMembers = ref<FamilyMember[]>([]);
     const familyLoading = ref(false);
     const familyBusy = ref(false);
@@ -2741,6 +905,13 @@ export default defineComponent({
     const editingFamilyMemberId = ref<string | null>(null);
     const editingFamilyMemberName = ref('');
     const familyMemberToDelete = ref<string | null>(null);
+    const expandedFamilyMemberPreferencesId = ref<string | null>(null);
+    const familyMemberPreferencesSearch = ref('');
+    const familyMemberPreferencesByMember = ref<
+      Record<string, Record<string, RecipePreferenceChoice>>
+    >({});
+    const familyMemberPreferencesLoadingId = ref<string | null>(null);
+    const familyMemberPreferencesBusyKey = ref<string | null>(null);
 
     // Wochenplan – die Daten werden ausschließlich über das Repository gespeichert.
     const weeklyRepository = new WeeklyPlanRepository();
@@ -2755,25 +926,61 @@ export default defineComponent({
       ].join('-');
     };
 
+    const parseLocalIsoDate = (isoDate: string): Date => {
+      const [year, month, day] = isoDate.split('-').map(Number);
+      return new Date(year, month - 1, day, 12, 0, 0);
+    };
+
+    const formatLocalIsoDate = (date: Date): string => [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, '0'),
+      String(date.getDate()).padStart(2, '0'),
+    ].join('-');
+
+    const addIsoDays = (isoDate: string, days: number): string => {
+      const date = parseLocalIsoDate(isoDate);
+      date.setDate(date.getDate() + days);
+      return formatLocalIsoDate(date);
+    };
+
+    const getDayOffsetInWeek = (
+      weekStartIso: string,
+      targetIso: string,
+    ): number => {
+      for (let offset = 0; offset < 7; offset += 1) {
+        if (addIsoDays(weekStartIso, offset) === targetIso) {
+          return offset;
+        }
+      }
+      return 0;
+    };
+
     const getCurrentMondayIso = (): string => {
       const date = new Date();
       date.setHours(12, 0, 0, 0);
       date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
 
-      return [
-        date.getFullYear(),
-        String(date.getMonth() + 1).padStart(2, '0'),
-        String(date.getDate()).padStart(2, '0'),
-      ].join('-');
+      return formatLocalIsoDate(date);
     };
 
     const weeklyWeekStartDate = ref(getCurrentMondayIso());
-    const weeklyWindowOffset = ref(0);
+    const weeklyWindowOffset = ref(
+      Math.min(4, getDayOffsetInWeek(weeklyWeekStartDate.value, getCurrentLocalDateIso())),
+    );
+    const selectedWeeklyDate = ref(getCurrentLocalDateIso());
     const weeklyPlan = ref<WeeklyPlan | null>(null);
     const weeklyLoading = ref(false);
     const weeklyBusy = ref(false);
     const weeklyError = ref<string | null>(null);
     const weeklySuccess = ref<string | null>(null);
+    const currentMondayIso = computed(() => getCurrentMondayIso());
+    const weeklyTemplateRepository = new WeeklyTemplateRepository();
+    const weekTemplates = ref<WeekTemplate[]>([]);
+    const showTemplateModal = ref(false);
+    const templateModalMode = ref<'templates' | 'save'>('templates');
+    const weeklyTemplateBusy = ref(false);
+    const weeklyTemplateError = ref<string | null>(null);
+    const weeklyApplyPreview = ref<WeekApplyPreview | null>(null);
 
     // Kochhistorie und manuelle Erfassung.
     const cookingHistory = ref<CookingHistoryEntry[]>([]);
@@ -2781,15 +988,32 @@ export default defineComponent({
     const cookingHistoryBusy = ref(false);
     const cookingHistoryError = ref<string | null>(null);
     const cookingHistorySuccess = ref<string | null>(null);
+    const cookingEventPhotoPreviews = ref<Record<string, string>>({});
+    const historySearchQuery = ref('');
     const historyDeleteTargetId = ref<string | null>(null);
     const historyEditTargetId = ref<string | null>(null);
     const historyEditCookedAt = ref('');
     const historyEditServings = ref('');
     const historyEditCookedByMemberId = ref('');
+    const historyEditPhotoAsset = ref<StoredMediaAsset | null>(null);
+    const historyEditPhotoPreview = ref<string | null>(null);
+    const historyEditPhotoChanged = ref(false);
     const manualHistoryRecipeId = ref('');
     const manualHistoryCookedAt = ref(`${getCurrentLocalDateIso()}T12:00`);
     const manualHistoryServings = ref('');
     const manualHistoryCookedByMemberId = ref('');
+    const manualHistoryPhotoAsset = ref<StoredMediaAsset | null>(null);
+    const manualHistoryPhotoPreview = ref<string | null>(null);
+    const markCookedDialogTarget = ref<{
+      day: WeeklyPlanDay;
+      slot: PlanSlot;
+      itemId: string;
+      recipeName: string;
+      servings: number;
+    } | null>(null);
+    const markCookedMemberId = ref('');
+    const markCookedPhotoAsset = ref<StoredMediaAsset | null>(null);
+    const markCookedPhotoPreview = ref<string | null>(null);
 
     // Kochhistorie: Monats-, Wochen- und Tagesansicht.
     const historyViewLevel = ref<'month' | 'week' | 'day'>('month');
@@ -2797,6 +1021,7 @@ export default defineComponent({
     const selectedHistoryWeekStart = ref<string | null>(null);
     const selectedHistoryDate = ref<string | null>(null);
     const showManualHistoryForm = ref(false);
+    const historySubTab = ref<'calendar' | 'stats'>('calendar');
 
     const parseHistoryDate = (value: string): Date => {
       const [year, month, day] = value.split('-').map(Number);
@@ -2927,6 +1152,21 @@ export default defineComponent({
       return date ? historyEntriesByDate.value.get(date) ?? [] : [];
     });
 
+    const historySearchResults = computed(() => {
+      const query = normalizeFilterText(historySearchQuery.value);
+      if (!query) return [];
+      return cookingHistory.value.filter(entry =>
+        normalizeFilterText(entry.recipe_name).includes(query) ||
+        normalizeFilterText(entry.cooked_by_member_name ?? '').includes(query),
+      );
+    });
+
+    const recentCookedHistoryEntries = computed(() =>
+      cookingHistory.value
+        .filter(entry => entry.completion_type === 'cooked')
+        .slice(0, 5),
+    );
+
     const historyMonthTitle = computed(() =>
       new Intl.DateTimeFormat('de-DE', {
         month: 'long',
@@ -2960,16 +1200,25 @@ export default defineComponent({
       }).format(parseHistoryDate(date));
     });
 
-    // Shuffle-Vorschläge bleiben bis zur Bestätigung ausschließlich im UI.
+    // Shuffle-Vorschläge bleiben bis zur Übernahme ausschließlich im UI-Pop-up.
     const weeklyShuffleSessions = ref<
       Record<string, WeeklyShuffleSession>
     >({});
+    const weeklyShuffleModalDate = ref<string | null>(null);
+    const pendingShuffleOverwrite = ref<{
+      planDate: string;
+      proposal: ShuffleProposal<Recipe>;
+      existingItems: { slotLabel: string; recipeName: string }[];
+      hasCookedItems: boolean;
+    } | null>(null);
     const weeklyShuffleBusy = ref(false);
-    const excludeRecentlyCooked = ref(false);
-    const recentlyCookedDays = ref(7);
 
-    // Einstellungen werden zunächst im Fenster bearbeitet.
-    const showShuffleSettings = ref(false);
+    const SHUFFLE_SETTINGS_KEYS = {
+      ignorePreferences: 'familienkochbuch.shuffle-ignore-preferences',
+      excludeRecentlyCooked: 'familienkochbuch.shuffle-exclude-recently-cooked',
+      recentlyCookedDays: 'familienkochbuch.shuffle-recently-cooked-days',
+      memberIds: 'familienkochbuch.shuffle-member-ids',
+    } as const;
 
     const readShuffleBooleanSetting = (key: string): boolean => {
       try {
@@ -2979,31 +1228,54 @@ export default defineComponent({
       }
     };
 
-    const weeklyShuffleEnabled = ref(
-      readShuffleBooleanSetting('familienkochbuch.weekly-shuffle-enabled'),
-    );
-    const weeklyShuffleEnabledDraft = ref(false);
+    const readShuffleDaysSetting = (key: string): number => {
+      const allowedPeriods = [3, 5, 7, 10, 14];
+      try {
+        const raw = window.localStorage.getItem(key);
+        const parsed = raw ? Number(raw) : 7;
+        return allowedPeriods.includes(parsed) ? parsed : 7;
+      } catch {
+        return 7;
+      }
+    };
 
-    const shuffleIgnoreFamilyPreferences = ref(
-      readShuffleBooleanSetting('familienkochbuch.shuffle-ignore-preferences'),
+    const readShuffleMemberIdsSetting = (key: string): string[] => {
+      try {
+        const raw = window.localStorage.getItem(key);
+        if (raw === null) return [];
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return [];
+        return [...new Set(
+          parsed.filter((id): id is string => typeof id === 'string' && id.trim().length > 0),
+        )];
+      } catch {
+        return [];
+      }
+    };
+
+    const excludeRecentlyCooked = ref(
+      readShuffleBooleanSetting(SHUFFLE_SETTINGS_KEYS.excludeRecentlyCooked),
     );
-    const shuffleIgnoreFamilyPreferencesDraft = ref(false);
-    const shuffleFamilyMemberIds = ref<string[]>([]);
-    const shuffleFamilyMemberIdsDraft = ref<string[]>([]);
-    const excludeRecentlyCookedDraft = ref(false);
-    const recentlyCookedDaysDraft = ref(7);
-    const shuffleSettingsError = ref<string | null>(null);
+    const recentlyCookedDays = ref(
+      readShuffleDaysSetting(SHUFFLE_SETTINGS_KEYS.recentlyCookedDays),
+    );
+    const shuffleIgnoreFamilyPreferences = ref(
+      readShuffleBooleanSetting(SHUFFLE_SETTINGS_KEYS.ignorePreferences),
+    );
+    const shuffleFamilyMemberIds = ref<string[]>(
+      readShuffleMemberIdsSetting(SHUFFLE_SETTINGS_KEYS.memberIds),
+    );
 
     const weeklyRecipeSelections = ref<Record<string, string>>({});
     const weeklyServingsDraft = ref<Record<string, number>>({});
     const weeklyExpandedSlots = ref<Record<string, boolean>>({});
-    const weeklyAttendeesExpanded = ref<Record<string, boolean>>({});
-    const weeklyItemAttendeesDraft = ref<Record<string, string[]>>({});
     const weeklyRecipePicker = ref<{
       planDate: string;
       slot: PlanSlot;
       recipeId: string | null;
     } | null>(null);
+    const weeklyPickerSearch = ref('');
+    const weeklyPickerCategoryFilter = ref<'slot' | 'none' | 'other' | 'all'>('slot');
 
     const weeklySlots: { value: PlanSlot; label: string }[] = [
       { value: 'soup', label: 'Suppe' },
@@ -3019,10 +1291,6 @@ export default defineComponent({
     const targetServingsInput = ref<string>('4');
     const servingsSaveBusy = ref(false);
     const servingsSaveError = ref<string | null>(null);
-
-    const servingsSliderMax = ref<number>(5);
-    const servingsLimitInput = ref<number>(5);
-    const showServingsLimitEditor = ref(false);
 
     // Kleine Vorschaubilder für die Rezeptübersicht.
     const recipePhotoPreviews = ref<Record<string, string>>({});
@@ -3158,7 +1426,7 @@ export default defineComponent({
       name: '',
       description: '',
       category: '',
-      default_servings: 1,
+      default_servings: 4,
       preparation_minutes: 0,
       cooking_minutes: 0,
       ingredients: [{ name: '', quantity: null, unit: '' }],
@@ -3167,7 +1435,7 @@ export default defineComponent({
 
     // Einheitliche Normalisierung für die Text- und Zutatensuche.
     const normalizeFilterText = (value: string): string =>
-      value.trim().toLocaleLowerCase('tr-TR');
+      value.trim().toLocaleLowerCase('de-DE');
 
     // Zutatenliste ohne doppelte Einträge.
     const ingredientFilterOptions = computed(() => {
@@ -3183,7 +1451,7 @@ export default defineComponent({
       }
 
       return [...unique.values()].sort(
-        (left, right) => left.localeCompare(right, 'tr-TR')
+        (left, right) => left.localeCompare(right, 'de-DE')
       );
     });
 
@@ -3225,9 +1493,51 @@ export default defineComponent({
     const categoryLabelForCard = (
       category: string | null | undefined
     ): string | null => {
-      const value = (category ?? '').trim();
-      return getRecipeCategoryGroupKey(value) === 'other' ? value : null;
+      const groupKey = getRecipeCategoryGroupKey(category);
+      if (groupKey === 'none') return null;
+      return getRecipeCategoryDisplayLabel(category);
     };
+
+    const filteredArchivedRecipes = computed(() => {
+      const query = normalizeFilterText(searchQuery.value);
+      const list = query
+        ? archivedRecipes.value.filter(recipe => {
+            const fields = [
+              recipe.name,
+              recipe.description ?? '',
+              recipe.category ?? '',
+              getRecipeCategoryDisplayLabel(recipe.category),
+            ];
+            return fields.some(value =>
+              normalizeFilterText(value).includes(query),
+            );
+          })
+        : archivedRecipes.value;
+
+      return [...list].sort((left, right) =>
+        left.name.localeCompare(right.name, 'de-DE'),
+      );
+    });
+
+    const familyMemberPreferenceRecipes = computed(() => {
+      const query = normalizeFilterText(familyMemberPreferencesSearch.value);
+      const filtered = query
+        ? recipes.value.filter(recipe => {
+            const fields = [
+              recipe.name,
+              recipe.category ?? '',
+              getRecipeCategoryDisplayLabel(recipe.category),
+            ];
+            return fields.some(value =>
+              normalizeFilterText(value).includes(query),
+            );
+          })
+        : recipes.value;
+
+      return [...filtered].sort((left, right) =>
+        left.name.localeCompare(right.name, 'de-DE'),
+      );
+    });
 
     const filteredRecipes = computed(() => {
       let result = recipes.value;
@@ -3254,7 +1564,8 @@ export default defineComponent({
           const recipeFields = [
             recipe.name,
             recipe.description ?? '',
-            recipe.category ?? ''
+            recipe.category ?? '',
+            getRecipeCategoryDisplayLabel(recipe.category),
           ];
 
           const matchesRecipeFields = recipeFields.some(
@@ -3278,20 +1589,41 @@ export default defineComponent({
       );
 
       // Familienablehnungen ausschließen und positive Vorlieben priorisieren.
-      return sortRecipesByFamilyPreferences(
+      const familySorted = sortRecipesByFamilyPreferences(
         ingredientSorted,
         selectedFamilyMemberIds.value,
         familyPreferenceRows.value
       );
+
+      switch (recipeSortMode.value) {
+        case 'lastCooked':
+          return sortRecipesByLastCooked(
+            familySorted,
+            latestCookedAtByRecipe.value,
+          );
+        case 'name':
+          return [...familySorted].sort((left, right) =>
+            left.name.localeCompare(right.name, 'de-DE'),
+          );
+        case 'favorites':
+          return [...familySorted].sort(
+            (left, right) =>
+              Number(Boolean(right.is_favorite)) -
+                Number(Boolean(left.is_favorite)) ||
+              left.name.localeCompare(right.name, 'de-DE'),
+          );
+        default:
+          return familySorted;
+      }
     });
 
     const categoryFilterLabel = (key: string): string => {
       const labels: Record<string, string> = {
-        main: 'Ana Yemek',
-        soups: 'Çorba / Başlangıç',
-        sides: 'Yan Yemek',
-        none: 'Kategorisiz',
-        other: 'Diğer Tarifler'
+        main: 'Hauptgericht',
+        soups: 'Suppe / Vorspeise',
+        sides: 'Beilage',
+        none: 'Ohne Kategorie',
+        other: 'Weitere Rezepte'
       };
 
       return labels[key] ?? key;
@@ -3310,6 +1642,7 @@ export default defineComponent({
       selectedCategoryFilter.value = '';
       selectedIngredientFilters.value = [];
       showFavoritesOnly.value = false;
+      recipeSortMode.value = 'default';
       selectedFamilyMemberIds.value = [];
       familyPreferenceRows.value = [];
       familyFilterRequestId += 1;
@@ -3329,8 +1662,8 @@ export default defineComponent({
       () => activeFilterCount.value > 0
     );
 
-    // Bei Zutaten-Auswahl gibt es eine gemeinsame, nach Treffern sortierte Liste.
-    // Ohne Zutaten-Auswahl bleibt die bisherige Kategorie-Gruppierung bestehen.
+    // Bei Zutaten-Auswahl, Familienfilter oder expliziter Sortierung gibt es eine gemeinsame Liste.
+    // Ohne diese Filter bleibt die bisherige Kategorie-Gruppierung bestehen.
     const recipeCategoryGroups = computed((): {
       key: string;
       title: string;
@@ -3349,12 +1682,25 @@ export default defineComponent({
         }];
       }
 
+      if (recipeSortMode.value !== 'default') {
+        const sortTitles: Record<Exclude<RecipeSortMode, 'default'>, string> = {
+          lastCooked: 'Zuletzt gekocht',
+          name: 'Alphabetisch (A–Z)',
+          favorites: 'Favoriten zuerst',
+        };
+        return [{
+          key: `sorted-${recipeSortMode.value}`,
+          title: sortTitles[recipeSortMode.value],
+          recipes: filteredRecipes.value,
+        }];
+      }
+
       const definitions = [
-        { key: 'main', title: 'Ana Yemekler' },
-        { key: 'soups', title: 'Çorbalar ve Başlangıçlar' },
-        { key: 'sides', title: 'Yan Yemekler' },
-        { key: 'none', title: 'Kategorisiz' },
-        { key: 'other', title: 'Diğer Tarifler' }
+        { key: 'main', title: 'Hauptgerichte' },
+        { key: 'soups', title: 'Suppen & Vorspeisen' },
+        { key: 'sides', title: 'Beilagen' },
+        { key: 'none', title: 'Ohne Kategorie' },
+        { key: 'other', title: 'Weitere Rezepte' }
       ];
 
       return definitions
@@ -3368,11 +1714,53 @@ export default defineComponent({
         .filter(group => group.recipes.length > 0);
     });
 
-    const visibleWeeklyDays = computed(() =>
-      (weeklyPlan.value?.days ?? []).slice(
-        weeklyWindowOffset.value,
-        weeklyWindowOffset.value + 1
-      )
+    const allKnownRecipes = computed(() =>
+      [...recipes.value, ...archivedRecipes.value].sort((left, right) =>
+        left.name.localeCompare(right.name, 'de-DE'),
+      ),
+    );
+
+    const createDuplicateMatches = computed(() =>
+      findSimilarRecipes(newRecipe.value.name, [
+        ...recipes.value,
+        ...archivedRecipes.value,
+      ]),
+    );
+
+    const visibleWeeklyDays = computed(() => {
+      const days = weeklyPlan.value?.days ?? [];
+      if (days.length <= 3) return days;
+      const start = Math.min(4, Math.max(0, weeklyWindowOffset.value));
+      return days.slice(start, start + 3);
+    });
+
+    const selectedWeeklyDay = computed(() => {
+      const days = visibleWeeklyDays.value;
+      if (days.length === 0) return null;
+      return (
+        days.find(day => day.plan_date === selectedWeeklyDate.value) ??
+        days[0] ??
+        null
+      );
+    });
+
+    const weeklyShuffleModalDay = computed(() => {
+      const date = weeklyShuffleModalDate.value;
+      if (!date || !weeklyPlan.value) return null;
+      return weeklyPlan.value.days.find(day => day.plan_date === date) ?? null;
+    });
+
+    const weeklyShuffleModalSession = computed(() => {
+      const date = weeklyShuffleModalDate.value;
+      return date ? weeklyShuffleSessions.value[date] ?? null : null;
+    });
+
+    const weeklyShuffleWeekDays = computed(() =>
+      (weeklyPlan.value?.days ?? []).filter(
+        day =>
+          canShufflePlanDate(day.plan_date) &&
+          Boolean(weeklyShuffleSessions.value[day.plan_date]),
+      ),
     );
 
     const todayWeeklyDay = computed(() => {
@@ -3382,6 +1770,13 @@ export default defineComponent({
         day => day.plan_date === today
       ) ?? null;
     });
+
+    const isCurrentWeeklyWeek = computed(
+      () => weeklyWeekStartDate.value === getCurrentMondayIso(),
+    );
+
+    const isTodayDate = (isoDate: string): boolean =>
+      isoDate === getCurrentLocalDateIso();
 
     const canShufflePlanDate = (planDate: string): boolean =>
       planDate >= getCurrentLocalDateIso();
@@ -3405,6 +1800,35 @@ export default defineComponent({
       const day = todayWeeklyDay.value;
       return day ? getWeeklyDisplayedPlanItem(day, slot) : null;
     };
+
+    const todayDisplayedSlots = computed(() =>
+      weeklySlots.filter(slot => Boolean(getTodayDisplayedPlanItem(slot.value))),
+    );
+
+    const hasTodayPlannedMeals = computed(
+      () => todayDisplayedSlots.value.length > 0,
+    );
+
+    const favoriteRecipesCount = computed(
+      () => recipes.value.filter(recipe => recipe.is_favorite).length,
+    );
+
+    const homeFeaturedRecipes = computed(() => {
+      const favorites = recipes.value
+        .filter(recipe => recipe.is_favorite)
+        .sort((a, b) => a.name.localeCompare(b.name, 'de-DE'));
+
+      if (favorites.length >= 6) {
+        return favorites.slice(0, 6);
+      }
+
+      const favoriteIds = new Set(favorites.map(recipe => recipe.id));
+      const others = recipes.value
+        .filter(recipe => !favoriteIds.has(recipe.id))
+        .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+
+      return [...favorites, ...others].slice(0, 6);
+    });
 
     const weeklyRangeLabel = computed(() => {
       const start = new Date(`${weeklyWeekStartDate.value}T12:00:00`);
@@ -3495,6 +1919,14 @@ export default defineComponent({
         '';
     };
 
+    const getDefaultRecipeServings = (recipe?: Recipe | null): number => {
+      const portions = Number(recipe?.default_servings);
+      if (Number.isFinite(portions) && portions >= 1) {
+        return Math.min(100, Math.round(portions));
+      }
+      return 4;
+    };
+
     const weeklyServingsValue = (
       day: WeeklyPlanDay,
       slot: PlanSlot
@@ -3508,16 +1940,45 @@ export default defineComponent({
       const existing = getWeeklyPlanItem(day, slot);
       if (existing) return existing.servings;
 
-      const selectedAttendees =
-        weeklyItemAttendeesDraft.value[key] ?? day.attendees;
+      const selectedId = weeklyRecipeSelectionValue(day, slot);
+      const selectedRecipe =
+        recipes.value.find(item => item.id === selectedId) ?? null;
 
-      return selectedAttendees.length;
+      return getDefaultRecipeServings(selectedRecipe);
     };
 
     const recipeNameForId = (recipeId: string): string =>
       recipes.value.find(recipe => recipe.id === recipeId)?.name ??
       archivedRecipes.value.find(recipe => recipe.id === recipeId)?.name ??
       'Rezept nicht gefunden';
+
+    const hasPlannedWeeklyDay = (day: WeeklyPlanDay): boolean =>
+      weeklySlots.some(
+        slot => getWeeklyDisplayedPlanItem(day, slot.value)?.status === 'planned',
+      );
+
+    const hasCookedWeeklyDay = (day: WeeklyPlanDay): boolean =>
+      weeklySlots.some(
+        slot => getWeeklyDisplayedPlanItem(day, slot.value)?.status === 'cooked',
+      );
+
+    const countActivePlannedForDay = (day: WeeklyPlanDay): number =>
+      day.planned_items.filter(item => item.status === 'planned').length;
+
+    const weeklyDayStatusBadge = (day: WeeklyPlanDay): string => {
+      const displayedCount = weeklySlots.filter(
+        slot => Boolean(getWeeklyDisplayedPlanItem(day, slot.value)),
+      ).length;
+      const cookedCount = weeklySlots.filter(
+        slot => getWeeklyDisplayedPlanItem(day, slot.value)?.status === 'cooked',
+      ).length;
+
+      if (displayedCount === 0) return 'Noch offen';
+      if (cookedCount === displayedCount) {
+        return `✓ ${cookedCount}/3 gekocht`;
+      }
+      return `${displayedCount}/3 geplant`;
+    };
 
     const weeklyPickerSlotLabel = computed(() => {
       const slot = weeklyRecipePicker.value?.slot;
@@ -3526,16 +1987,47 @@ export default defineComponent({
 
     const weeklyPickerRecipes = computed(() => {
       const slot = weeklyRecipePicker.value?.slot;
-      const category: 'main' | 'soups' | 'sides' | null =
+      const filterMode = weeklyPickerCategoryFilter.value;
+      const slotGroup: 'main' | 'soups' | 'sides' | null =
         slot === 'soup' ? 'soups' :
         slot === 'main' ? 'main' :
         slot === 'side' ? 'sides' : null;
 
-      if (!category) return [];
+      let list = recipes.value;
 
-      return recipes.value
-        .filter(recipe => getRecipeCategoryGroupKey(recipe.category) === category)
-        .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+      if (filterMode === 'slot') {
+        if (!slotGroup) return [];
+        list = list.filter(
+          recipe => getRecipeCategoryGroupKey(recipe.category) === slotGroup,
+        );
+      } else if (filterMode === 'none') {
+        list = list.filter(
+          recipe => getRecipeCategoryGroupKey(recipe.category) === 'none',
+        );
+      } else if (filterMode === 'other') {
+        list = list.filter(
+          recipe => getRecipeCategoryGroupKey(recipe.category) === 'other',
+        );
+      }
+
+      const query = normalizeFilterText(weeklyPickerSearch.value);
+      if (query) {
+        list = list.filter(recipe => {
+          const fields = [
+            recipe.name,
+            recipe.description ?? '',
+            recipe.category ?? '',
+            getRecipeCategoryDisplayLabel(recipe.category),
+          ];
+          return fields.some(value =>
+            normalizeFilterText(value).includes(query),
+          );
+        });
+      }
+
+      return [...list].sort((a, b) =>
+        a.name.localeCompare(b.name, 'de-DE'),
+      );
     });
 
     const weeklyPickerDay = computed(() => {
@@ -3562,7 +2054,7 @@ export default defineComponent({
 
       if (!Number.isFinite(value) || value <= 0) return 1;
 
-      return Math.min(999, Math.max(1, Math.round(value)));
+      return Math.min(100, Math.max(1, Math.round(value)));
     });
 
     const effectiveTargetServings = computed(() => {
@@ -3573,10 +2065,7 @@ export default defineComponent({
         return originalServings.value;
       }
 
-      return Math.min(
-        servingsSliderMax.value,
-        Math.max(1, Math.round(value))
-      );
+      return Math.min(100, Math.max(1, Math.round(value)));
     });
 
     const scaledIngredients = computed(() => {
@@ -3603,60 +2092,45 @@ export default defineComponent({
       });
     });
 
-    const setTargetServingsFromSlider = (event: Event): void => {
-      const value = Number(
-        (event.target as HTMLInputElement).value
-      );
+    const clampServings = (value: number, fallback = 4): number => {
+      if (!Number.isFinite(value)) return fallback;
+      return Math.min(100, Math.max(1, Math.round(value)));
+    };
+
+    const setTargetServingsFromInput = (rawInput: string): void => {
+      const raw = rawInput.trim();
+      if (!raw) {
+        targetServingsInput.value = '';
+        return;
+      }
+
+      const value = Number(raw);
       if (!Number.isFinite(value)) return;
+      targetServingsInput.value = String(clampServings(value, originalServings.value));
+    };
 
+    const stepTargetServings = (delta: number): void => {
       targetServingsInput.value = String(
-        Math.min(servingsSliderMax.value, Math.max(1, Math.round(value)))
+        clampServings(effectiveTargetServings.value + delta, originalServings.value),
       );
     };
 
-    const toggleServingsLimitEditor = (): void => {
-      if (!showServingsLimitEditor.value) {
-        servingsLimitInput.value = servingsSliderMax.value;
-      }
-      showServingsLimitEditor.value = !showServingsLimitEditor.value;
+    const stepNewRecipeServings = (delta: number): void => {
+      newRecipe.value.default_servings = clampServings(
+        Number(newRecipe.value.default_servings || 4) + delta,
+        4,
+      );
     };
 
-    const applyServingsSliderLimit = (): void => {
-      const requested = Number(servingsLimitInput.value);
-      if (!Number.isFinite(requested)) return;
-
-      const nextLimit = Math.min(20, Math.max(5, Math.round(requested)));
-      const currentRecipeMinimum = selectedRecipe.value
-        ? Math.min(20, originalServings.value)
-        : 5;
-      const effectiveLimit = Math.max(nextLimit, currentRecipeMinimum);
-
-      servingsSliderMax.value = effectiveLimit;
-
-      if (showCreateForm.value) {
-        const current = Number(newRecipe.value.default_servings);
-        newRecipe.value.default_servings = Math.min(
-          effectiveLimit,
-          Math.max(1, Math.round(Number.isFinite(current) ? current : 1))
-        );
-      } else {
-        const current = Number(targetServingsInput.value);
-        if (Number.isFinite(current)) {
-          targetServingsInput.value = String(
-            Math.min(effectiveLimit, Math.max(1, Math.round(current)))
-          );
-        }
-      }
-
-      servingsLimitInput.value = effectiveLimit;
-      showServingsLimitEditor.value = false;
+    const stepEditingRecipeServings = (delta: number): void => {
+      if (!editingRecipe.value) return;
+      editingRecipe.value.default_servings = clampServings(
+        Number(editingRecipe.value.default_servings || 1) + delta,
+        1,
+      );
     };
 
     const resetTargetServings = (): void => {
-      servingsSliderMax.value = Math.max(
-        servingsSliderMax.value,
-        originalServings.value
-      );
       targetServingsInput.value = String(originalServings.value);
       servingsSaveError.value = null;
     };
@@ -3803,6 +2277,23 @@ export default defineComponent({
       }
     };
 
+    const refreshAllLatestCookedDates = async (): Promise<void> => {
+      try {
+        const ids = [
+          ...recipes.value.map(recipe => recipe.id),
+          ...archivedRecipes.value.map(recipe => recipe.id),
+        ];
+        if (ids.length === 0) {
+          latestCookedAtByRecipe.value = new Map();
+          return;
+        }
+        latestCookedAtByRecipe.value =
+          await cookingHistoryRepository.getLatestCookedAtByRecipe(ids);
+      } catch (err) {
+        console.warn('Letzte Kochdaten konnten nicht geladen werden:', err);
+      }
+    };
+
     // Load recipes
     const loadRecipes = async () => {
       loading.value = true;
@@ -3823,6 +2314,8 @@ export default defineComponent({
         archivedRecipes.value = loadedArchivedRecipes;
         recipeIngredientIndex.value = ingredientRows;
 
+        void refreshAllLatestCookedDates();
+
         // Fotos archivierter Rezepte bleiben für ältere Wochenpläne verfügbar.
         void loadRecipeCardPhotos([
           ...recipes.value,
@@ -3841,24 +2334,34 @@ export default defineComponent({
     };
 
     // Open recipe detail
-    const openRecipe = async (recipe: Recipe) => {
+    const openRecipe = async (recipe: Recipe, initialServings?: number) => {
       error.value = null;
+      selectedRecipePreferencesError.value = null;
+      detailExportNotice.value = null;
+      detailExportError.value = null;
+      showRecipeShareDialog.value = false;
+      recipeSharePassword.value = '';
+      recipeShareError.value = null;
       try {
         const fullRecipe = await repository.getById(recipe.id);
         if (!fullRecipe) {
           error.value = 'Das Rezept wurde nicht gefunden.';
           return;
         }
-        const baseServings = Math.max(
+        const baseServings = clampServings(
+          Number(fullRecipe.default_servings) || 1,
           1,
-          Math.round(Number(fullRecipe.default_servings) || 1)
         );
-        servingsSliderMax.value = Math.max(
-          servingsSliderMax.value,
-          Math.min(20, Math.max(5, baseServings))
-        );
-        targetServingsInput.value = String(baseServings);
-        showServingsLimitEditor.value = false;
+        const requestedServings =
+          typeof initialServings === 'number' &&
+          Number.isFinite(initialServings) &&
+          initialServings >= 1
+            ? clampServings(initialServings, baseServings)
+            : baseServings;
+
+        targetServingsInput.value = String(requestedServings);
+        servingsSaveError.value = null;
+
         try {
           const latestDates =
             await cookingHistoryRepository.getLatestCookedAtByRecipe([
@@ -3875,12 +2378,31 @@ export default defineComponent({
 
           latestCookedAtByRecipe.value = nextDates;
         } catch (historyError) {
-          // Ein Fehler beim Laden des Kochdatums soll die Rezeptansicht
-          // nicht blockieren.
           console.warn(
-            "Letztes Kochdatum konnte nicht geladen werden:",
+            'Letztes Kochdatum konnte nicht geladen werden:',
             historyError,
           );
+        }
+
+        try {
+          if (familyMembers.value.length === 0) {
+            familyMembers.value = await familyRepository.getAll();
+          }
+
+          const savedPreferences =
+            await familyRepository.getPreferencesForRecipe(fullRecipe.id);
+          const preferenceMap: Record<string, RecipePreferenceChoice> = {};
+
+          for (const row of savedPreferences) {
+            preferenceMap[row.member_id] = row.preference;
+          }
+
+          selectedRecipePreferences.value = preferenceMap;
+        } catch (prefErr) {
+          selectedRecipePreferences.value = {};
+          selectedRecipePreferencesError.value =
+            'Familienvorlieben konnten nicht geladen werden: ' +
+            (prefErr instanceof Error ? prefErr.message : String(prefErr));
         }
 
         selectedRecipe.value = fullRecipe;
@@ -3908,16 +2430,136 @@ export default defineComponent({
     const closeDetail = () => {
       selectedRecipe.value = null;
       selectedRecipePhotoPreview.value = null;
+      selectedRecipePreferences.value = {};
+      selectedRecipePreferencesError.value = null;
+      detailExportNotice.value = null;
+      detailExportError.value = null;
+      showRecipeShareDialog.value = false;
+      recipeSharePassword.value = '';
+      recipeShareError.value = null;
       photoError.value = null;
+    };
+
+    const exportSelectedRecipePdf = async (): Promise<void> => {
+      const recipe = selectedRecipe.value;
+      if (!recipe || pdfExportBusy.value) return;
+
+      pdfExportBusy.value = true;
+      detailExportNotice.value = null;
+      detailExportError.value = null;
+
+      try {
+        const pdfBytes = await generateRecipePdf(recipe, {
+          servings: effectiveTargetServings.value,
+          categoryLabel: categoryLabelForCard(recipe.category),
+          photoDataUrl: selectedRecipePhotoPreview.value,
+        });
+        const filename = sanitizeExportFilename(recipe.name, '.pdf');
+        const result = await exportBinaryFileOffline(
+          pdfBytes,
+          filename,
+          'application/pdf',
+        );
+        detailExportNotice.value = result.locationLabel
+          ? `PDF gespeichert (${result.locationLabel}).`
+          : `PDF „${filename}“ wurde exportiert.`;
+      } catch (err) {
+        detailExportError.value =
+          'PDF-Export fehlgeschlagen: ' +
+          (err instanceof Error ? err.message : String(err));
+      } finally {
+        pdfExportBusy.value = false;
+      }
+    };
+
+    const openRecipeShareDialog = (): void => {
+      detailExportNotice.value = null;
+      detailExportError.value = null;
+      recipeShareError.value = null;
+      recipeSharePassword.value = '';
+      recipeShareIncludePreferences.value = true;
+      showRecipeShareDialog.value = true;
+    };
+
+    const closeRecipeShareDialog = (): void => {
+      if (recipeShareBusy.value) return;
+      showRecipeShareDialog.value = false;
+      recipeSharePassword.value = '';
+      recipeShareError.value = null;
+    };
+
+    const exportSelectedRecipeKochbuch = async (): Promise<void> => {
+      const recipe = selectedRecipe.value;
+      if (!recipe || recipeShareBusy.value) return;
+
+      recipeShareBusy.value = true;
+      recipeShareError.value = null;
+      detailExportNotice.value = null;
+      detailExportError.value = null;
+
+      try {
+        const { bytes: archiveBytes } = await backupService.exportRecipes(
+          [recipe.id],
+          recipeSharePassword.value,
+          { includePreferences: recipeShareIncludePreferences.value },
+        );
+        const filename = sanitizeExportFilename(recipe.name, '.kochbuch');
+        const result = await exportBinaryFileOffline(
+          archiveBytes,
+          filename,
+          'application/octet-stream',
+        );
+        showRecipeShareDialog.value = false;
+        recipeSharePassword.value = '';
+        detailExportNotice.value = result.locationLabel
+          ? `Rezeptdatei gespeichert (${result.locationLabel}).`
+          : `Rezeptdatei „${filename}“ wurde erstellt.`;
+      } catch (err) {
+        recipeShareError.value =
+          'Export fehlgeschlagen: ' +
+          (err instanceof Error ? err.message : String(err));
+      } finally {
+        recipeShareBusy.value = false;
+      }
     };
 
     // Toggle favorite
     const toggleFavorite = async (id: string) => {
+      if (favoriteBusyId.value) return;
+
+      const currentRecipe =
+        selectedRecipe.value?.id === id
+          ? selectedRecipe.value
+          : recipes.value.find(r => r.id === id) ??
+            archivedRecipes.value.find(r => r.id === id);
+
+      if (!currentRecipe) return;
+
+      const nextFavorite = !currentRecipe.is_favorite;
+      favoriteBusyId.value = id;
+
       try {
-        await repository.setFavorite(id, !recipes.value.find(r => r.id === id)?.is_favorite);
+        await repository.setFavorite(id, nextFavorite);
+
+        if (selectedRecipe.value?.id === id) {
+          selectedRecipe.value = {
+            ...selectedRecipe.value,
+            is_favorite: nextFavorite,
+          };
+        }
+
+        recipes.value = recipes.value.map(r =>
+          r.id === id ? { ...r, is_favorite: nextFavorite } : r,
+        );
+        archivedRecipes.value = archivedRecipes.value.map(r =>
+          r.id === id ? { ...r, is_favorite: nextFavorite } : r,
+        );
+
         await loadRecipes();
       } catch (err: any) {
         error.value = 'Fehler beim Ändern des Favoritenstatus: ' + err.message;
+      } finally {
+        favoriteBusyId.value = null;
       }
     };
 
@@ -4109,6 +2751,8 @@ export default defineComponent({
       const id = recipeToDelete.value;
       if (!id || deleteBusy.value) return;
 
+      const targetName = recipeNameForId(id);
+
       deleteBusy.value = true;
       deleteError.value = null;
 
@@ -4124,6 +2768,13 @@ export default defineComponent({
         deleteBusy.value = false;
         cancelDelete();
         await loadRecipes();
+
+        lastArchiveAction.value = {
+          type: 'archived',
+          recipeId: id,
+          recipeName: targetName,
+        };
+        archiveNotice.value = `„${targetName}“ wurde ins Archiv verschoben.`;
       } catch (err) {
         deleteError.value =
           'Das Rezept konnte nicht archiviert werden: ' +
@@ -4135,8 +2786,6 @@ export default defineComponent({
 
     // Erstellen-Formular öffnen
     const openCreateForm = () => {
-      showServingsLimitEditor.value = false;
-
       newRecipePreferenceValues.value = {};
 
       if (familyMembers.value.length === 0) {
@@ -4147,7 +2796,7 @@ export default defineComponent({
         name: '',
         description: '',
         category: '',
-        default_servings: 1,
+        default_servings: 4,
         preparation_minutes: 0,
         cooking_minutes: 0,
         ingredients: [{ name: '', quantity: null, unit: '' }],
@@ -4182,12 +2831,26 @@ export default defineComponent({
         name: '',
         description: '',
         category: '',
-        default_servings: 1,
+        default_servings: 4,
         preparation_minutes: 0,
         cooking_minutes: 0,
         ingredients: [{ name: '', quantity: null, unit: '' }],
         steps: [{ instruction: '' }]
       };
+    };
+
+    const openSimilarRecipeFromCreate = async (
+      recipeId: string,
+    ): Promise<void> => {
+      if (createRecipeBusy.value || photoBusy.value) return;
+
+      const match =
+        recipes.value.find(item => item.id === recipeId) ??
+        archivedRecipes.value.find(item => item.id === recipeId);
+      if (!match) return;
+
+      await cancelCreate();
+      await openRecipe(match);
     };
 
     // Das gerade aktive Formular auswählen.
@@ -4210,6 +2873,33 @@ export default defineComponent({
       if (items.length > 1) {
         items.splice(index, 1);
       }
+    };
+
+    const applyQuickIngredients = (
+      applyMode: 'append' | 'replace',
+      parsedIngredients: FormIngredientDraft[],
+    ): void => {
+      if (parsedIngredients.length === 0) return;
+
+      const form = activeForm();
+      const copied = parsedIngredients.map(item => ({
+        name: item.name,
+        quantity: item.quantity,
+        unit: item.unit,
+      }));
+
+      if (applyMode === 'replace') {
+        form.ingredients = copied;
+        return;
+      }
+
+      const nonEmptyExisting = form.ingredients.filter(
+        ing =>
+          ing.name.trim().length > 0 ||
+          ing.unit.trim().length > 0 ||
+          ing.quantity !== null,
+      );
+      form.ingredients = [...nonEmptyExisting, ...copied];
     };
 
     // Arbeitsschritte
@@ -4265,7 +2955,9 @@ export default defineComponent({
     };
 
     const createRecipe = async () => {
-      if (photoBusy.value) return;
+      if (photoBusy.value || createRecipeBusy.value) return;
+
+      createRecipeBusy.value = true;
 
       try {
         const photo = newRecipePhotoAsset.value;
@@ -4311,12 +3003,14 @@ export default defineComponent({
       } catch (err) {
         error.value =
           'Fehler beim Erstellen: ' + getPhotoErrorMessage(err);
+      } finally {
+        createRecipeBusy.value = false;
       }
     };
 
     // Cancel edit
     const cancelEdit = async () => {
-      if (photoBusy.value) return;
+      if (photoBusy.value || editRecipeBusy.value) return;
 
       const staged = editingPhotoAsset.value;
 
@@ -4340,12 +3034,14 @@ export default defineComponent({
 
     // Update recipe
     const updateRecipe = async () => {
-      if (!editingRecipe.value || photoBusy.value) return;
+      if (!editingRecipe.value || photoBusy.value || editRecipeBusy.value) return;
 
       const id = editingRecipe.value.id;
       const photoChange = editingPhotoChanged.value
         ? editingPhotoAsset.value
         : undefined;
+
+      editRecipeBusy.value = true;
 
       try {
         const previousPhotoId = await repository.update(
@@ -4379,8 +3075,11 @@ export default defineComponent({
         if (refreshed && selectedRecipe.value?.id === id) {
           selectedRecipe.value = refreshed;
           targetServingsInput.value = String(
-            Math.min(999, Math.max(1, Math.round(refreshed.default_servings || 1)))
+            clampServings(refreshed.default_servings || 1, 1)
           );
+          selectedRecipePreferences.value = {
+            ...editingRecipePreferenceValues.value,
+          };
           selectedRecipePhotoPreview.value = null;
 
           if (refreshed.main_photo_id) {
@@ -4397,8 +3096,10 @@ export default defineComponent({
           }
         }
 
+        editRecipeBusy.value = false;
         await cancelEdit();
         await loadRecipes();
+        void syncMealRemindersFromDatabase();
 
         if (preferenceWarning) {
           familyFilterError.value = preferenceWarning;
@@ -4417,6 +3118,8 @@ export default defineComponent({
       } catch (err) {
         error.value =
           'Fehler beim Aktualisieren: ' + getPhotoErrorMessage(err);
+      } finally {
+        editRecipeBusy.value = false;
       }
     };
 
@@ -4609,6 +3312,8 @@ export default defineComponent({
         const existingIds = new Set(familyMembers.value.map(member => member.id));
         selectedFamilyMemberIds.value =
           selectedFamilyMemberIds.value.filter(id => existingIds.has(id));
+        shuffleFamilyMemberIds.value =
+          shuffleFamilyMemberIds.value.filter(id => existingIds.has(id));
 
         await loadFamilyFilterPreferences();
       } catch (err) {
@@ -4623,8 +3328,253 @@ export default defineComponent({
     const openFamilyView = (): void => {
       currentView.value = 'family';
       familySuccess.value = null;
+      expandedFamilyMemberPreferencesId.value = null;
+      familyMemberPreferencesSearch.value = '';
       void loadFamilyMembers();
     };
+
+    const toggleFamilyMemberPreferencesPanel = async (
+      memberId: string,
+    ): Promise<void> => {
+      if (expandedFamilyMemberPreferencesId.value === memberId) {
+        expandedFamilyMemberPreferencesId.value = null;
+        return;
+      }
+
+      expandedFamilyMemberPreferencesId.value = memberId;
+      familyMemberPreferencesSearch.value = '';
+      familyError.value = null;
+
+      if (familyMemberPreferencesByMember.value[memberId]) {
+        return;
+      }
+
+      familyMemberPreferencesLoadingId.value = memberId;
+
+      try {
+        const rows = await familyRepository.getPreferencesForMember(memberId);
+        const map: Record<string, RecipePreferenceChoice> = {};
+        for (const row of rows) {
+          map[row.recipe_id] = row.preference;
+        }
+
+        familyMemberPreferencesByMember.value = {
+          ...familyMemberPreferencesByMember.value,
+          [memberId]: map,
+        };
+      } catch (err) {
+        familyError.value =
+          'Vorlieben konnten nicht geladen werden: ' +
+          (err instanceof Error ? err.message : String(err));
+      } finally {
+        familyMemberPreferencesLoadingId.value = null;
+      }
+    };
+
+    const setFamilyMemberRecipePreference = async (
+      memberId: string,
+      recipeId: string,
+      preference: RecipePreferenceChoice,
+    ): Promise<void> => {
+      const busyKey = `${memberId}_${recipeId}`;
+      if (familyMemberPreferencesBusyKey.value) return;
+
+      familyMemberPreferencesBusyKey.value = busyKey;
+      familyError.value = null;
+
+      try {
+        await familyRepository.setPreference(memberId, recipeId, preference);
+
+        const currentMemberMap = {
+          ...(familyMemberPreferencesByMember.value[memberId] ?? {}),
+        };
+
+        if (preference === null) {
+          delete currentMemberMap[recipeId];
+        } else {
+          currentMemberMap[recipeId] = preference;
+        }
+
+        familyMemberPreferencesByMember.value = {
+          ...familyMemberPreferencesByMember.value,
+          [memberId]: currentMemberMap,
+        };
+
+        if (selectedRecipe.value?.id === recipeId) {
+          selectedRecipePreferences.value = {
+            ...selectedRecipePreferences.value,
+            [memberId]: preference,
+          };
+        }
+
+        if (selectedFamilyMemberIds.value.includes(memberId)) {
+          await loadFamilyFilterPreferences();
+        }
+      } catch (err) {
+        familyError.value =
+          'Vorliebe konnte nicht gespeichert werden: ' +
+          (err instanceof Error ? err.message : String(err));
+      } finally {
+        familyMemberPreferencesBusyKey.value = null;
+      }
+    };
+
+    const setSelectedRecipePreference = async (
+      memberId: string,
+      preference: RecipePreferenceChoice,
+    ): Promise<void> => {
+      const recipe = selectedRecipe.value;
+      if (!recipe || selectedRecipePreferencesBusy.value) return;
+
+      selectedRecipePreferencesBusy.value = true;
+      selectedRecipePreferencesError.value = null;
+
+      try {
+        await familyRepository.setPreference(memberId, recipe.id, preference);
+
+        selectedRecipePreferences.value = {
+          ...selectedRecipePreferences.value,
+          [memberId]: preference,
+        };
+
+        if (familyMemberPreferencesByMember.value[memberId]) {
+          const memberMap = {
+            ...familyMemberPreferencesByMember.value[memberId],
+          };
+          if (preference === null) {
+            delete memberMap[recipe.id];
+          } else {
+            memberMap[recipe.id] = preference;
+          }
+          familyMemberPreferencesByMember.value = {
+            ...familyMemberPreferencesByMember.value,
+            [memberId]: memberMap,
+          };
+        }
+
+        if (selectedFamilyMemberIds.value.includes(memberId)) {
+          await loadFamilyFilterPreferences();
+        }
+      } catch (err) {
+        selectedRecipePreferencesError.value =
+          'Vorliebe konnte nicht gespeichert werden: ' +
+          (err instanceof Error ? err.message : String(err));
+      } finally {
+        selectedRecipePreferencesBusy.value = false;
+      }
+    };
+
+    const familyMemberPreferenceCounts = (
+      memberId: string,
+    ): { likes: number; dislikes: number } | null => {
+      const map = familyMemberPreferencesByMember.value[memberId];
+      if (!map) return null;
+
+      let likes = 0;
+      let dislikes = 0;
+      for (const value of Object.values(map)) {
+        if (value === 'likes') likes += 1;
+        else if (value === 'dislikes') dislikes += 1;
+      }
+      return { likes, dislikes };
+    };
+
+    const toggleArchivedRecipesView = (show?: boolean): void => {
+      showArchivedRecipes.value =
+        typeof show === 'boolean' ? show : !showArchivedRecipes.value;
+      archiveRestoreConfirmId.value = null;
+      if (showArchivedRecipes.value) {
+        showFilterPanel.value = false;
+      }
+    };
+
+    const requestRestoreArchivedRecipe = (recipeId: string): void => {
+      archiveRestoreConfirmId.value = recipeId;
+    };
+
+    const cancelRestoreArchivedRecipe = (): void => {
+      archiveRestoreConfirmId.value = null;
+    };
+
+    const restoreArchivedRecipe = async (recipe: Recipe): Promise<void> => {
+      if (archiveRestoreBusyId.value) return;
+
+      archiveRestoreBusyId.value = recipe.id;
+      error.value = null;
+
+      try {
+        await repository.unarchive(recipe.id);
+        archiveRestoreConfirmId.value = null;
+
+        if (selectedRecipe.value?.id === recipe.id) {
+          selectedRecipe.value = {
+            ...selectedRecipe.value,
+            archived_at: null,
+          };
+        }
+
+        await loadRecipes();
+
+        lastArchiveAction.value = {
+          type: 'restored',
+          recipeId: recipe.id,
+          recipeName: recipe.name,
+        };
+        archiveNotice.value =
+          `„${recipe.name}“ wurde in die aktive Rezeptsammlung wiederhergestellt.`;
+      } catch (err) {
+        error.value =
+          'Das Rezept konnte nicht wiederhergestellt werden: ' +
+          getPhotoErrorMessage(err);
+      } finally {
+        archiveRestoreBusyId.value = null;
+      }
+    };
+
+    const undoLastArchiveAction = async (): Promise<void> => {
+      const action = lastArchiveAction.value;
+      if (!action || archiveRestoreBusyId.value) return;
+
+      archiveRestoreBusyId.value = action.recipeId;
+      error.value = null;
+
+      try {
+        if (action.type === 'archived') {
+          await repository.unarchive(action.recipeId);
+          archiveNotice.value =
+            `„${action.recipeName}“ wurde wiederhergestellt.`;
+        } else {
+          await repository.archive(action.recipeId);
+          if (selectedRecipe.value?.id === action.recipeId) {
+            closeDetail();
+          }
+          archiveNotice.value =
+            `„${action.recipeName}“ wurde wieder archiviert.`;
+        }
+        lastArchiveAction.value = null;
+        await loadRecipes();
+      } catch (err) {
+        error.value =
+          'Aktion konnte nicht rückgängig gemacht werden: ' +
+          getPhotoErrorMessage(err);
+      } finally {
+        archiveRestoreBusyId.value = null;
+      }
+    };
+
+    const dismissArchiveNotice = (): void => {
+      archiveNotice.value = null;
+      lastArchiveAction.value = null;
+    };
+
+    const captureSharedPhoto = (): Promise<StoredMediaAsset | null> =>
+      photoService.capturePhoto();
+
+    const selectSharedPhoto = (): Promise<StoredMediaAsset | null> =>
+      photoService.selectPhoto();
+
+    const loadSharedPhotoDataUrl = (mediaId: string): Promise<string> =>
+      photoService.loadPhotoAsDataUrl(mediaId);
 
     const openRecipeView = (): void => {
       currentView.value = 'recipes';
@@ -4632,17 +3582,86 @@ export default defineComponent({
       familySuccess.value = null;
       familyMemberToDelete.value = null;
       editingFamilyMemberId.value = null;
+      archiveRestoreConfirmId.value = null;
+    };
+
+    const openFavoriteRecipesView = (): void => {
+      showFavoritesOnly.value = true;
+      openRecipeView();
+    };
+
+    const openPantryView = (): void => {
+      currentView.value = 'pantry';
+      familyError.value = null;
+      familySuccess.value = null;
+      archiveRestoreConfirmId.value = null;
+    };
+
+    const openMoreView = (): void => {
+      currentView.value = 'more';
+      familyError.value = null;
+      familySuccess.value = null;
+      archiveRestoreConfirmId.value = null;
+      void loadCookingHistory();
+      if (familyMembers.value.length === 0) {
+        void loadFamilyMembers();
+      }
+    };
+
+    const openBackupView = (): void => {
+      currentView.value = 'backup';
+    };
+
+    const openDisplaySettingsView = (): void => {
+      currentView.value = 'settings';
+    };
+
+    const openMoreSubView = (target: MoreTargetView): void => {
+      switch (target) {
+        case 'family':
+          openFamilyView();
+          break;
+        case 'history':
+          openCookingHistoryView();
+          break;
+        case 'backup':
+          openBackupView();
+          break;
+        case 'settings':
+          openDisplaySettingsView();
+          break;
+      }
+    };
+
+    const handleBackupRestored = async (): Promise<void> => {
+      await loadRecipes();
+      await loadFamilyMembers();
+      await loadCookingHistory();
+      await loadWeekTemplates();
+      weeklyWeekStartDate.value = getCurrentMondayIso();
+      await loadWeeklyPlan(getCurrentLocalDateIso());
+      await pantryViewRef.value?.refreshData();
+      void syncMealRemindersFromDatabase();
     };
 
     const goHome = (): void => {
       currentView.value = 'home';
       weeklyRecipePicker.value = null;
+      showTemplateModal.value = false;
+      weeklyApplyPreview.value = null;
+      weeklyTemplateError.value = null;
       weeklyError.value = null;
       weeklySuccess.value = null;
       familyError.value = null;
       familySuccess.value = null;
       familyMemberToDelete.value = null;
       editingFamilyMemberId.value = null;
+      archiveRestoreConfirmId.value = null;
+
+      if (!weeklyPlan.value || !isCurrentWeeklyWeek.value) {
+        weeklyWeekStartDate.value = getCurrentMondayIso();
+        void loadWeeklyPlan(getCurrentLocalDateIso());
+      }
     };
 
     const addFamilyMember = async (): Promise<void> => {
@@ -4751,7 +3770,7 @@ export default defineComponent({
       weeklyPlan.value = refreshed;
     };
 
-    const loadWeeklyPlan = async (): Promise<void> => {
+    const loadWeeklyPlan = async (preferredDateIso?: string): Promise<void> => {
       weeklyLoading.value = true;
       weeklyError.value = null;
       weeklySuccess.value = null;
@@ -4778,7 +3797,16 @@ export default defineComponent({
         weeklyPlan.value = plan;
         weeklyRecipeSelections.value = {};
         weeklyServingsDraft.value = {};
-        weeklyWindowOffset.value = 0;
+        const targetDate = preferredDateIso ?? getCurrentLocalDateIso();
+        const targetOffset = getDayOffsetInWeek(
+          weeklyWeekStartDate.value,
+          targetDate,
+        );
+        weeklyWindowOffset.value = Math.min(4, Math.max(0, targetOffset));
+        selectedWeeklyDate.value =
+          plan.days[targetOffset]?.plan_date ??
+          plan.days[0]?.plan_date ??
+          targetDate;
       } catch (err) {
         weeklyError.value =
           'Wochenplan konnte nicht geladen werden: ' +
@@ -4823,115 +3851,226 @@ export default defineComponent({
         .map(([recipeId]) => recipeId);
     };
 
-    const getShuffleMemberIds = async (): Promise<string[]> => {
-      if (familyMembers.value.length === 0) {
-        await loadFamilyMembers();
-      }
-
-      const availableIds = new Set(
-        familyMembers.value.map(member => member.id)
-      );
-
-      const selectedIds = shuffleFamilyMemberIds.value.filter(
-        id => availableIds.has(id)
-      );
-
-      if (selectedIds.length > 0) {
-        shuffleFamilyMemberIds.value = selectedIds;
-        return [...selectedIds];
-      }
-
-      // Beim ersten Öffnen sind automatisch alle Familienmitglieder
-      // ausgewählt.
-      const allMemberIds = familyMembers.value.map(member => member.id);
-      shuffleFamilyMemberIds.value = [...allMemberIds];
-
-      return allMemberIds;
-    };
-
-    const openShuffleSettings = async (): Promise<void> => {
-      shuffleSettingsError.value = null;
-
-      const memberIds = await getShuffleMemberIds();
-
-      shuffleFamilyMemberIdsDraft.value = [...memberIds];
-      excludeRecentlyCookedDraft.value =
-        excludeRecentlyCooked.value;
-      recentlyCookedDaysDraft.value =
-        recentlyCookedDays.value;
-      weeklyShuffleEnabledDraft.value = weeklyShuffleEnabled.value;
-      shuffleIgnoreFamilyPreferencesDraft.value =
-        shuffleIgnoreFamilyPreferences.value;
-
-      showShuffleSettings.value = true;
-    };
-
-    const closeShuffleSettings = (): void => {
-      showShuffleSettings.value = false;
-      shuffleSettingsError.value = null;
-    };
-
-    const toggleShuffleMemberDraft = (memberId: string): void => {
-      const current = shuffleFamilyMemberIdsDraft.value;
-
-      shuffleFamilyMemberIdsDraft.value = current.includes(memberId)
-        ? current.filter(id => id !== memberId)
-        : [...current, memberId];
-    };
-
-    const applyShuffleSettings = (): void => {
-      const availableIds = new Set(
-        familyMembers.value.map(member => member.id)
-      );
-
-      const selectedIds = [
-        ...new Set(shuffleFamilyMemberIdsDraft.value),
-      ].filter(id => availableIds.has(id));
-
-      if (
-        selectedIds.length === 0 &&
-        !shuffleIgnoreFamilyPreferencesDraft.value
-      ) {
-        shuffleSettingsError.value =
-          'Bitte wähle mindestens eine Person aus oder aktiviere den Zufallsmodus ohne Vorlieben.';
-        return;
-      }
-
-      const allowedPeriods = [3, 5, 7, 10, 14];
-
-      shuffleFamilyMemberIds.value = selectedIds;
-      excludeRecentlyCooked.value =
-        excludeRecentlyCookedDraft.value;
-
-      recentlyCookedDays.value = allowedPeriods.includes(
-        recentlyCookedDaysDraft.value
-      )
-        ? recentlyCookedDaysDraft.value
-        : 7;
-
-      weeklyShuffleEnabled.value = weeklyShuffleEnabledDraft.value;
-      shuffleIgnoreFamilyPreferences.value =
-        shuffleIgnoreFamilyPreferencesDraft.value;
-
+    const persistShuffleMemberIds = (memberIds: string[]): void => {
       try {
         window.localStorage.setItem(
-          'familienkochbuch.weekly-shuffle-enabled',
-          String(weeklyShuffleEnabled.value),
-        );
-        window.localStorage.setItem(
-          'familienkochbuch.shuffle-ignore-preferences',
-          String(shuffleIgnoreFamilyPreferences.value),
+          SHUFFLE_SETTINGS_KEYS.memberIds,
+          JSON.stringify(memberIds),
         );
       } catch {
         // Einstellungen bleiben in der aktuellen Sitzung aktiv.
       }
-
-      closeShuffleSettings();
     };
 
-    const hasUnconfirmedWeeklyShuffleDays = computed(() =>
-      (weeklyPlan.value?.days ?? []).some(day =>
-        canShufflePlanDate(day.plan_date)
+    const activeShuffleMemberIds = computed((): string[] => {
+      const availableIds = new Set(
+        familyMembers.value.map(member => member.id),
+      );
+      return [
+        ...new Set(shuffleFamilyMemberIds.value),
+      ].filter(id => availableIds.has(id));
+    });
+
+    const activeShuffleFilterSummary = computed((): string => {
+      let base: string;
+      if (shuffleIgnoreFamilyPreferences.value) {
+        base = 'Ohne Familienvorlieben (reiner Zufall)';
+      } else if (familyMembers.value.length === 0) {
+        base = 'Keine Familienmitglieder – neutrale Auswahl';
+      } else if (activeShuffleMemberIds.value.length === 0) {
+        const names = familyMembers.value.map(member => member.name);
+        base = names.length <= 3
+          ? `Alle (${names.join(', ')})`
+          : `Gesamte Familie (${names.length} Personen)`;
+      } else {
+        const selectedSet = new Set(activeShuffleMemberIds.value);
+        const names = familyMembers.value
+          .filter(member => selectedSet.has(member.id))
+          .map(member => member.name);
+        base = names.join(', ');
+      }
+
+      if (excludeRecentlyCooked.value) {
+        return `${base} · ohne letzte ${recentlyCookedDays.value} Tage`;
+      }
+      return base;
+    });
+
+    const closeWeeklyShuffleModal = (): void => {
+      weeklyShuffleModalDate.value = null;
+      pendingShuffleOverwrite.value = null;
+    };
+
+    const cancelShuffleOverwrite = (): void => {
+      pendingShuffleOverwrite.value = null;
+    };
+
+    const buildShuffleSession = async (): Promise<WeeklyShuffleSession> => {
+      const ignoreFamilyPreferences = shuffleIgnoreFamilyPreferences.value;
+
+      const memberIds = ignoreFamilyPreferences
+        ? []
+        : await resolveEffectiveShuffleMemberIds();
+
+      const preferences =
+        ignoreFamilyPreferences || memberIds.length === 0
+          ? []
+          : await familyRepository.getPreferencesForMembers(memberIds);
+
+      const recentlyCookedRecipeIds = await getRecentlyCookedRecipeIds();
+
+      return {
+        proposals: createShuffleProposals(
+          recipes.value,
+          memberIds,
+          preferences,
+          {
+            recentlyCookedRecipeIds,
+            ignoreFamilyPreferences,
+          },
+        ),
+        familyMemberIds: [...memberIds],
+        preferences: [...preferences],
+        recentlyCookedRecipeIds: [...recentlyCookedRecipeIds],
+        ignoreFamilyPreferences,
+        confirmedKey: null,
+      };
+    };
+
+    const refreshOpenShuffleSessionsAfterFilterChange = async (): Promise<void> => {
+      const openDate = weeklyShuffleModalDate.value;
+      pendingShuffleOverwrite.value = null;
+
+      if (!openDate) {
+        weeklyShuffleSessions.value = {};
+        return;
+      }
+
+      weeklyShuffleBusy.value = true;
+      weeklyError.value = null;
+
+      try {
+        const existingDates = Object.keys(weeklyShuffleSessions.value).filter(
+          date => canShufflePlanDate(date),
+        );
+        const targetDates = existingDates.includes(openDate)
+          ? existingDates
+          : [openDate];
+
+        const nextSessions: Record<string, WeeklyShuffleSession> = {};
+        for (const date of targetDates) {
+          nextSessions[date] = await buildShuffleSession();
+        }
+        weeklyShuffleSessions.value = nextSessions;
+      } catch (err) {
+        weeklyError.value =
+          'Vorschläge konnten nicht aktualisiert werden: ' +
+          (err instanceof Error ? err.message : String(err));
+      } finally {
+        weeklyShuffleBusy.value = false;
+      }
+    };
+
+    const persistShuffleSetting = (key: string, value: string): void => {
+      try {
+        window.localStorage.setItem(key, value);
+      } catch {
+        // Einstellungen bleiben in der aktuellen Sitzung aktiv.
+      }
+    };
+
+    const toggleShuffleMemberInline = (memberId: string): void => {
+      if (weeklyBusy.value || weeklyShuffleBusy.value) return;
+
+      if (shuffleIgnoreFamilyPreferences.value) {
+        shuffleIgnoreFamilyPreferences.value = false;
+        persistShuffleSetting(SHUFFLE_SETTINGS_KEYS.ignorePreferences, 'false');
+      }
+
+      const current = activeShuffleMemberIds.value;
+      const next = current.includes(memberId)
+        ? current.filter(id => id !== memberId)
+        : [...current, memberId];
+
+      shuffleFamilyMemberIds.value = next;
+      persistShuffleMemberIds(next);
+      void refreshOpenShuffleSessionsAfterFilterChange();
+    };
+
+    const selectAllShuffleMembers = (): void => {
+      if (weeklyBusy.value || weeklyShuffleBusy.value) return;
+
+      shuffleIgnoreFamilyPreferences.value = false;
+      persistShuffleSetting(SHUFFLE_SETTINGS_KEYS.ignorePreferences, 'false');
+      shuffleFamilyMemberIds.value = [];
+      persistShuffleMemberIds([]);
+      void refreshOpenShuffleSessionsAfterFilterChange();
+    };
+
+    const toggleShuffleIgnorePreferences = (): void => {
+      if (weeklyBusy.value || weeklyShuffleBusy.value) return;
+
+      const next = !shuffleIgnoreFamilyPreferences.value;
+      shuffleIgnoreFamilyPreferences.value = next;
+      persistShuffleSetting(
+        SHUFFLE_SETTINGS_KEYS.ignorePreferences,
+        String(next),
+      );
+      void refreshOpenShuffleSessionsAfterFilterChange();
+    };
+
+    const toggleExcludeRecentlyCooked = (event: Event): void => {
+      if (weeklyBusy.value || weeklyShuffleBusy.value) return;
+
+      const checked = (event.target as HTMLInputElement).checked;
+      excludeRecentlyCooked.value = checked;
+      persistShuffleSetting(
+        SHUFFLE_SETTINGS_KEYS.excludeRecentlyCooked,
+        String(checked),
+      );
+      void refreshOpenShuffleSessionsAfterFilterChange();
+    };
+
+    const changeRecentlyCookedDays = (event: Event): void => {
+      if (weeklyBusy.value || weeklyShuffleBusy.value) return;
+
+      const allowedPeriods = [3, 5, 7, 10, 14];
+      const parsed = Number((event.target as HTMLSelectElement).value);
+      const nextDays = allowedPeriods.includes(parsed) ? parsed : 7;
+      recentlyCookedDays.value = nextDays;
+      persistShuffleSetting(
+        SHUFFLE_SETTINGS_KEYS.recentlyCookedDays,
+        String(nextDays),
+      );
+      void refreshOpenShuffleSessionsAfterFilterChange();
+    };
+
+    /**
+     * Liefert die für Shuffle wirksamen Familienmitglieder:
+     * - Ohne manuelle Auswahl (leeres Array) = alle vorhandenen Familienmitglieder.
+     * - Mit manueller Auswahl = ausschließlich die ausgewählten Personen.
+     * - Wenn keine Familienmitglieder angelegt sind = leeres Array (kein Fehler).
+     */
+    const resolveEffectiveShuffleMemberIds = async (): Promise<string[]> => {
+      if (familyMembers.value.length === 0) {
+        await loadFamilyMembers();
+      }
+
+      const validSelectedIds = activeShuffleMemberIds.value;
+      if (validSelectedIds.length !== shuffleFamilyMemberIds.value.length) {
+        shuffleFamilyMemberIds.value = validSelectedIds;
+      }
+
+      if (validSelectedIds.length > 0) {
+        return [...validSelectedIds];
+      }
+
+      return familyMembers.value.map(member => member.id);
+    };
+
+    const hasShuffleableWeeklyDays = computed(() =>
+      (weeklyPlan.value?.days ?? []).some(
+        day => canShufflePlanDate(day.plan_date),
       )
     );
 
@@ -4939,74 +4078,47 @@ export default defineComponent({
       const plan = weeklyPlan.value;
 
       if (
-        !weeklyShuffleEnabled.value ||
         !plan ||
         weeklyBusy.value ||
         weeklyShuffleBusy.value
       ) return;
 
-      const daysToPrepare = plan.days.filter(day =>
-        canShufflePlanDate(day.plan_date)
+      const daysToPrepare = plan.days.filter(
+        day => canShufflePlanDate(day.plan_date),
       );
 
       if (daysToPrepare.length === 0) {
-        weeklySuccess.value =
-          'Alle Tage dieser Woche wurden bereits bestätigt.';
+        weeklyError.value =
+          'In dieser Kalenderwoche liegen keine aktuellen oder zukünftigen Tage mehr.';
         return;
       }
 
       weeklyShuffleBusy.value = true;
       weeklyError.value = null;
       weeklySuccess.value = null;
+      pendingShuffleOverwrite.value = null;
 
       try {
-        // Standardmäßig werden die Vorlieben aller Familienmitglieder
-        // berücksichtigt.
-        const ignoreFamilyPreferences =
-          shuffleIgnoreFamilyPreferences.value;
-
-        const memberIds = ignoreFamilyPreferences
-          ? []
-          : await getShuffleMemberIds();
-
-        if (!ignoreFamilyPreferences && memberIds.length === 0) {
-          weeklyError.value =
-            'Bitte lege zuerst Familienmitglieder an.';
-          return;
-        }
-
-        const preferences = ignoreFamilyPreferences
-          ? []
-          : await familyRepository.getPreferencesForMembers(memberIds);
-
-        const recentlyCookedRecipeIds =
-          await getRecentlyCookedRecipeIds();
-
-        const nextSessions = { ...weeklyShuffleSessions.value };
-
+        const nextSessions: Record<string, WeeklyShuffleSession> = {};
         for (const day of daysToPrepare) {
-          nextSessions[day.plan_date] = {
-            proposals: createShuffleProposals(
-              recipes.value,
-              memberIds,
-              preferences,
-              {
-                recentlyCookedRecipeIds,
-                ignoreFamilyPreferences,
-              },
-            ),
-            familyMemberIds: [...memberIds],
-            preferences: [...preferences],
-            recentlyCookedRecipeIds: [...recentlyCookedRecipeIds],
-            confirmedKey: null,
-          };
+          nextSessions[day.plan_date] = await buildShuffleSession();
         }
-
         weeklyShuffleSessions.value = nextSessions;
 
-        weeklySuccess.value =
-          `Vorschläge für ${daysToPrepare.length} noch offene Tage erstellt. ` +
-          'Du kannst jeden Tag einzeln prüfen und bestätigen.';
+        const preferredDay =
+          selectedWeeklyDay.value &&
+          canShufflePlanDate(selectedWeeklyDay.value.plan_date)
+            ? selectedWeeklyDay.value
+            : daysToPrepare[0];
+
+        const preferredOffset = plan.days.findIndex(
+          day => day.plan_date === preferredDay.plan_date,
+        );
+        if (preferredOffset >= 0) {
+          weeklyWindowOffset.value = Math.min(4, Math.max(0, preferredOffset));
+          selectedWeeklyDate.value = preferredDay.plan_date;
+        }
+        weeklyShuffleModalDate.value = preferredDay.plan_date;
       } catch (err) {
         weeklyError.value =
           'Wochenvorschläge konnten nicht erstellt werden: ' +
@@ -5030,50 +4142,18 @@ export default defineComponent({
       weeklyShuffleBusy.value = true;
       weeklyError.value = null;
       weeklySuccess.value = null;
+      pendingShuffleOverwrite.value = null;
+      weeklyRecipePicker.value = null;
+      weeklyExpandedSlots.value = {};
 
       try {
-        // Laut Fachregel werden standardmäßig alle Familienmitglieder
-        // berücksichtigt, nicht nur die Mitesser des gewählten Tages.
-        const ignoreFamilyPreferences =
-          shuffleIgnoreFamilyPreferences.value;
-
-        const memberIds = ignoreFamilyPreferences
-          ? []
-          : await getShuffleMemberIds();
-
-        if (!ignoreFamilyPreferences && memberIds.length === 0) {
-          weeklyError.value =
-            'Bitte lege zuerst Familienmitglieder an.';
-          return;
-        }
-
-        const preferences = ignoreFamilyPreferences
-          ? []
-          : await familyRepository.getPreferencesForMembers(memberIds);
-
-        const recentlyCookedRecipeIds =
-          await getRecentlyCookedRecipeIds();
-
-        const proposals = createShuffleProposals(
-          recipes.value,
-          memberIds,
-          preferences,
-          {
-            recentlyCookedRecipeIds,
-            ignoreFamilyPreferences,
-          },
-        );
+        const session = await buildShuffleSession();
 
         weeklyShuffleSessions.value = {
           ...weeklyShuffleSessions.value,
-          [day.plan_date]: {
-            proposals,
-            familyMemberIds: memberIds,
-            preferences,
-            recentlyCookedRecipeIds,
-            confirmedKey: null,
-          },
+          [day.plan_date]: session,
         };
+        weeklyShuffleModalDate.value = day.plan_date;
       } catch (err) {
         weeklyError.value =
           'Zufallsvorschläge konnten nicht erstellt werden: ' +
@@ -5083,29 +4163,60 @@ export default defineComponent({
       }
     };
 
-    const startWeeklyShuffleForToday = async (): Promise<void> => {
-      const plan = weeklyPlan.value;
+    const startWeeklyShuffleForSelectedDay = async (): Promise<void> => {
+      const targetDay = selectedWeeklyDay.value;
+      if (!targetDay || weeklyBusy.value || weeklyShuffleBusy.value) {
+        return;
+      }
+      await startWeeklyShuffle(targetDay);
+    };
 
-      if (!plan || weeklyBusy.value || weeklyShuffleBusy.value) {
+    const rerollWeeklyShuffleDay = async (
+      planDate: string,
+    ): Promise<void> => {
+      if (
+        weeklyBusy.value ||
+        weeklyShuffleBusy.value ||
+        !canShufflePlanDate(planDate)
+      ) {
         return;
       }
 
-      const today = getCurrentLocalDateIso();
-      const dayIndex = plan.days.findIndex(
-        day => day.plan_date === today
-      );
+      weeklyShuffleBusy.value = true;
+      weeklyError.value = null;
+      pendingShuffleOverwrite.value = null;
 
-      if (dayIndex < 0) {
+      try {
+        const session = await buildShuffleSession();
+        weeklyShuffleSessions.value = {
+          ...weeklyShuffleSessions.value,
+          [planDate]: session,
+        };
+      } catch (err) {
         weeklyError.value =
-          'Der heutige Tag ist im aktuellen Wochenplan nicht vorhanden.';
+          'Neue Vorschläge konnten nicht erstellt werden: ' +
+          (err instanceof Error ? err.message : String(err));
+      } finally {
+        weeklyShuffleBusy.value = false;
+      }
+    };
+
+    const selectWeeklyShuffleModalDay = (planDate: string): void => {
+      if (weeklyBusy.value || weeklyShuffleBusy.value || !weeklyPlan.value) {
         return;
       }
+      if (!weeklyShuffleSessions.value[planDate]) return;
 
-      weeklyWindowOffset.value = dayIndex;
-      weeklyExpandedSlots.value = {};
-      weeklyRecipePicker.value = null;
-
-      await startWeeklyShuffle(plan.days[dayIndex]);
+      const dayIndex = weeklyPlan.value.days.findIndex(
+        day => day.plan_date === planDate,
+      );
+      if (dayIndex >= 0) {
+        weeklyWindowOffset.value = Math.min(4, Math.max(0, dayIndex));
+        selectedWeeklyDate.value = planDate;
+      }
+      weeklyShuffleModalDate.value = planDate;
+      pendingShuffleOverwrite.value = null;
+      weeklyError.value = null;
     };
 
     const reshuffleWeeklyProposalCategory = (
@@ -5138,7 +4249,7 @@ export default defineComponent({
         session.preferences,
         {
           recentlyCookedRecipeIds: session.recentlyCookedRecipeIds,
-          ignoreFamilyPreferences: session.familyMemberIds.length === 0,
+          ignoreFamilyPreferences: session.ignoreFamilyPreferences,
         },
       );
 
@@ -5158,6 +4269,7 @@ export default defineComponent({
     const acceptWeeklyShuffleProposal = async (
       day: WeeklyPlanDay,
       proposal: ShuffleProposal<Recipe>,
+      confirmedOverwrite = false,
     ): Promise<void> => {
       if (!weeklyPlan.value || weeklyBusy.value || weeklyShuffleBusy.value) {
         return;
@@ -5165,21 +4277,12 @@ export default defineComponent({
 
       const session = weeklyShuffleSessions.value[day.plan_date];
 
-      if (!session || !canShufflePlanDate(day.plan_date)) return;
-
-      if (day.attendees.length === 0) {
-        weeklyError.value =
-          'Bitte wähle zuerst mindestens eine mitessende Person für diesen Tag aus.';
+      if (
+        !session ||
+        !canShufflePlanDate(day.plan_date)
+      ) {
         return;
       }
-
-      if (day.attendees.length > 100) {
-        weeklyError.value =
-          'Die Teilnehmerzahl ist zu hoch für eine automatische Portionsvorgabe.';
-        return;
-      }
-
-      const memberIds = [...new Set(day.attendees)];
 
       const items: PlannedMenuItemInput[] = [
         { slot: 'soup', recipe: proposal.slots.soup },
@@ -5195,13 +4298,35 @@ export default defineComponent({
         .map(entry => ({
           slot: entry.slot,
           recipeId: entry.recipe.id,
-          servings: memberIds.length,
-          memberIds,
+          servings: getDefaultRecipeServings(entry.recipe),
+          memberIds: [],
         }));
 
       if (items.length === 0) {
         weeklyError.value =
           'Dieser Vorschlag enthält kein passendes Gericht und kann nicht übernommen werden.';
+        return;
+      }
+
+      const existingPlanned = day.planned_items.filter(
+        item => item.status === 'planned',
+      );
+
+      if (existingPlanned.length > 0 && !confirmedOverwrite) {
+        pendingShuffleOverwrite.value = {
+          planDate: day.plan_date,
+          proposal,
+          existingItems: existingPlanned.map(item => ({
+            slotLabel:
+              weeklySlots.find(slot => slot.value === item.slot)?.label ??
+              item.slot,
+            recipeName: recipeNameForId(item.recipe_id),
+          })),
+          hasCookedItems: day.planned_items.some(
+            item => item.status === 'cooked',
+          ),
+        };
+        weeklyError.value = null;
         return;
       }
 
@@ -5215,28 +4340,18 @@ export default defineComponent({
           day.plan_date,
           items,
           proposal.key,
+          confirmedOverwrite,
         );
 
-        // Direkt nach erfolgreichem Commit sperren. Ein Fehler beim
-        // anschließenden Neuladen darf keine zweite Übernahme ermöglichen.
-        // Die bestätigte Auswahl bleibt im Repository gespeichert.
-        // Die drei offenen Vorschlagskarten werden aus der Ansicht entfernt.
-        day.shuffleConfirmedProposalKey = proposal.key;
+        const nextSessions = { ...weeklyShuffleSessions.value };
+        delete nextSessions[day.plan_date];
+        weeklyShuffleSessions.value = nextSessions;
 
-        const remainingSessions = {
-          ...weeklyShuffleSessions.value,
-        };
+        closeWeeklyShuffleModal();
 
-        delete remainingSessions[day.plan_date];
-        weeklyShuffleSessions.value = remainingSessions;
-
-        const unchangedSlots = items.length < 3
-          ? ' Nicht verfügbare Kategorien wurden nicht verändert.'
-          : '';
-
-        weeklySuccess.value =
-          `Vorschlag ${proposal.key} wurde für ` +
-          `${formatWeeklyDay(day.plan_date)} übernommen.${unchangedSlots}`;
+        weeklySuccess.value = confirmedOverwrite
+          ? `Alte Planung gelöscht: Vorschlag ${proposal.key} wurde für ${formatWeeklyDay(day.plan_date)} übernommen.`
+          : `Vorschlag ${proposal.key} wurde für ${formatWeeklyDay(day.plan_date)} übernommen.`;
 
         try {
           await refreshWeeklyPlan();
@@ -5248,6 +4363,8 @@ export default defineComponent({
               ? refreshError.message
               : String(refreshError));
         }
+
+        void syncMealRemindersFromDatabase();
       } catch (err) {
         weeklyError.value =
           'Der Vorschlag konnte nicht übernommen werden: ' +
@@ -5257,13 +4374,55 @@ export default defineComponent({
       }
     };
 
+    const loadCookingHistoryPhotos = async (
+      entries: CookingHistoryEntry[],
+    ): Promise<void> => {
+      const missingIds = [...new Set(
+        entries
+          .map(entry => entry.photo_id)
+          .filter((id): id is string =>
+            typeof id === 'string' &&
+            id.length > 0 &&
+            !cookingEventPhotoPreviews.value[id],
+          ),
+      )];
+
+      if (missingIds.length === 0) return;
+
+      const loaded: Record<string, string> = {};
+      for (const mediaId of missingIds) {
+        try {
+          loaded[mediaId] = await photoService.loadPhotoAsDataUrl(mediaId);
+        } catch {
+          // Falls ein Event-Foto nicht lesbar ist, greift der Rezeptfoto-Fallback.
+        }
+      }
+
+      if (Object.keys(loaded).length > 0) {
+        cookingEventPhotoPreviews.value = {
+          ...cookingEventPhotoPreviews.value,
+          ...loaded,
+        };
+      }
+    };
+
+    const getHistoryEntryPhoto = (entry: CookingHistoryEntry): string | null => {
+      if (entry.photo_id) {
+        const eventPhoto = cookingEventPhotoPreviews.value[entry.photo_id];
+        if (eventPhoto) return eventPhoto;
+      }
+      return recipePhotoPreviews.value[entry.recipe_id] ?? null;
+    };
+
     const loadCookingHistory = async (): Promise<void> => {
       cookingHistoryLoading.value = true;
       cookingHistoryError.value = null;
 
       try {
         cookingHistory.value =
-          await cookingHistoryRepository.getRecentHistory(500);
+          await cookingHistoryRepository.getRecentHistory();
+        void loadCookingHistoryPhotos(cookingHistory.value);
+        void refreshAllLatestCookedDates();
       } catch (err) {
         cookingHistoryError.value =
           'Kochhistorie konnte nicht geladen werden: ' +
@@ -5277,16 +4436,43 @@ export default defineComponent({
       const today = getCurrentLocalDateIso();
 
       currentView.value = 'history';
+      historySubTab.value = 'calendar';
       historyViewLevel.value = 'day';
       historyCalendarMonth.value = today.slice(0, 7);
       selectedHistoryWeekStart.value = getHistoryWeekStart(today);
       selectedHistoryDate.value = today;
+      historySearchQuery.value = '';
       showManualHistoryForm.value = false;
       cookingHistorySuccess.value = null;
       cookingHistoryError.value = null;
       historyDeleteTargetId.value = null;
       cancelEditCookingHistoryEntry();
       void loadCookingHistory();
+      if (familyMembers.value.length === 0) {
+        void loadFamilyMembers();
+      }
+    };
+
+    const openRecipeById = async (recipeId: string): Promise<void> => {
+      const candidate =
+        recipes.value.find(item => item.id === recipeId) ??
+        archivedRecipes.value.find(item => item.id === recipeId) ??
+        (await repository.getById(recipeId));
+
+      if (!candidate) {
+        cookingHistoryError.value =
+          'Das zugehörige Rezept konnte nicht gefunden werden.';
+        return;
+      }
+
+      await openRecipe(candidate);
+    };
+
+    const openHistoryDateFromSearch = (cookedAtIso: string): void => {
+      const dateKey = getHistoryDateKey(cookedAtIso) || cookedAtIso.slice(0, 10);
+      if (!dateKey) return;
+      historySearchQuery.value = '';
+      openHistoryDay(dateKey);
     };
 
     const changeHistoryMonth = (amount: number): void => {
@@ -5342,6 +4528,45 @@ export default defineComponent({
       selectedHistoryDate.value = null;
     };
 
+    const clearManualHistoryPhoto = async (): Promise<void> => {
+      const staged = manualHistoryPhotoAsset.value;
+      manualHistoryPhotoAsset.value = null;
+      manualHistoryPhotoPreview.value = null;
+      if (staged) {
+        try {
+          await photoService.deletePhoto(staged.mediaId);
+        } catch {
+          // Nicht verknüpfte Temp-Datei wird ignoriert, falls bereits gelöscht.
+        }
+      }
+    };
+
+    const pickManualHistoryPhoto = async (
+      sourceType: 'camera' | 'gallery',
+    ): Promise<void> => {
+      if (photoBusy.value || cookingHistoryBusy.value) return;
+      photoBusy.value = true;
+      cookingHistoryError.value = null;
+      try {
+        const asset =
+          sourceType === 'camera'
+            ? await photoService.capturePhoto()
+            : await photoService.selectPhoto();
+        if (!asset) return;
+
+        const preview = await photoService.loadPhotoAsDataUrl(asset.mediaId);
+        await clearManualHistoryPhoto();
+        manualHistoryPhotoAsset.value = asset;
+        manualHistoryPhotoPreview.value = preview;
+      } catch (err) {
+        cookingHistoryError.value =
+          'Kochfoto konnte nicht übernommen werden: ' +
+          getPhotoErrorMessage(err);
+      } finally {
+        photoBusy.value = false;
+      }
+    };
+
     const openManualHistoryForm = (): void => {
       cookingHistoryError.value = null;
       cookingHistorySuccess.value = null;
@@ -5349,6 +4574,7 @@ export default defineComponent({
     };
 
     const closeManualHistoryForm = (): void => {
+      void clearManualHistoryPhoto();
       showManualHistoryForm.value = false;
     };
 
@@ -5430,10 +4656,13 @@ export default defineComponent({
           cookedAt: manualHistoryCookedAt.value,
           servings,
           cookedByMemberId: manualHistoryCookedByMemberId.value || null,
+          photoAsset: manualHistoryPhotoAsset.value,
         });
 
         cookingHistory.value =
-          await cookingHistoryRepository.getRecentHistory(500);
+          await cookingHistoryRepository.getRecentHistory();
+        void loadCookingHistoryPhotos(cookingHistory.value);
+        void refreshAllLatestCookedDates();
 
         cookingHistorySuccess.value =
           `${recipe.name} wurde in der Kochhistorie gespeichert.`;
@@ -5449,6 +4678,8 @@ export default defineComponent({
         manualHistoryCookedAt.value = `${getCurrentLocalDateIso()}T12:00`;
         manualHistoryServings.value = '';
         manualHistoryCookedByMemberId.value = '';
+        manualHistoryPhotoAsset.value = null;
+        manualHistoryPhotoPreview.value = null;
       } catch (err) {
         cookingHistoryError.value =
           'Der Historieneintrag konnte nicht gespeichert werden: ' +
@@ -5481,14 +4712,84 @@ export default defineComponent({
         entry.servings === null ? '' : String(entry.servings);
       historyEditCookedByMemberId.value =
         entry.cooked_by_member_id ?? '';
+      historyEditPhotoAsset.value = null;
+      historyEditPhotoChanged.value = false;
+      historyEditPhotoPreview.value = entry.photo_id
+        ? cookingEventPhotoPreviews.value[entry.photo_id] ?? null
+        : null;
+
+      if (entry.photo_id && !historyEditPhotoPreview.value) {
+        const targetId = entry.id;
+        void photoService
+          .loadPhotoAsDataUrl(entry.photo_id)
+          .then(url => {
+            if (
+              historyEditTargetId.value === targetId &&
+              !historyEditPhotoChanged.value
+            ) {
+              historyEditPhotoPreview.value = url;
+            }
+          })
+          .catch(() => {
+            // Vorschau bleibt leer, falls nicht lesbar.
+          });
+      }
+
       cookingHistoryError.value = null;
     };
 
+    const pickEditHistoryPhoto = async (
+      sourceType: 'camera' | 'gallery',
+    ): Promise<void> => {
+      if (photoBusy.value || cookingHistoryBusy.value) return;
+      photoBusy.value = true;
+      cookingHistoryError.value = null;
+      try {
+        const asset =
+          sourceType === 'camera'
+            ? await photoService.capturePhoto()
+            : await photoService.selectPhoto();
+        if (!asset) return;
+
+        const preview = await photoService.loadPhotoAsDataUrl(asset.mediaId);
+        const previousStaged = historyEditPhotoAsset.value;
+        historyEditPhotoAsset.value = asset;
+        historyEditPhotoPreview.value = preview;
+        historyEditPhotoChanged.value = true;
+        if (previousStaged) {
+          await photoService.deletePhoto(previousStaged.mediaId).catch(() => {});
+        }
+      } catch (err) {
+        cookingHistoryError.value =
+          'Kochfoto konnte nicht übernommen werden: ' +
+          getPhotoErrorMessage(err);
+      } finally {
+        photoBusy.value = false;
+      }
+    };
+
+    const clearEditHistoryPhoto = (): void => {
+      const staged = historyEditPhotoAsset.value;
+      historyEditPhotoAsset.value = null;
+      historyEditPhotoPreview.value = null;
+      historyEditPhotoChanged.value = true;
+      if (staged) {
+        void photoService.deletePhoto(staged.mediaId).catch(() => {});
+      }
+    };
+
     const cancelEditCookingHistoryEntry = (): void => {
+      const staged = historyEditPhotoAsset.value;
+      if (staged) {
+        void photoService.deletePhoto(staged.mediaId).catch(() => {});
+      }
       historyEditTargetId.value = null;
       historyEditCookedAt.value = '';
       historyEditServings.value = '';
       historyEditCookedByMemberId.value = '';
+      historyEditPhotoAsset.value = null;
+      historyEditPhotoPreview.value = null;
+      historyEditPhotoChanged.value = false;
     };
 
     const saveCookingHistoryEntry = async (
@@ -5529,6 +4830,9 @@ export default defineComponent({
       cookingHistoryError.value = null;
       cookingHistorySuccess.value = null;
 
+      const photoChanged = historyEditPhotoChanged.value;
+      const previousPhotoId = entry.photo_id;
+
       try {
         const updated = await cookingHistoryRepository.updateEvent(
           entry.id,
@@ -5537,6 +4841,11 @@ export default defineComponent({
             servings,
             cookedByMemberId:
               historyEditCookedByMemberId.value || null,
+            ...(photoChanged
+              ? historyEditPhotoAsset.value
+                ? { photoAsset: historyEditPhotoAsset.value }
+                : { photoId: null }
+              : {}),
           },
         );
 
@@ -5546,10 +4855,20 @@ export default defineComponent({
           return;
         }
 
+        // Nach dem Commit ist die staged Datei übernommen, daher nicht beim Schließen löschen.
+        historyEditPhotoAsset.value = null;
+
         cookingHistory.value =
-          await cookingHistoryRepository.getRecentHistory(500);
+          await cookingHistoryRepository.getRecentHistory();
+        void loadCookingHistoryPhotos(cookingHistory.value);
+        void refreshAllLatestCookedDates();
 
         cancelEditCookingHistoryEntry();
+
+        if (photoChanged && previousPhotoId) {
+          await cleanupDetachedPhoto(previousPhotoId).catch(() => {});
+        }
+
         cookingHistorySuccess.value =
           `Der Eintrag für ${entry.recipe_name} wurde aktualisiert.`;
       } catch (err) {
@@ -5586,11 +4905,16 @@ export default defineComponent({
             'Der Eintrag war bereits nicht mehr vorhanden.';
         } else {
           cookingHistorySuccess.value = 'Historieneintrag wurde gelöscht.';
+          if (entry.photo_id) {
+            await cleanupDetachedPhoto(entry.photo_id).catch(() => {});
+          }
         }
 
         historyDeleteTargetId.value = null;
         cookingHistory.value =
-          await cookingHistoryRepository.getRecentHistory(500);
+          await cookingHistoryRepository.getRecentHistory();
+        void loadCookingHistoryPhotos(cookingHistory.value);
+        void refreshAllLatestCookedDates();
       } catch (err) {
         cookingHistoryError.value =
           'Der Historieneintrag konnte nicht gelöscht werden: ' +
@@ -5604,11 +4928,9 @@ export default defineComponent({
       error.value = null;
       currentView.value = 'today';
 
-      // Immer die aktuelle Woche laden, nicht eine zuvor ausgewählte Woche.
+      // Immer die aktuelle Woche laden und auf heute fokussieren.
       weeklyWeekStartDate.value = getCurrentMondayIso();
-      weeklyWindowOffset.value = 0;
-
-      void loadWeeklyPlan();
+      void loadWeeklyPlan(getCurrentLocalDateIso());
     };
 
     const openTodayPlannedRecipe = async (
@@ -5627,25 +4949,273 @@ export default defineComponent({
         return;
       }
 
-      currentView.value = 'recipes';
-      await openRecipe(recipe);
+      await openRecipe(recipe, item.servings);
+    };
+
+    const loadWeekTemplates = async (): Promise<void> => {
+      try {
+        weekTemplates.value = await weeklyTemplateRepository.listTemplates();
+      } catch (err) {
+        console.warn('Wochenvorlagen konnten nicht geladen werden:', err);
+      }
+    };
+
+    const openWeeklyTemplateModal = (mode: 'templates' | 'save'): void => {
+      templateModalMode.value = mode;
+      weeklyTemplateError.value = null;
+      weeklyApplyPreview.value = null;
+      showTemplateModal.value = true;
+      void loadWeekTemplates();
+    };
+
+    const closeWeeklyTemplateModal = (): void => {
+      if (weeklyTemplateBusy.value) return;
+      showTemplateModal.value = false;
+      weeklyTemplateError.value = null;
+      weeklyApplyPreview.value = null;
+    };
+
+    const saveWeeklyTemplateFromCurrentWeek = async (
+      name: string,
+    ): Promise<void> => {
+      if (weeklyTemplateBusy.value) return;
+
+      weeklyTemplateBusy.value = true;
+      weeklyTemplateError.value = null;
+      weeklyError.value = null;
+      weeklySuccess.value = null;
+
+      try {
+        const saved = await weeklyTemplateRepository.saveTemplateFromWeek(
+          weeklyWeekStartDate.value,
+          name,
+        );
+        await loadWeekTemplates();
+        showTemplateModal.value = false;
+        weeklyApplyPreview.value = null;
+        weeklySuccess.value =
+          `Wochenvorlage „${saved.name}“ (${saved.items.length} ${saved.items.length === 1 ? 'Mahlzeit' : 'Mahlzeiten'}) wurde gespeichert.`;
+      } catch (err) {
+        weeklyTemplateError.value =
+          err instanceof Error ? err.message : String(err);
+      } finally {
+        weeklyTemplateBusy.value = false;
+      }
+    };
+
+    const renameWeeklyTemplate = async (
+      templateId: string,
+      name: string,
+    ): Promise<void> => {
+      if (weeklyTemplateBusy.value) return;
+
+      weeklyTemplateBusy.value = true;
+      weeklyTemplateError.value = null;
+
+      try {
+        await weeklyTemplateRepository.renameTemplate(templateId, name);
+        await loadWeekTemplates();
+      } catch (err) {
+        weeklyTemplateError.value =
+          err instanceof Error ? err.message : String(err);
+      } finally {
+        weeklyTemplateBusy.value = false;
+      }
+    };
+
+    const deleteWeeklyTemplate = async (templateId: string): Promise<void> => {
+      if (weeklyTemplateBusy.value) return;
+
+      weeklyTemplateBusy.value = true;
+      weeklyTemplateError.value = null;
+
+      try {
+        await weeklyTemplateRepository.deleteTemplate(templateId);
+        await loadWeekTemplates();
+      } catch (err) {
+        weeklyTemplateError.value =
+          err instanceof Error ? err.message : String(err);
+      } finally {
+        weeklyTemplateBusy.value = false;
+      }
+    };
+
+    const analyzeWeeklyCopy = async (
+      sourceWeekStartDate: string,
+    ): Promise<void> => {
+      if (weeklyTemplateBusy.value) return;
+
+      weeklyTemplateBusy.value = true;
+      weeklyTemplateError.value = null;
+
+      try {
+        weeklyApplyPreview.value =
+          await weeklyTemplateRepository.analyzeWeekCopy(
+            sourceWeekStartDate,
+            weeklyWeekStartDate.value,
+          );
+      } catch (err) {
+        weeklyTemplateError.value =
+          err instanceof Error ? err.message : String(err);
+      } finally {
+        weeklyTemplateBusy.value = false;
+      }
+    };
+
+    const analyzeWeeklyTemplateApply = async (
+      templateId: string,
+    ): Promise<void> => {
+      if (weeklyTemplateBusy.value) return;
+
+      weeklyTemplateBusy.value = true;
+      weeklyTemplateError.value = null;
+
+      try {
+        weeklyApplyPreview.value =
+          await weeklyTemplateRepository.analyzeTemplateApply(
+            templateId,
+            weeklyWeekStartDate.value,
+          );
+      } catch (err) {
+        weeklyTemplateError.value =
+          err instanceof Error ? err.message : String(err);
+      } finally {
+        weeklyTemplateBusy.value = false;
+      }
+    };
+
+    const clearWeeklyApplyPreview = (): void => {
+      if (weeklyTemplateBusy.value) return;
+      weeklyApplyPreview.value = null;
+      weeklyTemplateError.value = null;
+    };
+
+    const confirmWeeklyApplyPreview = async (
+      strategy: WeekConflictStrategy,
+    ): Promise<void> => {
+      const preview = weeklyApplyPreview.value;
+      if (!preview || weeklyTemplateBusy.value) return;
+
+      weeklyTemplateBusy.value = true;
+      weeklyTemplateError.value = null;
+      weeklyError.value = null;
+      weeklySuccess.value = null;
+
+      try {
+        const result = await weeklyTemplateRepository.applyPreviewToTargetWeek(
+          preview,
+          strategy,
+        );
+        await refreshWeeklyPlan();
+        void syncMealRemindersFromDatabase();
+
+        showTemplateModal.value = false;
+        weeklyApplyPreview.value = null;
+
+        const parts = [
+          `${result.appliedCount} ${result.appliedCount === 1 ? 'Mahlzeit' : 'Mahlzeiten'} übernommen`,
+        ];
+        if (result.skippedConflictCount > 0) {
+          parts.push(`${result.skippedConflictCount} belegte Plätze behalten`);
+        }
+        if (result.skippedCookedCount > 0) {
+          parts.push(`${result.skippedCookedCount} gekochte Einträge geschützt`);
+        }
+        weeklySuccess.value = `${preview.sourceLabel}: ${parts.join(', ')}.`;
+      } catch (err) {
+        weeklyTemplateError.value =
+          err instanceof Error ? err.message : String(err);
+      } finally {
+        weeklyTemplateBusy.value = false;
+      }
     };
 
     const openWeeklyPlanView = (): void => {
       currentView.value = 'weekly';
+      closeWeeklyShuffleModal();
+      weeklyShuffleSessions.value = {};
+      showTemplateModal.value = false;
+      weeklyApplyPreview.value = null;
+      weeklyTemplateError.value = null;
 
-      // Beim Öffnen über das Hauptmenü mit der aktuellen Woche beginnen.
+      // Beim Öffnen über das Hauptmenü mit der aktuellen Woche und dem heutigen Tag beginnen.
       weeklyWeekStartDate.value = getCurrentMondayIso();
-      weeklyWindowOffset.value = 0;
+      void loadWeeklyPlan(getCurrentLocalDateIso());
+      void loadWeekTemplates();
+    };
 
-      void loadWeeklyPlan();
+    const shiftWeeklyWeek = (weeks: number): void => {
+      if (weeklyLoading.value || weeklyBusy.value || weeklyShuffleBusy.value) {
+        return;
+      }
+
+      closeWeeklyShuffleModal();
+      weeklyShuffleSessions.value = {};
+      showTemplateModal.value = false;
+      weeklyApplyPreview.value = null;
+      weeklyTemplateError.value = null;
+      weeklyWeekStartDate.value = addIsoDays(
+        weeklyWeekStartDate.value,
+        weeks * 7,
+      );
+      weeklyExpandedSlots.value = {};
+      weeklyRecipePicker.value = null;
+      weeklySuccess.value = null;
+      weeklyError.value = null;
+
+      void loadWeeklyPlan(getCurrentLocalDateIso());
+    };
+
+    const goToWeeklyToday = (): void => {
+      if (weeklyLoading.value || weeklyBusy.value || weeklyShuffleBusy.value) {
+        return;
+      }
+
+      closeWeeklyShuffleModal();
+      weeklyShuffleSessions.value = {};
+      showTemplateModal.value = false;
+      weeklyApplyPreview.value = null;
+      weeklyTemplateError.value = null;
+      weeklyWeekStartDate.value = getCurrentMondayIso();
+      weeklyExpandedSlots.value = {};
+      weeklyRecipePicker.value = null;
+      weeklySuccess.value = null;
+      weeklyError.value = null;
+
+      void loadWeeklyPlan(getCurrentLocalDateIso());
+    };
+
+    const selectWeeklyStripDay = (index: number): void => {
+      const days = weeklyPlan.value?.days ?? [];
+      const target = days[index];
+      if (!target) return;
+
+      selectedWeeklyDate.value = target.plan_date;
+      if (index < weeklyWindowOffset.value) {
+        weeklyWindowOffset.value = Math.min(4, Math.max(0, index));
+      } else if (index > weeklyWindowOffset.value + 2) {
+        weeklyWindowOffset.value = Math.min(4, Math.max(0, index - 2));
+      }
     };
 
     const shiftWeeklyWindow = (amount: number): void => {
-      weeklyWindowOffset.value = Math.min(
-        6,
-        Math.max(0, weeklyWindowOffset.value + amount)
+      const nextOffset = Math.min(
+        4,
+        Math.max(0, weeklyWindowOffset.value + amount),
       );
+      weeklyWindowOffset.value = nextOffset;
+
+      const nextSlice = (weeklyPlan.value?.days ?? []).slice(
+        nextOffset,
+        nextOffset + 3,
+      );
+      if (
+        nextSlice.length > 0 &&
+        !nextSlice.some(day => day.plan_date === selectedWeeklyDate.value)
+      ) {
+        selectedWeeklyDate.value = nextSlice[0].plan_date;
+      }
+
       weeklyExpandedSlots.value = {};
       weeklyRecipePicker.value = null;
       weeklySuccess.value = null;
@@ -5666,50 +5236,12 @@ export default defineComponent({
       shiftWeeklyWindow(difference < 0 ? 1 : -1);
     };
 
-    const weeklyItemAttendeeIds = (
-      day: WeeklyPlanDay,
-      slot: PlanSlot
-    ): string[] => {
-      const key = weeklySlotKey(day.plan_date, slot);
-      return weeklyItemAttendeesDraft.value[key] ??
-        getWeeklyPlanItem(day, slot)?.attendees ??
-        day.attendees;
-    };
-
-    const toggleWeeklyItemAttendee = (
-      day: WeeklyPlanDay,
-      slot: PlanSlot,
-      memberId: string,
-      event: Event
-    ): void => {
-      const key = weeklySlotKey(day.plan_date, slot);
-      const checked = (event.target as HTMLInputElement).checked;
-      const current = weeklyItemAttendeeIds(day, slot);
-      const next = checked
-        ? [...new Set([...current, memberId])]
-        : current.filter(id => id !== memberId);
-
-      weeklyItemAttendeesDraft.value = {
-        ...weeklyItemAttendeesDraft.value,
-        [key]: next,
-      };
-
-      // Automatischer Portionsvorschlag. Das Zahlenfeld bleibt danach änderbar.
-      weeklyServingsDraft.value = {
-        ...weeklyServingsDraft.value,
-        [key]: next.length,
-      };
-    };
-
     const openWeeklyRecipePicker = (
       day: WeeklyPlanDay,
       slot: PlanSlot
     ): void => {
       const key = weeklySlotKey(day.plan_date, slot);
       const existing = getWeeklyPlanItem(day, slot);
-      const attendees = existing
-        ? [...existing.attendees]
-        : [...day.attendees];
 
       if (existing) {
         weeklyRecipeSelections.value = {
@@ -5722,14 +5254,17 @@ export default defineComponent({
         weeklyRecipeSelections.value = selections;
       }
 
-      weeklyItemAttendeesDraft.value = {
-        ...weeklyItemAttendeesDraft.value,
-        [key]: attendees,
-      };
+      const existingRecipe = existing
+        ? recipes.value.find(item => item.id === existing.recipe_id) ?? null
+        : null;
+
       weeklyServingsDraft.value = {
         ...weeklyServingsDraft.value,
-        [key]: existing?.servings ?? attendees.length,
+        [key]: existing?.servings ?? getDefaultRecipeServings(existingRecipe),
       };
+
+      weeklyPickerSearch.value = '';
+      weeklyPickerCategoryFilter.value = 'slot';
 
       weeklyRecipePicker.value = {
         planDate: day.plan_date,
@@ -5741,6 +5276,7 @@ export default defineComponent({
 
     const closeWeeklyRecipePicker = (): void => {
       weeklyRecipePicker.value = null;
+      weeklyPickerSearch.value = '';
     };
 
     const chooseWeeklyRecipe = (recipe: Recipe): void => {
@@ -5757,19 +5293,17 @@ export default defineComponent({
       }
 
       const key = weeklySlotKey(picker.planDate, picker.slot);
-      const attendees = [...weeklyItemAttendeeIds(day, picker.slot)];
+      const existing = getWeeklyPlanItem(day, picker.slot);
 
       weeklyRecipeSelections.value = {
         ...weeklyRecipeSelections.value,
         [key]: recipe.id,
       };
-      weeklyItemAttendeesDraft.value = {
-        ...weeklyItemAttendeesDraft.value,
-        [key]: attendees,
-      };
       weeklyServingsDraft.value = {
         ...weeklyServingsDraft.value,
-        [key]: attendees.length,
+        [key]: existing && existing.recipe_id === recipe.id
+          ? existing.servings
+          : getDefaultRecipeServings(recipe),
       };
       weeklyExpandedSlots.value = { [key]: true };
       // Das Auswahlfenster bleibt geöffnet und wechselt zur Detailansicht.
@@ -5782,19 +5316,13 @@ export default defineComponent({
 
     const showWeeklyRecipeChoices = (): void => {
       if (!weeklyRecipePicker.value) return;
+      weeklyPickerSearch.value = '';
+      weeklyPickerCategoryFilter.value = 'slot';
       weeklyRecipePicker.value = {
         ...weeklyRecipePicker.value,
         recipeId: null,
       };
       weeklyError.value = null;
-    };
-
-    const toggleWeeklyAttendees = (date: string): void => {
-      const isExpanded = Boolean(weeklyAttendeesExpanded.value[date]);
-      weeklyAttendeesExpanded.value = {
-        ...weeklyAttendeesExpanded.value,
-        [date]: !isExpanded,
-      };
     };
 
     const isWeeklySlotEditorOpen = (
@@ -5823,10 +5351,6 @@ export default defineComponent({
           ...weeklyServingsDraft.value,
           [key]: existing?.servings ?? weeklyServingsValue(day, slot),
         };
-        weeklyItemAttendeesDraft.value = {
-          ...weeklyItemAttendeesDraft.value,
-          [key]: existing?.attendees ?? [...day.attendees],
-        };
 
         // Immer nur einen Bearbeitungsbereich gleichzeitig öffnen.
         weeklyExpandedSlots.value = { [key]: true };
@@ -5845,51 +5369,16 @@ export default defineComponent({
       const key = weeklySlotKey(date, slot);
       const selections = { ...weeklyRecipeSelections.value };
       const servings = { ...weeklyServingsDraft.value };
-      const attendees = { ...weeklyItemAttendeesDraft.value };
 
       delete selections[key];
       delete servings[key];
-      delete attendees[key];
 
       weeklyRecipeSelections.value = selections;
       weeklyServingsDraft.value = servings;
-      weeklyItemAttendeesDraft.value = attendees;
       weeklyExpandedSlots.value = {
         ...weeklyExpandedSlots.value,
         [key]: false,
       };
-    };
-
-    const toggleWeeklyAttendee = async (
-      day: WeeklyPlanDay,
-      memberId: string,
-      event: Event
-    ): Promise<void> => {
-      if (!weeklyPlan.value || weeklyBusy.value) return;
-
-      const checked = (event.target as HTMLInputElement).checked;
-      const nextAttendees = checked
-        ? [...new Set([...day.attendees, memberId])]
-        : day.attendees.filter(id => id !== memberId);
-
-      weeklyBusy.value = true;
-      weeklyError.value = null;
-      weeklySuccess.value = null;
-
-      try {
-        await weeklyRepository.setDayAttendees(
-          weeklyPlan.value.id,
-          day.plan_date,
-          nextAttendees
-        );
-        day.attendees = nextAttendees;
-      } catch (err) {
-        weeklyError.value =
-          'Teilnehmerauswahl konnte nicht gespeichert werden: ' +
-          (err instanceof Error ? err.message : String(err));
-      } finally {
-        weeklyBusy.value = false;
-      }
     };
 
     const setWeeklyRecipeSelection = (
@@ -5903,11 +5392,7 @@ export default defineComponent({
 
       const recipe = recipes.value.find(item => item.id === recipeId);
       if (recipe) {
-        const portions = Number(recipe.default_servings);
-        weeklyServingsDraft.value[key] =
-          Number.isFinite(portions) && portions > 0
-            ? Math.round(portions)
-            : 4;
+        weeklyServingsDraft.value[key] = getDefaultRecipeServings(recipe);
       }
     };
 
@@ -5936,13 +5421,6 @@ export default defineComponent({
         return;
       }
 
-      const memberIds = weeklyItemAttendeeIds(day, slot);
-      if (memberIds.length === 0) {
-        weeklyError.value =
-          'Bitte wähle mindestens eine Person für dieses Gericht aus.';
-        return;
-      }
-
       const servings = Number(weeklyServingsValue(day, slot));
 
       if (!Number.isInteger(servings) || servings < 1 || servings > 100) {
@@ -5962,23 +5440,20 @@ export default defineComponent({
           slot,
           recipeId,
           servings,
-          memberIds
         );
 
         await refreshWeeklyPlan();
+        void syncMealRemindersFromDatabase();
 
         const key = weeklySlotKey(day.plan_date, slot);
         const selections = { ...weeklyRecipeSelections.value };
         const servingsDraft = { ...weeklyServingsDraft.value };
-        const attendeesDraft = { ...weeklyItemAttendeesDraft.value };
 
         delete selections[key];
         delete servingsDraft[key];
-        delete attendeesDraft[key];
 
         weeklyRecipeSelections.value = selections;
         weeklyServingsDraft.value = servingsDraft;
-        weeklyItemAttendeesDraft.value = attendeesDraft;
         weeklyExpandedSlots.value = {
           ...weeklyExpandedSlots.value,
           [key]: false,
@@ -6011,12 +5486,12 @@ export default defineComponent({
       try {
         await weeklyRepository.removePlannedItem(existing.id);
         await refreshWeeklyPlan();
+        void syncMealRemindersFromDatabase();
         weeklyRecipePicker.value = null;
 
         const key = weeklySlotKey(day.plan_date, slot);
         delete weeklyRecipeSelections.value[key];
         delete weeklyServingsDraft.value[key];
-        delete weeklyItemAttendeesDraft.value[key];
         weeklyExpandedSlots.value = {
           ...weeklyExpandedSlots.value,
           [key]: false,
@@ -6032,28 +5507,103 @@ export default defineComponent({
       }
     };
 
-    const markWeeklyPlanItemCooked = async (
+    const clearMarkCookedPhoto = async (): Promise<void> => {
+      const staged = markCookedPhotoAsset.value;
+      markCookedPhotoAsset.value = null;
+      markCookedPhotoPreview.value = null;
+      if (staged) {
+        await photoService.deletePhoto(staged.mediaId).catch(() => {});
+      }
+    };
+
+    const pickMarkCookedPhoto = async (
+      sourceType: 'camera' | 'gallery',
+    ): Promise<void> => {
+      if (photoBusy.value || weeklyBusy.value) return;
+      photoBusy.value = true;
+      weeklyError.value = null;
+      try {
+        const asset =
+          sourceType === 'camera'
+            ? await photoService.capturePhoto()
+            : await photoService.selectPhoto();
+        if (!asset) return;
+
+        const preview = await photoService.loadPhotoAsDataUrl(asset.mediaId);
+        await clearMarkCookedPhoto();
+        markCookedPhotoAsset.value = asset;
+        markCookedPhotoPreview.value = preview;
+      } catch (err) {
+        weeklyError.value =
+          'Kochfoto konnte nicht übernommen werden: ' +
+          getPhotoErrorMessage(err);
+      } finally {
+        photoBusy.value = false;
+      }
+    };
+
+    const closeMarkCookedDialog = (): void => {
+      if (weeklyBusy.value || photoBusy.value) return;
+      void clearMarkCookedPhoto();
+      markCookedDialogTarget.value = null;
+      markCookedMemberId.value = '';
+    };
+
+    const markWeeklyPlanItemCooked = (
       day: WeeklyPlanDay,
       slot: PlanSlot,
-    ): Promise<void> => {
+    ): void => {
       if (weeklyBusy.value) return;
 
       const item = getWeeklyPlanItem(day, slot);
       if (!item) return;
+
+      if (familyMembers.value.length === 0) {
+        void loadFamilyMembers();
+      }
+
+      weeklyError.value = null;
+      weeklySuccess.value = null;
+      markCookedMemberId.value = '';
+      markCookedPhotoAsset.value = null;
+      markCookedPhotoPreview.value = null;
+      markCookedDialogTarget.value = {
+        day,
+        slot,
+        itemId: item.id,
+        recipeName: recipeNameForId(item.recipe_id),
+        servings: item.servings,
+      };
+    };
+
+    const confirmMarkCookedDialog = async (): Promise<void> => {
+      const target = markCookedDialogTarget.value;
+      if (!target || weeklyBusy.value || photoBusy.value) return;
 
       weeklyBusy.value = true;
       weeklyError.value = null;
       weeklySuccess.value = null;
 
       try {
-        await cookingHistoryRepository.markPlannedItemCooked(item.id, {
-          servings: item.servings,
+        await cookingHistoryRepository.markPlannedItemCooked(target.itemId, {
+          servings: target.servings,
+          cookedByMemberId: markCookedMemberId.value || null,
+          photoAsset: markCookedPhotoAsset.value,
         });
+
+        markCookedDialogTarget.value = null;
+        markCookedMemberId.value = '';
+        markCookedPhotoAsset.value = null;
+        markCookedPhotoPreview.value = null;
+
+        void loadCookingHistory();
+        void refreshAllLatestCookedDates();
+        void syncMealRemindersFromDatabase();
 
         try {
           await refreshWeeklyPlan();
           weeklySuccess.value =
-            `${recipeNameForId(item.recipe_id)} wurde als gekocht markiert.`;
+            `${target.recipeName} wurde als gekocht markiert.`;
         } catch (refreshError) {
           weeklyError.value =
             'Die Gekocht-Markierung wurde gespeichert, aber der Wochenplan ' +
@@ -6104,6 +5654,8 @@ export default defineComponent({
 
         try {
           await refreshWeeklyPlan();
+          void refreshAllLatestCookedDates();
+          void syncMealRemindersFromDatabase();
           weeklySuccess.value =
             'Die Gekocht-Markierung wurde rückgängig gemacht. ' +
             'Das Gericht ist wieder als geplant eingetragen.';
@@ -6131,6 +5683,7 @@ export default defineComponent({
         familyBusy.value ||
         weeklyBusy.value ||
         weeklyShuffleBusy.value ||
+        weeklyTemplateBusy.value ||
         cookingHistoryBusy.value ||
         servingsSaveBusy.value
       ) {
@@ -6138,9 +5691,32 @@ export default defineComponent({
       }
 
       // Zuerst das jeweils oberste Fenster schließen.
-      if (showShuffleSettings.value) {
-        showShuffleSettings.value = false;
-        shuffleSettingsError.value = null;
+      if (markCookedDialogTarget.value) {
+        closeMarkCookedDialog();
+        return;
+      }
+
+      if (showRecipeShareDialog.value) {
+        closeRecipeShareDialog();
+        return;
+      }
+
+      if (showTemplateModal.value) {
+        if (weeklyApplyPreview.value) {
+          clearWeeklyApplyPreview();
+        } else {
+          closeWeeklyTemplateModal();
+        }
+        return;
+      }
+
+      if (pendingShuffleOverwrite.value) {
+        cancelShuffleOverwrite();
+        return;
+      }
+
+      if (weeklyShuffleModalDate.value) {
+        closeWeeklyShuffleModal();
         return;
       }
 
@@ -6189,13 +5765,13 @@ export default defineComponent({
         return;
       }
 
-      if (showServingsLimitEditor.value) {
-        showServingsLimitEditor.value = false;
+      if (selectedRecipe.value) {
+        closeDetail();
         return;
       }
 
-      if (selectedRecipe.value) {
-        closeDetail();
+      if (archiveRestoreConfirmId.value) {
+        cancelRestoreArchivedRecipe();
         return;
       }
 
@@ -6206,13 +5782,10 @@ export default defineComponent({
 
       // Aufgeklappte Bereiche zuerst einklappen.
       if (currentView.value === 'weekly') {
-        const hasExpandedAttendees =
-          Object.values(weeklyAttendeesExpanded.value).some(Boolean);
         const hasExpandedSlots =
           Object.values(weeklyExpandedSlots.value).some(Boolean);
 
-        if (hasExpandedAttendees || hasExpandedSlots) {
-          weeklyAttendeesExpanded.value = {};
+        if (hasExpandedSlots) {
           weeklyExpandedSlots.value = {};
           return;
         }
@@ -6220,6 +5793,11 @@ export default defineComponent({
 
       // In der Kochhistorie stufenweise zurückgehen.
       if (currentView.value === 'history') {
+        if (historySubTab.value === 'stats') {
+          historySubTab.value = 'calendar';
+          return;
+        }
+
         if (historyViewLevel.value === 'day') {
           backHistoryToWeek();
           return;
@@ -6229,21 +5807,35 @@ export default defineComponent({
           backHistoryToMonth();
           return;
         }
+
+        openMoreView();
+        return;
       }
 
-      // Unteransicht verlassen und zum Hauptmenü zurückkehren.
+      if (
+        currentView.value === 'family' ||
+        currentView.value === 'backup' ||
+        currentView.value === 'settings'
+      ) {
+        openMoreView();
+        return;
+      }
+
+      // Unteransicht verlassen und zur Startseite zurückkehren.
       if (currentView.value !== 'home') {
         goHome();
         return;
       }
 
       // Erst auf dem Hauptmenü wird die Android-App beendet.
-      void App.exitApp().catch(err => {
-        console.warn(
-          'Die App konnte nicht regulär beendet werden:',
-          err
-        );
-      });
+      if (!isWebBrowser) {
+        void App.exitApp().catch(err => {
+          console.warn(
+            'Die App konnte nicht regulär beendet werden:',
+            err
+          );
+        });
+      }
     };
 
     // Automatischer Tagesabschluss:
@@ -6279,6 +5871,8 @@ export default defineComponent({
           if (currentView.value === 'weekly' && weeklyPlan.value) {
             await refreshWeeklyPlan();
           }
+
+          void syncMealRemindersFromDatabase();
         }
       } catch (err) {
         console.error(
@@ -6327,23 +5921,25 @@ export default defineComponent({
     let restoredListenerDisposed = false;
     let restoredListenerHandle: { remove: () => Promise<void> } | null = null;
 
-    void App.addListener(
-      'appRestoredResult',
-      handleRestoredPhotoResult
-    )
-      .then(handle => {
-        if (restoredListenerDisposed) {
-          void handle.remove();
-        } else {
-          restoredListenerHandle = handle;
-        }
-      })
-      .catch(err => {
-        console.warn(
-          'Der Android-Wiederherstellungslistener konnte nicht registriert werden:',
-          err
-        );
-      });
+    if (!isWebBrowser) {
+      void App.addListener(
+        'appRestoredResult',
+        handleRestoredPhotoResult
+      )
+        .then(handle => {
+          if (restoredListenerDisposed) {
+            void handle.remove();
+          } else {
+            restoredListenerHandle = handle;
+          }
+        })
+        .catch(err => {
+          console.warn(
+            'Der Android-Wiederherstellungslistener konnte nicht registriert werden:',
+            err
+          );
+        });
+    }
 
     // Android-Zurück-Taste und Zurück-Geste.
     let backButtonListenerDisposed = false;
@@ -6351,22 +5947,24 @@ export default defineComponent({
       remove: () => Promise<void>
     } | null = null;
 
-    void App.addListener('backButton', () => {
-      handleAppBack();
-    })
-      .then(handle => {
-        if (backButtonListenerDisposed) {
-          void handle.remove();
-        } else {
-          backButtonListenerHandle = handle;
-        }
+    if (!isWebBrowser) {
+      void App.addListener('backButton', () => {
+        handleAppBack();
       })
-      .catch(err => {
-        console.warn(
-          'Der Android-Zurück-Listener konnte nicht registriert werden:',
-          err
-        );
-      });
+        .then(handle => {
+          if (backButtonListenerDisposed) {
+            void handle.remove();
+          } else {
+            backButtonListenerHandle = handle;
+          }
+        })
+        .catch(err => {
+          console.warn(
+            'Der Android-Zurück-Listener konnte nicht registriert werden:',
+            err
+          );
+        });
+    }
 
     // Beim Wechsel in den Vordergrund verpasste Tagesabschlüsse nachholen.
     let appStateListenerDisposed = false;
@@ -6398,7 +5996,95 @@ export default defineComponent({
         );
       });
 
+    const isTextInputFocused = ref(false);
+    const isViewportShrunkForKeyboard = ref(false);
+    let baselineViewportHeight =
+      typeof window !== 'undefined' ? window.innerHeight : 0;
+
+    const isTextInputElement = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+      if (tag !== 'INPUT') return false;
+      const type = (target as HTMLInputElement).type.toLowerCase();
+      return ![
+        'checkbox',
+        'radio',
+        'button',
+        'submit',
+        'reset',
+        'range',
+        'file',
+      ].includes(type);
+    };
+
+    const handleDocumentFocusIn = (event: FocusEvent): void => {
+      if (isTextInputElement(event.target)) {
+        isTextInputFocused.value = true;
+      }
+    };
+
+    const handleDocumentFocusOut = (): void => {
+      window.setTimeout(() => {
+        isTextInputFocused.value = isTextInputElement(document.activeElement);
+      }, 60);
+    };
+
+    const handleVisualViewportResize = (): void => {
+      const vv = window.visualViewport;
+      if (!vv) return;
+      if (vv.height > baselineViewportHeight) {
+        baselineViewportHeight = vv.height;
+      }
+      isViewportShrunkForKeyboard.value =
+        baselineViewportHeight > 0 && vv.height < baselineViewportHeight * 0.72;
+    };
+
+    const showBottomNav = computed(() =>
+      !loading.value &&
+      !error.value &&
+      !selectedRecipe.value &&
+      !showCreateForm.value &&
+      !showEditForm.value &&
+      !weeklyRecipePicker.value &&
+      !weeklyShuffleModalDate.value &&
+      !showDeleteConfirm.value &&
+      !showRecipeShareDialog.value &&
+      !markCookedDialogTarget.value &&
+      !isTextInputFocused.value &&
+      !isViewportShrunkForKeyboard.value,
+    );
+
+    const navigateFromBottomBar = (view: NavTabView): void => {
+      showFilterPanel.value = false;
+      closeWeeklyShuffleModal();
+      switch (view) {
+        case 'today':
+          openTodayView();
+          break;
+        case 'recipes':
+          openRecipeView();
+          break;
+        case 'weekly':
+          openWeeklyPlanView();
+          break;
+        case 'pantry':
+          openPantryView();
+          break;
+        case 'more':
+          openMoreView();
+          break;
+      }
+    };
+
     onUnmounted(() => {
+      document.removeEventListener('focusin', handleDocumentFocusIn);
+      document.removeEventListener('focusout', handleDocumentFocusOut);
+      window.visualViewport?.removeEventListener(
+        'resize',
+        handleVisualViewportResize,
+      );
+
       restoredListenerDisposed = true;
       if (restoredListenerHandle) {
         void restoredListenerHandle.remove();
@@ -6420,11 +6106,22 @@ export default defineComponent({
 
     // Rezepte nach dem Mounten der App laden.
     onMounted(() => {
-      void loadRecipes();
-      void loadFamilyMembers();
+      document.addEventListener('focusin', handleDocumentFocusIn);
+      document.addEventListener('focusout', handleDocumentFocusOut);
+      window.visualViewport?.addEventListener(
+        'resize',
+        handleVisualViewportResize,
+      );
 
-      // Verpasste Tagesabschlüsse beim Öffnen nachholen.
-      void runAutomaticDayClose();
+      void loadRecipes();
+      void loadCookingHistory();
+      weeklyWeekStartDate.value = getCurrentMondayIso();
+      void loadWeeklyPlan(getCurrentLocalDateIso());
+
+      // Verpasste Tagesabschlüsse beim Öffnen nachholen und Erinnerungen abgleichen.
+      void runAutomaticDayClose().finally(() => {
+        void syncMealRemindersFromDatabase();
+      });
 
       // Den nächsten lokalen Tageswechsel überwachen.
       scheduleAutomaticDayClose();
@@ -6432,16 +6129,36 @@ export default defineComponent({
 
     return {
       currentView,
+      pantryViewRef,
+      showBottomNav,
+      navigateFromBottomBar,
       goHome,
       handleAppBack,
       openFamilyView,
       openRecipeView,
+      openFavoriteRecipesView,
+      openPantryView,
+      openMoreView,
+      openMoreSubView,
+      handleBackupRestored,
+      captureSharedPhoto,
+      selectSharedPhoto,
+      loadSharedPhotoDataUrl,
+      cleanupDetachedPhoto,
+      allKnownRecipes,
       openTodayView,
       openTodayPlannedRecipe,
       openWeeklyPlanView,
       openCookingHistoryView,
+      historySubTab,
       cookingHistory,
       cookingHistoryLoading,
+      historySearchQuery,
+      historySearchResults,
+      recentCookedHistoryEntries,
+      getHistoryEntryPhoto,
+      openRecipeById,
+      openHistoryDateFromSearch,
       historyViewLevel,
       historyCalendarMonth,
       historyCalendarWeeks,
@@ -6471,6 +6188,10 @@ export default defineComponent({
       historyEditCookedAt,
       historyEditServings,
       historyEditCookedByMemberId,
+      historyEditPhotoPreview,
+      historyEditPhotoChanged,
+      pickEditHistoryPhoto,
+      clearEditHistoryPhoto,
       startEditCookingHistoryEntry,
       saveCookingHistoryEntry,
       cancelEditCookingHistoryEntry,
@@ -6478,6 +6199,9 @@ export default defineComponent({
       manualHistoryCookedAt,
       manualHistoryServings,
       manualHistoryCookedByMemberId,
+      manualHistoryPhotoPreview,
+      pickManualHistoryPhoto,
+      clearManualHistoryPhoto,
       formatCookingHistoryDate,
       updateManualHistoryRecipe,
       addManualCookingHistoryEntry,
@@ -6487,10 +6211,35 @@ export default defineComponent({
       weeklyBusy,
       weeklyError,
       weeklySuccess,
+      weeklyWeekStartDate,
+      currentMondayIso,
       weeklyWindowOffset,
       weeklyRangeLabel,
       weeklyCalendarWeekNumber,
+      isCurrentWeeklyWeek,
+      isTodayDate,
+      hasPlannedWeeklyDay,
+      hasCookedWeeklyDay,
+      shiftWeeklyWeek,
+      goToWeeklyToday,
+      weekTemplates,
+      showTemplateModal,
+      templateModalMode,
+      weeklyTemplateBusy,
+      weeklyTemplateError,
+      weeklyApplyPreview,
+      openWeeklyTemplateModal,
+      closeWeeklyTemplateModal,
+      saveWeeklyTemplateFromCurrentWeek,
+      renameWeeklyTemplate,
+      deleteWeeklyTemplate,
+      analyzeWeeklyCopy,
+      analyzeWeeklyTemplateApply,
+      clearWeeklyApplyPreview,
+      confirmWeeklyApplyPreview,
       weeklyRecipePicker,
+      weeklyPickerSearch,
+      weeklyPickerCategoryFilter,
       weeklyPickerSlotLabel,
       weeklyPickerRecipes,
       weeklyPickerDay,
@@ -6499,51 +6248,59 @@ export default defineComponent({
       openWeeklyRecipePicker,
       closeWeeklyRecipePicker,
       chooseWeeklyRecipe,
-      weeklyItemAttendeeIds,
-      toggleWeeklyItemAttendee,
       weeklyExpandedSlots,
-      weeklyAttendeesExpanded,
-      toggleWeeklyAttendees,
       isWeeklySlotEditorOpen,
       toggleWeeklySlotEditor,
       cancelWeeklySlotEdit,
       visibleWeeklyDays,
+      selectedWeeklyDay,
       weeklySlots,
       formatWeeklyDay,
       formatWeeklyDayShort,
+      selectWeeklyStripDay,
       shiftWeeklyWindow,
       handleWeekTouchStart,
       handleWeekTouchEnd,
       weeklyShuffleSessions,
+      weeklyShuffleModalDate,
+      weeklyShuffleModalDay,
+      weeklyShuffleModalSession,
+      weeklyShuffleWeekDays,
+      pendingShuffleOverwrite,
       weeklyShuffleBusy,
       excludeRecentlyCooked,
       recentlyCookedDays,
-      showShuffleSettings,
-      shuffleIgnoreFamilyPreferencesDraft,
-      weeklyShuffleEnabledDraft,
-      weeklyShuffleEnabled,
-      shuffleFamilyMemberIdsDraft,
-      excludeRecentlyCookedDraft,
-      recentlyCookedDaysDraft,
-      shuffleSettingsError,
-      openShuffleSettings,
-      closeShuffleSettings,
-      toggleShuffleMemberDraft,
-      applyShuffleSettings,
+      shuffleIgnoreFamilyPreferences,
+      activeShuffleMemberIds,
+      activeShuffleFilterSummary,
+      toggleShuffleMemberInline,
+      selectAllShuffleMembers,
+      toggleShuffleIgnorePreferences,
+      toggleExcludeRecentlyCooked,
+      changeRecentlyCookedDays,
       todayWeeklyDay,
       canShufflePlanDate,
+      countActivePlannedForDay,
+      weeklyDayStatusBadge,
       todayDateLabel,
       getTodayDisplayedPlanItem,
-      startWeeklyShuffleForToday,
+      todayDisplayedSlots,
+      hasTodayPlannedMeals,
+      favoriteRecipesCount,
+      homeFeaturedRecipes,
+      startWeeklyShuffleForSelectedDay,
       startWeeklyShuffle,
       startWeeklyShuffleForWeek,
-      hasUnconfirmedWeeklyShuffleDays,
+      rerollWeeklyShuffleDay,
+      selectWeeklyShuffleModalDay,
+      closeWeeklyShuffleModal,
+      cancelShuffleOverwrite,
+      hasShuffleableWeeklyDays,
       reshuffleWeeklyProposalCategory,
       acceptWeeklyShuffleProposal,
       getWeeklyShuffleSlotRecipe,
       getWeeklyShuffleUnavailableMessage,
       hasWeeklyShuffleCandidates,
-      toggleWeeklyAttendee,
       weeklyRecipeSelectionValue,
       setWeeklyRecipeSelection,
       weeklyServingsValue,
@@ -6553,6 +6310,13 @@ export default defineComponent({
       getWeeklyPlanItem,
       getWeeklyDisplayedPlanItem,
       markWeeklyPlanItemCooked,
+      markCookedDialogTarget,
+      markCookedMemberId,
+      markCookedPhotoPreview,
+      pickMarkCookedPhoto,
+      clearMarkCookedPhoto,
+      closeMarkCookedDialog,
+      confirmMarkCookedDialog,
       undoWeeklyPlanItemCooked,
       recipeNameForId,
       familyMembers,
@@ -6564,6 +6328,15 @@ export default defineComponent({
       editingFamilyMemberId,
       editingFamilyMemberName,
       familyMemberToDelete,
+      expandedFamilyMemberPreferencesId,
+      familyMemberPreferencesSearch,
+      familyMemberPreferencesByMember,
+      familyMemberPreferencesLoadingId,
+      familyMemberPreferencesBusyKey,
+      familyMemberPreferenceRecipes,
+      toggleFamilyMemberPreferencesPanel,
+      setFamilyMemberRecipePreference,
+      familyMemberPreferenceCounts,
       addFamilyMember,
       startFamilyEdit,
       cancelFamilyEdit,
@@ -6574,8 +6347,35 @@ export default defineComponent({
       retryLoad,
       openRecipe,
       closeDetail,
+      pdfExportBusy,
+      detailExportNotice,
+      detailExportError,
+      exportSelectedRecipePdf,
+      showRecipeShareDialog,
+      recipeSharePassword,
+      recipeShareIncludePreferences,
+      recipeShareBusy,
+      recipeShareError,
+      openRecipeShareDialog,
+      closeRecipeShareDialog,
+      exportSelectedRecipeKochbuch,
       openCreateForm,
+      createDuplicateMatches,
+      openSimilarRecipeFromCreate,
       recipes,
+      archivedRecipes,
+      filteredArchivedRecipes,
+      showArchivedRecipes,
+      toggleArchivedRecipesView,
+      archiveRestoreConfirmId,
+      archiveRestoreBusyId,
+      archiveNotice,
+      lastArchiveAction,
+      requestRestoreArchivedRecipe,
+      cancelRestoreArchivedRecipe,
+      restoreArchivedRecipe,
+      undoLastArchiveAction,
+      dismissArchiveNotice,
       loading,
       error,
       searchQuery,
@@ -6590,6 +6390,7 @@ export default defineComponent({
       activeFilterCount,
       hasActiveRecipeFilters,
       showFavoritesOnly,
+      recipeSortMode,
       selectedFamilyMemberIds,
       selectedFamilyMembers,
       familyFilterLoading,
@@ -6602,23 +6403,29 @@ export default defineComponent({
       recipeCategoryGroups,
       isRecipeCategory,
       categoryLabelForCard,
+      getRecipeCategoryDisplayLabel,
       selectedRecipe,
+      selectedRecipePreferences,
+      selectedRecipePreferencesBusy,
+      selectedRecipePreferencesError,
+      setSelectedRecipePreference,
       selectedRecipeLastCookedAt,
       formatLastCookedDate,
       originalServings,
       effectiveTargetServings,
       targetServingsInput,
-      servingsSliderMax,
-      servingsLimitInput,
-      showServingsLimitEditor,
-      setTargetServingsFromSlider,
-      toggleServingsLimitEditor,
-      applyServingsSliderLimit,
+      setTargetServingsFromInput,
+      stepTargetServings,
+      stepNewRecipeServings,
+      stepEditingRecipeServings,
       scaledIngredients,
       resetTargetServings,
       servingsSaveBusy,
       servingsSaveError,
       saveScaledServingsAsDefault,
+      favoriteBusyId,
+      createRecipeBusy,
+      editRecipeBusy,
       showDeleteConfirm,
       recipeToDelete,
       deleteBusy,
@@ -6642,6 +6449,7 @@ export default defineComponent({
       removeEditPhoto,
       addIngredient,
       removeIngredient,
+      applyQuickIngredients,
       addStep,
       removeStep,
       createRecipe,
@@ -6663,3867 +6471,314 @@ export default defineComponent({
 </script>
 
 <style scoped>
+/* ==========================================================================
+   App-Layout & Seitenstruktur (Phase 2 Designsystem)
+   ========================================================================== */
+
 .app-container {
   min-height: 100vh;
-  background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
-  padding: 20px;
-}
-
-.app-header {
-  text-align: center;
-  margin-bottom: 30px;
-}
-
-.app-header h1 {
-  color: #2d3748;
-  font-size: 2.5rem;
-  margin: 0 0 10px 0;
-}
-
-.app-header p {
-  color: #718096;
-  font-size: 1.2rem;
-  margin: 0;
+  min-height: 100dvh;
+  background: var(--color-bg-canvas);
+  color: var(--color-text-primary);
 }
 
 .app-main {
-  max-width: 1200px;
+  max-width: var(--container-max);
   margin: 0 auto;
+  padding: var(--space-4) var(--space-4) calc(env(safe-area-inset-bottom, 0px) + var(--space-6));
+}
+
+.app-container.has-bottom-nav .app-main {
+  padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + var(--space-6));
+}
+
+@media (min-width: 768px) {
+  .app-container.has-bottom-nav .app-main {
+    padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + var(--space-8));
+  }
 }
 
 .loading-state,
 .error-state,
 .empty-state {
   text-align: center;
-  padding: 60px 20px;
-  color: #4a5568;
+  padding: var(--space-8) var(--space-4);
+  color: var(--color-text-secondary);
 }
 
 .error-state {
-  background: #fff5f5;
-  border-radius: 12px;
-  padding: 30px;
-  max-width: 500px;
-  margin: 0 auto;
+  max-width: 520px;
+  margin: var(--space-6) auto;
+  padding: var(--space-6);
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
 }
 
 .error-state p {
-  margin-bottom: 20px;
-  font-size: 1.1rem;
+  margin-bottom: var(--space-4);
+  font-size: var(--text-md);
 }
 
-.retry-btn,
-.create-btn {
-  background: #48bb78;
-  color: white;
-  border: none;
-  padding: 12px 24px;
-  border-radius: 8px;
-  font-size: 1rem;
-  cursor: pointer;
-  margin-top: 10px;
-}
+/* ==========================================================================
+   Startseite (Kochbuch-Dashboard ohne doppelte Navigationskacheln)
+   ========================================================================== */
 
-.retry-btn:hover,
-.create-btn:hover {
-  background: #38a169;
-}
-
-.controls {
-  display: flex;
-  gap: 12px;
-  margin-bottom: 24px;
-  flex-wrap: wrap;
-}
-
-.search-input {
-  flex: 1;
-  min-width: 200px;
-  padding: 12px 16px;
-  border: 2px solid #e2e8f0;
-  border-radius: 8px;
-  font-size: 1rem;
-  background: white;
-}
-
-.search-input:focus {
-  outline: none;
-  border-color: #4299e1;
-}
-
-.filter-btn {
-  padding: 12px 20px;
-  background: #edf2f7;
-  border: 2px solid #e2e8f0;
-  border-radius: 8px;
-  font-size: 1rem;
-  cursor: pointer;
-  min-width: 140px;
-}
-
-.filter-btn:hover {
-  background: #e2e8f0;
-}
-
-.recipes-grid {
+.home-dashboard {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 20px;
+  gap: var(--space-5);
+  max-width: var(--container-max);
+  margin: var(--space-1) auto var(--space-6);
 }
 
-.recipe-card {
-  background: white;
-  border-radius: 16px;
-  padding: 24px;
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
-  cursor: pointer;
-  transition: transform 0.2s, box-shadow 0.2s;
+.home-section {
+  display: grid;
+  gap: var(--space-3);
 }
 
-.recipe-card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.15);
-}
-
-.recipe-header {
+.home-section-header {
   display: flex;
+  align-items: baseline;
   justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 12px;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
-.recipe-header h3 {
+.home-section-header h2 {
   margin: 0;
-  color: #2d3748;
-  font-size: 1.4rem;
+  font-size: var(--text-xl);
+  color: var(--color-text-primary);
 }
 
-.favorite-badge {
-  font-size: 1.5rem;
-}
-
-.category {
-  color: #718096;
-  font-size: 0.9rem;
-  margin-bottom: 12px;
+.home-section-subtitle {
+  margin: 2px 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
   text-transform: capitalize;
 }
 
-.recipe-meta {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-  font-size: 0.85rem;
-  color: #a0aec0;
-}
-
-.modal-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  padding: 20px;
-}
-
-.modal-content {
-  background: white;
-  border-radius: 16px;
-  padding: 32px;
-  max-width: 600px;
-  width: 100%;
-  max-height: 90vh;
-  overflow-y: auto;
-  position: relative;
-}
-
-.close-btn {
-  position: absolute;
-  top: 16px;
-  right: 16px;
-  background: none;
-  border: none;
-  font-size: 2rem;
-  cursor: pointer;
-  color: #a0aec0;
-}
-
-.close-btn:hover {
-  color: #2d3748;
-}
-
-.detail-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
-}
-
-.detail-header h2 {
-  margin: 0;
-  color: #2d3748;
-  font-size: 1.8rem;
-}
-
-.description {
-  color: #4a5568;
-  line-height: 1.6;
-  margin-bottom: 16px;
-}
-
-.detail-meta {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 24px;
-  font-size: 0.9rem;
-  color: #718096;
-}
-
-.detail-section {
-  margin-bottom: 24px;
-}
-
-.detail-section h3 {
-  color: #2d3748;
-  font-size: 1.2rem;
-  margin-bottom: 12px;
-  border-bottom: 2px solid #e2e8f0;
-  padding-bottom: 8px;
-}
-
-.detail-section ul,
-.detail-section ol {
-  margin: 0;
-  padding-left: 24px;
-}
-
-.detail-section li {
-  color: #4a5568;
-  line-height: 1.6;
-  margin-bottom: 8px;
-}
-
-.empty-list {
-  color: #a0aec0;
-  font-style: italic;
-}
-
-.favorite-toggle,
-.delete-section {
-  display: flex;
-  justify-content: center;
-  margin-top: 16px;
-}
-
-.favorite-toggle button,
-.delete-btn {
-  padding: 12px 24px;
-  border: none;
-  border-radius: 8px;
-  font-size: 1rem;
-  cursor: pointer;
-}
-
-.favorite-toggle button {
-  background: #edf2f7;
-  color: #4a5568;
-}
-
-.favorite-toggle button:hover {
-  background: #e2e8f0;
-}
-
-.delete-btn {
-  background: #fed7d7;
-  color: #c53030;
-}
-
-.delete-btn:hover {
-  background: #feb2b2;
-}
-
-.create-form,
-.edit-form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.form-group label {
-  font-weight: 600;
-  color: #4a5568;
-  font-size: 0.9rem;
-}
-
-.form-group input,
-.form-group textarea {
-  padding: 12px;
-  border: 2px solid #e2e8f0;
-  border-radius: 8px;
-  font-size: 1rem;
-  background: white;
-}
-
-.form-group input:focus,
-.form-group textarea:focus {
-  outline: none;
-  border-color: #4299e1;
-}
-
-.form-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-}
-
-.form-section {
-  margin-top: 8px;
-}
-
-.form-section h3 {
-  color: #2d3748;
-  font-size: 1.1rem;
-  margin-bottom: 12px;
-}
-
-.ingredient-row,
-.step-row {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  gap: 8px;
-  align-items: center;
-}
-
-.ingredient-quantity,
-.ingredient-name,
-.ingredient-unit,
-.step-instruction {
-  padding: 10px;
-  border: 2px solid #e2e8f0;
-  border-radius: 6px;
-  font-size: 0.95rem;
-}
-
-.remove-btn {
-  background: #fed7d7;
-  border: none;
-  width: 32px;
-  height: 32px;
-  border-radius: 6px;
-  color: #c53030;
-  font-size: 1.5rem;
-  cursor: pointer;
-}
-
-.remove-btn:hover {
-  background: #feb2b2;
-}
-
-.add-ingredient-btn,
-.add-step-btn {
-  margin-top: 8px;
-  padding: 10px 16px;
-  background: #e3f2fd;
-  border: none;
-  border-radius: 6px;
-  color: #1e40af;
-  font-size: 0.9rem;
-  cursor: pointer;
-}
-
-.add-ingredient-btn:hover,
-.add-step-btn:hover {
-  background: #bee3f8;
-}
-
-.form-actions {
-  display: flex;
-  gap: 12px;
-  margin-top: 16px;
-}
-
-.submit-btn {
-  flex: 1;
-  padding: 14px;
-  background: #4299e1;
-  color: white;
-  border: none;
-  border-radius: 8px;
-  font-size: 1rem;
-  cursor: pointer;
-}
-
-.submit-btn:hover {
-  background: #3182ce;
-}
-
-.cancel-btn {
-  padding: 14px 24px;
-  background: #e2e8f0;
-  border: none;
-  border-radius: 8px;
-  color: #4a5568;
-  font-size: 1rem;
-  cursor: pointer;
-}
-
-.cancel-btn:hover {
-  background: #cbd5e0;
-}
-
-.delete-modal h2 {
-  color: #c53030;
-}
-
-.delete-modal p {
-  color: #4a5568;
-  margin-bottom: 24px;
-}
-
-.confirm-buttons {
-  display: flex;
-  gap: 12px;
-  justify-content: center;
-}
-
-@media (max-width: 768px) {
-  .app-header h1 {
-    font-size: 2rem;
-  }
-
-  .recipes-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .form-row {
-    grid-template-columns: 1fr;
-  }
-
-  .ingredient-row,
-  .step-row {
-    grid-template-columns: 1fr auto;
-  }
-
-  .confirm-buttons {
-    flex-direction: column;
-  }
-}
-
-.detail-photo {
-  margin: 18px 0 22px;
-  text-align: center;
-}
-
-.detail-photo img {
-  display: block;
-  width: 100%;
-  max-height: 360px;
-  object-fit: contain;
-  border-radius: 12px;
-  background: #edf0f3;
-}
-
-.photo-form-section {
-  border-top: 1px solid #e2e8f0;
-  padding-top: 16px;
-}
-
-.photo-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
-.photo-actions button {
-  min-height: 42px;
-  padding: 9px 14px;
-  border: 1px solid #cbd5e0;
-  border-radius: 8px;
-  background: #ffffff;
-  color: #2d3748;
-  cursor: pointer;
-}
-
-.photo-actions button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.form-photo-preview {
-  display: block;
-  width: 100%;
-  max-height: 260px;
-  object-fit: contain;
-  margin: 12px 0;
-  border-radius: 10px;
-  background: #edf0f3;
-}
-
-.photo-placeholder,
-.photo-status {
-  color: #718096;
-  font-size: 0.9rem;
-}
-
-.photo-error {
-  color: #c53030;
-  font-size: 0.9rem;
-  margin-top: 10px;
-}
-
-
-/* Rezeptkarten: Foto links, kompakte Informationen rechts. */
-.recipes-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 14px;
-  align-items: stretch;
-}
-
-.recipe-card {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 13px;
-  min-width: 0;
-  min-height: 124px;
-  height: auto;
-  padding: 12px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
-  text-align: left;
-  cursor: pointer;
-}
-
-.recipe-card:hover {
-  border-color: #cbd5e0;
-  transform: translateY(-1px);
-}
-
-.recipe-card-photo {
-  width: 104px;
-  height: 104px;
-  flex: 0 0 104px;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 9px;
-  background: #edf0f3;
-}
-
-.recipe-card-photo img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.recipe-card-photo-placeholder {
-  color: #94a3b8;
-  font-size: 2rem;
-}
-
-.recipe-card-content {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  justify-content: center;
-  gap: 5px;
-  min-width: 0;
-}
-
-.recipe-card .recipe-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.recipe-card .recipe-header h3 {
-  min-width: 0;
-  font-size: 1.02rem;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-}
-
-.recipe-family-members-slot {
-  min-height: 1rem;
-  width: 100%;
-}
-
-.recipe-card-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  color: #718096;
-  font-size: 0.78rem;
-  line-height: 1.4;
-}
-
-.recipe-card-category {
-  padding: 3px 7px;
-  border-radius: 5px;
-  background: #f1f5f9;
-  color: #4a5568;
-}
-
-.recipe-card-time {
-  white-space: nowrap;
-}
-
-@media (max-width: 480px) {
-  .recipes-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .recipe-card {
-    gap: 10px;
-    padding: 10px;
-  }
-
-  .recipe-card-photo {
-    width: 88px;
-    height: 88px;
-    flex-basis: 88px;
-  }
-}
-
-
-/* RECIPE_CATEGORY_LAYOUT_V2 */
-/* Gruppierte Rezeptsammlung mit großen, gut lesbaren Karten. */
-.recipe-category-sections {
-  display: flex;
-  flex-direction: column;
-  gap: 25px;
-}
-
-.recipe-category-section {
-  min-width: 0;
-}
-
-.recipe-category-heading {
-  margin: 0 0 13px;
-  padding-bottom: 9px;
-  border-bottom: 2px solid #e2e8f0;
-  color: #2d3748;
-  font-size: 1.3rem;
-}
-
-.recipes-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-  align-items: stretch;
-}
-
-.recipe-card {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  min-height: 154px;
-  height: auto;
-  padding: 12px;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  background: #ffffff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.045);
-  text-align: left;
-}
-
-.recipe-card-photo {
-  width: 132px;
-  height: 132px;
-  flex: 0 0 132px;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  background: #edf0f3;
-}
-
-.recipe-card-photo img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.recipe-card-photo-placeholder {
-  color: #94a3b8;
-  font-size: 2.5rem;
-}
-
-.recipe-card-content {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  justify-content: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.recipe-card .recipe-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 7px;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.recipe-card .recipe-header h3 {
-  min-width: 0;
-  font-size: 1.05rem;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-}
-
-.recipe-family-members-slot {
-  min-height: 1.1rem;
-  width: 100%;
-}
-
-.recipe-card-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  color: #718096;
-  font-size: 0.82rem;
-  line-height: 1.4;
-}
-
-.recipe-card-category {
-  padding: 3px 7px;
-  border-radius: 5px;
-  background: #f1f5f9;
-  color: #4a5568;
-}
-
-.recipe-card-time {
-  white-space: nowrap;
-}
-
-@media (max-width: 900px) {
-  .recipes-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .recipe-card-photo {
-    width: 116px;
-    height: 116px;
-    flex-basis: 116px;
-  }
-}
-
-@media (max-width: 580px) {
-  .recipes-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .recipe-card {
-    min-height: 128px;
-    padding: 10px;
-  }
-
-  .recipe-card-photo {
-    width: 108px;
-    height: 108px;
-    flex-basis: 108px;
-  }
-}
-
-
-/* RECIPE_CARDS_LARGE_TILE_LAYOUT_V1 */
-/* Drei große Rezeptkacheln pro Reihe auf Tablets. */
-.recipe-category-sections {
-  display: flex;
-  flex-direction: column;
-  gap: 28px;
-}
-
-.recipes-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
-  align-items: stretch;
-}
-
-.recipe-card {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  padding: 12px;
-  gap: 0;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 13px;
-  box-shadow: 0 2px 7px rgba(0, 0, 0, 0.05);
-  text-align: left;
-  cursor: pointer;
-  overflow: hidden;
-}
-
-.recipe-card:hover {
-  border-color: #cbd5e0;
-}
-
-.recipe-card-photo {
-  width: 100%;
-  height: auto;
-  aspect-ratio: 4 / 3;
-  flex: 0 0 auto;
-  overflow: hidden;
-  border-radius: 9px;
-  background: #edf0f3;
-}
-
-.recipe-card-photo img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.recipe-card-photo-placeholder {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 3rem;
-  color: #94a3b8;
-}
-
-.recipe-card-content {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  justify-content: flex-start;
-  gap: 7px;
-  min-width: 0;
-  padding: 12px 3px 4px;
-}
-
-.recipe-card .recipe-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 6px;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.recipe-card .recipe-header h3 {
-  min-width: 0;
-  font-size: 1.05rem;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-}
-
-.recipe-family-members-slot {
-  min-height: 1rem;
-  width: 100%;
-}
-
-.recipe-card-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  color: #718096;
-  font-size: 0.82rem;
-  line-height: 1.4;
-}
-
-.recipe-card-category {
-  padding: 3px 7px;
-  border-radius: 5px;
-  background: #f1f5f9;
-  color: #4a5568;
-}
-
-.recipe-card-time {
-  white-space: nowrap;
-}
-
-/* Auch im Tablet-Hochformat bleiben es drei Spalten. */
-@media (max-width: 900px) {
-  .recipes-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px;
-  }
-
-  .recipe-card {
-    padding: 9px;
-  }
-
-  .recipe-card-content {
-    padding-top: 9px;
-  }
-}
-
-/* Smartphone: zwei und bei sehr schmalen Displays eine Spalte. */
-@media (max-width: 580px) {
-  .recipes-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-}
-
-@media (max-width: 360px) {
-  .recipes-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-
-/* Portionssteuerung in der Rezeptdetailansicht. */
-.servings-adjuster {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: 8px 0 22px;
-  padding: 14px;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  background: #f8fafc;
-}
-
-.servings-adjuster-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.servings-adjuster-heading strong {
-  color: #2d3748;
-}
-
-.servings-adjuster-heading span {
-  color: #718096;
-  font-size: 0.85rem;
-}
-
-.servings-adjuster-controls {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.servings-adjuster-controls button {
-  width: 42px;
-  height: 42px;
-  flex: 0 0 42px;
-  border: 1px solid #cbd5e0;
-  border-radius: 8px;
-  background: #ffffff;
-  color: #2d3748;
-  font-size: 1.5rem;
-}
-
-.servings-adjuster-controls button:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.servings-adjuster-controls input {
-  width: 76px;
-  min-height: 42px;
-  padding: 8px;
-  border: 1px solid #cbd5e0;
-  border-radius: 8px;
-  background: #ffffff;
-  text-align: center;
-  font-size: 1.1rem;
-}
-
-.servings-reset {
-  align-self: flex-start;
-  padding: 5px 0;
-  background: transparent;
-  color: #4a5568;
-  font-size: 0.85rem;
-  text-decoration: underline;
-}
-
-
-/* Explizite Übernahme der neuen Portionsbasis. */
-.servings-save-note {
-  margin: 2px 0;
-  color: #64748b;
-  font-size: 0.86rem;
-  line-height: 1.4;
-}
-
-.servings-save-button {
-  width: 100%;
-  min-height: 46px;
-  padding: 10px 14px;
-  border: 0;
-  border-radius: 8px;
-  background: #2f6f52;
-  color: #ffffff;
-  font-weight: 600;
-}
-
-.servings-save-button:disabled {
-  opacity: 0.6;
-  cursor: wait;
-}
-
-.servings-save-error {
-  margin: 4px 0;
-  color: #c53030;
-  font-size: 0.9rem;
-}
-
-.servings-reset:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-
-/* Rezeptdetail und Rezeptformulare füllen den gesamten Bildschirm. */
-.full-screen-page-overlay {
-  position: fixed;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  overflow: hidden;
-  background: #ffffff;
-  z-index: 1100;
-}
-
-.full-screen-page-overlay > .full-screen-page {
-  position: relative;
-  width: 100%;
-  max-width: none;
-  height: 100vh;
-  height: 100dvh;
-  min-height: 100%;
-  max-height: none;
-  margin: 0;
-  padding:
-    calc(env(safe-area-inset-top, 0px) + 72px)
-    24px
-    calc(env(safe-area-inset-bottom, 0px) + 24px);
-  border-radius: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  background: #ffffff;
-}
-
-.full-screen-page .fullscreen-close-btn {
-  position: fixed;
-  top: calc(env(safe-area-inset-top, 0px) + 12px);
-  right: 20px;
-  z-index: 1200;
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  background: #f1f5f9;
-  color: #334155;
-  font-size: 1.8rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.full-screen-page .detail-header {
-  padding-right: 45px;
-}
-
-/* Eingabe der Portionsbasis bei der Rezeptneuanlage. */
-.recipe-base-servings-row {
-  align-items: center;
-  gap: 16px;
-}
-
-.recipe-base-servings-row .form-group {
-  flex: 1;
-  min-width: 180px;
-}
-
-.recipe-base-servings-help {
-  flex: 1;
-  min-width: 180px;
-  color: #64748b;
-  font-size: 0.9rem;
-  line-height: 1.45;
-}
-
-@media (max-width: 580px) {
-  .full-screen-page-overlay > .full-screen-page {
-    padding-left: 16px;
-    padding-right: 16px;
-  }
-
-  .recipe-base-servings-row {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .recipe-base-servings-row .form-group,
-  .recipe-base-servings-help {
-    width: 100%;
-    min-width: 0;
-  }
-}
-
-
-.servings-slider-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  margin: 8px 0;
-}
-.servings-slider-row input[type="range"] {
-  flex: 1;
-  min-width: 80px;
-  width: 100%;
-  accent-color: #2f6f52;
-}
-.servings-slider-row output {
-  min-width: 105px;
-  text-align: right;
-  font-weight: 700;
-}
-.servings-settings-btn {
-  flex: 0 0 42px;
-  width: 42px;
-  height: 42px;
-  border: 1px solid #cbd5e0;
-  border-radius: 9px;
-  background: #f1f5f9;
-  color: #334155;
-  font-size: 1.25rem;
-}
-.servings-limit-editor {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin: 10px 0;
-  padding: 12px;
-  border: 1px solid #d8e2dc;
-  border-radius: 10px;
-  background: #f7faf8;
-}
-.servings-limit-editor label {
-  flex-basis: 100%;
-  font-size: 0.9rem;
-}
-.servings-limit-editor input {
-  width: 82px;
-  min-height: 40px;
-  padding: 7px;
-  border: 1px solid #cbd5e0;
-  border-radius: 7px;
-}
-.servings-limit-editor button {
-  min-height: 40px;
-  padding: 7px 14px;
-  border: 0;
-  border-radius: 7px;
-  background: #2f6f52;
-  color: white;
-  font-weight: 600;
-}
-.servings-picker-group { margin: 12px 0 18px; }
-.servings-display-note {
-  margin: 8px 0;
-  color: #64748b;
-  font-size: 0.88rem;
-}
-
-
-/* Suche und kombinierbare Rezeptfilter */
-.recipe-filter-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.recipe-filter-controls .search-input {
-  flex: 1 1 240px;
-  min-width: 180px;
-}
-
-.filter-select {
-  flex: 1 1 170px;
-  min-width: 145px;
-  min-height: 44px;
-  padding: 9px 12px;
-  border: 1px solid #cbd5e0;
-  border-radius: 8px;
-  background: #ffffff;
-  color: #2d3748;
-  font-size: 0.95rem;
-}
-
-.clear-filters-btn {
-  min-height: 42px;
-  padding: 8px 13px;
-  border: 1px solid #cbd5e0;
-  border-radius: 8px;
-  background: #f1f5f9;
-  color: #334155;
-}
-
-@media (max-width: 580px) {
-  .recipe-filter-controls {
-    align-items: stretch;
-  }
-
-  .recipe-filter-controls .search-input,
-  .filter-select {
-    flex: 1 1 100%;
-    width: 100%;
-  }
-}
-
-
-/* Kompakte Suchzeile und aufklappbarer Filterbereich. */
-.recipe-filter-controls {
-  display: block;
-  width: 100%;
-}
-
-.recipe-search-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  width: 100%;
-}
-
-.recipe-search-row .search-input {
-  flex: 1 1 220px;
-  min-width: 150px;
-}
-
-.filter-toggle-btn,
-.filter-close-btn,
-.filter-favorites-btn {
-  min-height: 44px;
-  padding: 9px 14px;
-  border: 1px solid #cbd5e0;
-  border-radius: 9px;
-  background: #f1f5f9;
-  color: #334155;
-  font-weight: 600;
-}
-
-.filter-toggle-btn {
-  white-space: nowrap;
-}
-
-.active-filter-chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 10px 0;
-}
-
-.filter-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 32px;
-  padding: 5px 10px;
-  border: 1px solid #b8d5c4;
-  border-radius: 18px;
-  background: #edf7f0;
-  color: #275b3d;
-  font-size: 0.88rem;
-}
-
-.filter-chip span {
-  font-size: 1.15rem;
-  font-weight: 700;
-}
-
-.filter-clear-all {
-  min-height: 34px;
-  padding: 5px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: #64748b;
-  text-decoration: underline;
-}
-
-.filter-panel {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  margin-top: 12px;
-  padding: 16px;
-  border: 1px solid #d5dde5;
-  border-radius: 12px;
-  background: #ffffff;
-  box-shadow: 0 5px 18px rgba(15, 23, 42, 0.08);
-}
-
-.filter-panel-section {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-
-.filter-panel-section > label {
-  font-weight: 600;
-  color: #334155;
-}
-
-.filter-select {
-  width: 100%;
-  min-height: 44px;
-  padding: 9px 12px;
-  border: 1px solid #cbd5e0;
-  border-radius: 8px;
-  background: #ffffff;
-  color: #2d3748;
-}
-
-.filter-favorites-btn {
-  width: 100%;
-}
-
-.filter-ingredient-fieldset {
-  grid-column: 1 / -1;
-  min-width: 0;
-  margin: 0;
-  padding: 12px;
-  border: 1px solid #e2e8f0;
-  border-radius: 9px;
-}
-
-.filter-ingredient-fieldset legend {
-  padding: 0 6px;
-  font-weight: 700;
-  color: #334155;
-}
-
-.filter-help {
-  margin: 4px 0 10px;
-  color: #64748b;
-  font-size: 0.86rem;
-}
-
-.filter-ingredient-options {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 8px 14px;
-  max-height: 220px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.filter-ingredient-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 34px;
-  color: #334155;
-  font-size: 0.93rem;
-}
-
-.filter-ingredient-option input {
-  width: 18px;
-  height: 18px;
-  accent-color: #2f6f52;
-}
-
-.filter-panel-footer {
-  grid-column: 1 / -1;
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  border-top: 1px solid #e2e8f0;
-  padding-top: 10px;
-}
-
-.recipe-ingredient-match-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 38px;
-  min-height: 26px;
-  margin-top: 5px;
-  padding: 3px 8px;
-  border: 1px solid #c7dfcf;
-  border-radius: 14px;
-  background: #edf7f0;
-  color: #275b3d;
-  font-size: 0.82rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-@media (max-width: 580px) {
-  .recipe-search-row {
-    align-items: stretch;
-  }
-
-  .recipe-search-row .search-input {
-    flex-basis: 100%;
-    width: 100%;
-  }
-
-  .filter-toggle-btn,
-  .recipe-search-row .create-btn {
-    flex: 1 1 auto;
-  }
-
-  .filter-panel {
-    grid-template-columns: 1fr;
-    padding: 12px;
-  }
-
-  .filter-ingredient-fieldset,
-  .filter-panel-footer {
-    grid-column: 1;
-  }
-
-  .filter-ingredient-options {
-    grid-template-columns: 1fr 1fr;
-  }
-}
-
-
-/* Navigation zwischen Rezeptübersicht und Familienverwaltung */
-.app-view-switch {
-  display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 18px;
-}
-
-.view-switch-btn {
-  min-width: 130px;
-  padding: 11px 22px;
-  border: 2px solid #cbd5e0;
-  border-radius: 9px;
-  background: #ffffff;
-  color: #2d3748;
-  font-size: 1rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.view-switch-btn.is-active {
-  border-color: #48bb78;
-  background: #48bb78;
-  color: #ffffff;
-}
-
-/* Familienverwaltung */
-.family-view {
-  max-width: 850px;
-  margin: 0 auto;
-  padding: 26px;
-  border-radius: 16px;
-  background: #ffffff;
-  box-shadow: 0 4px 18px rgba(45, 55, 72, 0.08);
-}
-
-.family-view-heading {
-  margin-bottom: 24px;
-}
-
-.family-view-heading h2 {
-  margin: 0 0 8px;
-  color: #2d3748;
-}
-
-.family-view-heading p {
-  margin: 0;
-  color: #718096;
-}
-
-.family-add-form,
-.family-edit-form {
-  display: grid;
-  gap: 10px;
-}
-
-.family-add-form {
-  margin-bottom: 24px;
-  padding: 18px;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  background: #f7fafc;
-}
-
-.family-add-form label,
-.family-edit-form label {
-  color: #2d3748;
-  font-weight: 600;
-}
-
-.family-form-row {
-  display: flex;
-  gap: 10px;
-}
-
-.family-form-row input,
-.family-edit-form input {
-  width: 100%;
-  min-width: 0;
-  padding: 12px 14px;
-  border: 1px solid #cbd5e0;
-  border-radius: 8px;
-  font: inherit;
-}
-
-.family-form-row button,
-.family-member-actions button {
-  min-height: 42px;
-  padding: 10px 18px;
-  border: 0;
-  border-radius: 8px;
-  background: #48bb78;
-  color: #ffffff;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.family-form-row button:disabled,
-.family-member-actions button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.family-member-list {
-  display: grid;
-  gap: 12px;
-}
-
-.family-member-card {
-  padding: 18px;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  background: #ffffff;
-}
-
-.family-member-info h3 {
-  margin: 0 0 14px;
-  color: #2d3748;
-  font-size: 1.2rem;
-}
-
-.family-member-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 9px;
-  margin-top: 12px;
-}
-
-.family-member-actions .family-secondary-btn {
-  border: 1px solid #cbd5e0;
-  background: #edf2f7;
-  color: #2d3748;
-}
-
-.family-member-actions .family-delete-btn {
-  background: #e53e3e;
-  color: #ffffff;
-}
-
-.family-delete-confirm {
-  margin-top: 16px;
-  padding: 14px;
-  border-radius: 9px;
-  background: #fff5f5;
-  color: #742a2a;
-}
-
-.family-delete-confirm p {
-  margin: 0;
-  line-height: 1.5;
-}
-
-.family-message {
-  margin: 0 0 16px;
-  padding: 12px 14px;
-  border-radius: 8px;
-}
-
-.family-error {
-  background: #fff5f5;
-  color: #c53030;
-}
-
-.family-success {
-  background: #f0fff4;
-  color: #276749;
-}
-
-.family-empty-state {
-  padding: 30px 16px;
-  text-align: center;
-  color: #718096;
-}
-
-.family-empty-state p {
-  margin: 5px 0;
-}
-
-@media (max-width: 600px) {
-  .family-view {
-    padding: 16px;
-  }
-
-  .family-form-row {
-    flex-direction: column;
-  }
-
-  .family-form-row button {
-    width: 100%;
-  }
-}
-
-
-
-/* Familienauswahl im Rezeptfilter */
-.filter-family-fieldset {
-  margin: 0 0 18px;
-  padding: 14px;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  background: #ffffff;
-}
-
-.filter-family-fieldset legend {
-  padding: 0 6px;
-  color: #2d3748;
-  font-weight: 700;
-}
-
-.filter-family-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 18px;
-}
-
-.filter-family-option {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 38px;
-  color: #2d3748;
-  cursor: pointer;
-}
-
-.filter-family-option input {
-  width: 18px;
-  height: 18px;
-  accent-color: #3182ce;
-}
-
-.family-filter-error {
-  margin: 10px 0 0;
-  color: #c53030;
-}
-
-.recipe-family-match-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 42px;
-  margin-top: 6px;
-  padding: 4px 9px;
-  border-radius: 20px;
-  background: #ebf8ff;
-  color: #2b6cb0;
-  font-size: 0.85rem;
-  font-weight: 700;
-}
-
-
-
-/* Wochenplan */
-.weekly-plan-view {
-  max-width: 1500px;
-  margin: 0 auto;
-  padding: 22px;
-  border-radius: 16px;
-  background: #ffffff;
-  box-shadow: 0 4px 18px rgba(45, 55, 72, 0.08);
-  touch-action: pan-y;
-}
-
-.weekly-view-heading {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 18px;
-}
-
-.weekly-view-heading h2 {
-  margin: 0 0 6px;
-  color: #2d3748;
-}
-
-.weekly-view-heading p,
-.weekly-view-hint,
-.weekly-muted {
-  color: #718096;
-}
-
-.weekly-view-heading p {
-  margin: 0;
-}
-
-.weekly-view-hint,
-.weekly-muted {
-  font-size: 0.9rem;
-}
-
-.weekly-navigation {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 20px;
-  margin: 16px 0 22px;
-}
-
-.weekly-navigation-label {
-  min-width: 150px;
-  text-align: center;
-  color: #4a5568;
-  font-weight: 600;
-}
-
-.weekly-nav-button {
-  width: 46px;
-  height: 46px;
-  border: 1px solid #cbd5e0;
-  border-radius: 50%;
-  background: #f7fafc;
-  color: #2d3748;
-  font-size: 2rem;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.weekly-nav-button:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
-.weekly-days-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-  align-items: start;
-}
-
-.weekly-day-card {
-  min-width: 0;
-  overflow: hidden;
-  border: 1px solid #e2e8f0;
-  border-radius: 13px;
-  background: #ffffff;
-}
-
-.weekly-day-heading {
-  padding: 16px;
-  background: #f7fafc;
-  border-bottom: 1px solid #e2e8f0;
-}
-
-.weekly-day-heading h3 {
-  margin: 0 0 5px;
-  color: #2d3748;
-  font-size: 1.15rem;
-  text-transform: capitalize;
-}
-
-.weekly-day-heading span {
-  color: #718096;
-  font-size: 0.85rem;
-}
-
-.weekly-attendees {
-  padding: 15px;
-  border-bottom: 1px solid #e2e8f0;
-}
-
-.weekly-attendees h4,
-.weekly-slot-heading h4 {
-  margin: 0;
-  color: #2d3748;
-  font-size: 1rem;
-}
-
-.weekly-attendee-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px 12px;
-  margin-top: 11px;
-}
-
-.weekly-attendee-option {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 34px;
-  color: #4a5568;
-  font-size: 0.9rem;
-}
-
-.weekly-attendee-option input {
-  width: 18px;
-  height: 18px;
-  accent-color: #3182ce;
-}
-
-.weekly-attendee-count {
-  margin: 10px 0 0;
-  color: #718096;
-  font-size: 0.85rem;
-}
-
-.weekly-meals {
-  display: grid;
-}
-
-.weekly-meal-slot {
-  padding: 15px;
-  border-bottom: 1px solid #edf2f7;
-}
-
-.weekly-meal-slot:last-child {
-  border-bottom: 0;
-}
-
-.weekly-slot-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 9px;
-}
-
-.weekly-slot-filled {
-  padding: 3px 8px;
-  border-radius: 12px;
-  background: #f0fff4;
-  color: #276749;
-  font-size: 0.75rem;
-  font-weight: 700;
-}
-
-.weekly-current-recipe {
-  margin: 0 0 10px;
-  color: #2d3748;
-  font-size: 0.9rem;
-  font-weight: 600;
-}
-
-.weekly-field-label {
-  display: block;
-  margin: 9px 0 5px;
-  color: #718096;
-  font-size: 0.82rem;
-  font-weight: 600;
-}
-
-.weekly-meal-slot select,
-.weekly-meal-slot input[type="number"] {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  min-height: 42px;
-  padding: 9px 10px;
-  border: 1px solid #cbd5e0;
-  border-radius: 8px;
-  background: #ffffff;
-  color: #2d3748;
-  font: inherit;
-  font-size: 0.9rem;
-}
-
-.weekly-slot-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.weekly-slot-actions button {
-  min-height: 38px;
-  padding: 8px 12px;
-  border: 0;
-  border-radius: 8px;
-  font: inherit;
-  font-size: 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.weekly-save-button {
-  flex: 1;
-  background: #48bb78;
-  color: #ffffff;
-}
-
-.weekly-remove-button {
-  background: #fff5f5;
-  color: #c53030;
-}
-
-.weekly-slot-actions button:disabled {
-  opacity: 0.5;
-  cursor: wait;
-}
-
-.weekly-message {
-  margin: 12px 0;
-  padding: 12px 14px;
-  border-radius: 8px;
-  background: #f7fafc;
-  color: #4a5568;
-  line-height: 1.45;
-}
-
-.weekly-error {
-  background: #fff5f5;
-  color: #c53030;
-}
-
-.weekly-success {
-  background: #f0fff4;
-  color: #276749;
-}
-
-@media (max-width: 900px) {
-  .weekly-plan-view {
-    padding: 14px;
-  }
-
-  .weekly-days-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .weekly-view-heading {
-    align-items: flex-start;
-  }
-}
-
-
-
-/* Kompakte Wochenplanbedienung */
-.weekly-attendees {
-  padding: 0;
-  border-bottom: 1px solid #e2e8f0;
-}
-
-.weekly-attendees-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  min-height: 58px;
-  padding: 10px 15px;
-  border: 0;
-  background: #ffffff;
-  color: #2d3748;
-  text-align: left;
-  cursor: pointer;
-}
-
-.weekly-attendees-toggle-main {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-}
-
-.weekly-attendees-icon {
-  font-size: 1.35rem;
-}
-
-.weekly-attendees-toggle-main strong,
-.weekly-attendees-toggle-main small {
-  display: block;
-}
-
-.weekly-attendees-toggle-main small {
-  margin-top: 3px;
-  color: #718096;
-  font-size: 0.8rem;
-}
-
-.weekly-collapse-symbol {
-  color: #718096;
-  font-size: 1.5rem;
-  font-weight: 400;
-}
-
-.weekly-attendee-list {
-  padding: 4px 15px 14px;
-  margin-top: 0;
-  background: #ffffff;
-}
-
-.weekly-slot-summary {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 76px;
-  padding: 10px;
-  border: 1px solid #edf2f7;
-  border-radius: 10px;
-  background: #ffffff;
-  color: #2d3748;
-  text-align: left;
-  cursor: pointer;
-}
-
-.weekly-slot-summary:disabled {
-  opacity: 0.65;
-  cursor: wait;
-}
-
-.weekly-slot-photo,
-.weekly-slot-photo-placeholder,
-.weekly-empty-slot-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 66px;
-  width: 66px;
-  height: 66px;
-  border-radius: 9px;
-}
-
-.weekly-slot-photo {
-  object-fit: cover;
-}
-
-.weekly-slot-photo-placeholder {
-  background: #f7fafc;
-  font-size: 1.8rem;
-}
-
-.weekly-empty-slot-icon {
-  background: #f7fafc;
-  color: #4a5568;
-  font-size: 1.8rem;
-}
-
-.weekly-slot-summary-content {
-  display: block;
-  flex: 1;
-  min-width: 0;
-}
-
-.weekly-slot-summary-content strong,
-.weekly-slot-summary-content small {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.weekly-slot-summary-content strong {
-  color: #2d3748;
-  font-size: 0.95rem;
-  line-height: 1.35;
-}
-
-.weekly-slot-summary-content small {
-  margin-top: 5px;
-  color: #718096;
-  font-size: 0.82rem;
-}
-
-.weekly-slot-edit-icon,
-.weekly-slot-add-icon {
-  flex: 0 0 auto;
-  color: #718096;
-  font-size: 1.35rem;
-}
-
-.weekly-slot-add-icon {
-  color: #3182ce;
-  font-size: 1.6rem;
-}
-
-.weekly-slot-editor {
-  margin-top: 10px;
-  padding: 13px;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  background: #f7fafc;
-}
-
-.weekly-editor-heading {
-  margin: 0 0 8px;
-  color: #4a5568;
-  font-size: 0.9rem;
-  font-weight: 700;
-}
-
-.weekly-cancel-button {
-  background: #edf2f7;
-  color: #4a5568;
-}
-
-.weekly-slot-actions button:disabled {
-  opacity: 0.5;
-  cursor: wait;
-}
-
-@media (max-width: 900px) {
-  .weekly-slot-photo,
-  .weekly-slot-photo-placeholder,
-  .weekly-empty-slot-icon {
-    flex-basis: 60px;
-    width: 60px;
-    height: 60px;
-  }
-}
-
-
-
-/* Wochenplan Version 5: ein Tag und drei große Bildkarten */
-.weekly-days-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  max-width: 1150px;
-  margin: 0 auto;
-}
-
-.weekly-day-card {
-  width: 100%;
-}
-
-.weekly-meals {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: start;
-  gap: 16px;
-  padding: 16px;
-}
-
-.weekly-meal-slot {
-  min-width: 0;
-  padding: 0;
-  border: 0;
-}
-
-.weekly-slot-summary {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  width: 100%;
-  min-width: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  background: #ffffff;
-  color: #2d3748;
-  text-align: left;
-  cursor: pointer;
-}
-
-.weekly-slot-summary:disabled {
-  opacity: 0.65;
-  cursor: wait;
-}
-
-.weekly-slot-photo,
-.weekly-slot-photo-placeholder,
-.weekly-empty-slot-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 4 / 3;
-  flex: none;
-  border-radius: 0;
-}
-
-.weekly-slot-photo {
-  object-fit: cover;
-}
-
-.weekly-slot-photo-placeholder,
-.weekly-empty-slot-icon {
-  background: #f1f5f9;
-  color: #64748b;
-  font-size: 3rem;
-}
-
-.weekly-slot-summary-content {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  padding: 12px;
-}
-
-.weekly-slot-summary-content strong,
-.weekly-slot-summary-content small {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.weekly-slot-summary-content strong {
-  color: #2d3748;
-  font-size: 1rem;
-  line-height: 1.35;
-}
-
-.weekly-slot-summary-content small {
-  margin-top: 5px;
-  color: #718096;
-  font-size: 0.85rem;
-}
-
-.weekly-slot-editor {
-  margin-top: 10px;
-  padding: 13px;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  background: #f7fafc;
-}
-
-.weekly-change-recipe-button {
-  width: 100%;
-  min-height: 40px;
-  margin: 0 0 12px;
-  padding: 8px 12px;
-  border: 1px solid #cbd5e0;
-  border-radius: 8px;
-  background: #ffffff;
-  color: #2b6cb0;
-  font: inherit;
-  font-weight: 600;
-}
-
-.weekly-item-attendees-heading {
-  margin: 8px 0;
-  color: #4a5568;
-  font-size: 0.88rem;
-  font-weight: 700;
-}
-
-.weekly-item-attendees {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px 12px;
-  margin-bottom: 12px;
-}
-
-.weekly-serving-hint {
-  margin: 6px 0 0;
-  color: #718096;
-  font-size: 0.78rem;
-  line-height: 1.4;
-}
-
-.weekly-picker-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 3000;
-  display: grid;
-  place-items: center;
-  box-sizing: border-box;
-  padding: 18px;
-  background: rgba(15, 23, 42, 0.62);
-}
-
-.weekly-picker-modal {
-  box-sizing: border-box;
-  width: min(950px, 100%);
-  max-height: 90vh;
-  padding: 20px;
-  overflow-y: auto;
-  border-radius: 16px;
-  background: #ffffff;
-  box-shadow: 0 18px 55px rgba(0, 0, 0, 0.25);
-}
-
-.weekly-picker-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 18px;
-}
-
-.weekly-picker-heading h3 {
-  margin: 0 0 5px;
-  color: #2d3748;
-  font-size: 1.25rem;
-}
-
-.weekly-picker-heading p {
-  margin: 0;
-  color: #718096;
-  font-size: 0.9rem;
-}
-
-.weekly-picker-close {
-  width: 42px;
-  height: 42px;
-  flex: 0 0 auto;
-  border: 0;
-  border-radius: 50%;
-  background: #edf2f7;
-  color: #2d3748;
-  font-size: 1.8rem;
-  cursor: pointer;
-}
-
-.weekly-recipe-picker-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(155px, 1fr));
-  gap: 14px;
-}
-
-.weekly-recipe-choice {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid #e2e8f0;
-  border-radius: 11px;
-  background: #ffffff;
-  color: #2d3748;
-  text-align: left;
-  cursor: pointer;
-}
-
-.weekly-recipe-choice img,
-.weekly-picker-photo-placeholder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
-  background: #f1f5f9;
-  font-size: 2.5rem;
-}
-
-.weekly-recipe-choice strong {
-  padding: 10px;
-  line-height: 1.35;
-}
-
-.weekly-recipe-choice:active {
-  transform: scale(0.98);
-}
-
-.weekly-picker-empty {
-  padding: 25px 12px;
-  color: #718096;
-  text-align: center;
-  line-height: 1.5;
-}
-
-@media (max-width: 650px) {
-  .weekly-plan-view {
-    padding: 10px;
-  }
-
-  .weekly-meals {
-    gap: 8px;
-    padding: 9px;
-  }
-
-  .weekly-slot-summary-content {
-    padding: 8px;
-  }
-
-  .weekly-slot-summary-content strong {
-    font-size: 0.85rem;
-  }
-
-  .weekly-slot-summary-content small {
-    font-size: 0.75rem;
-  }
-
-  .weekly-slot-photo,
-  .weekly-slot-photo-placeholder,
-  .weekly-empty-slot-icon {
-    aspect-ratio: 1 / 1;
-    font-size: 2rem;
-  }
-
-  .weekly-picker-modal {
-    padding: 14px;
-  }
-
-  .weekly-recipe-picker-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-
-
-/* Startseite mit drei eigenständigen Bereichen */
-.home-menu {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
-  max-width: 1050px;
-  margin: 35px auto;
-  padding: 10px;
-}
-
-.home-menu-card {
-  display: flex;
-  min-height: 190px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 25px 18px;
-  border: 1px solid #e2e8f0;
-  border-radius: 16px;
-  background: #ffffff;
-  color: #2d3748;
-  box-shadow: 0 4px 18px rgba(45, 55, 72, 0.08);
-  text-align: center;
-  cursor: pointer;
-}
-
-.home-menu-card:active {
-  transform: scale(0.98);
-}
-
-.home-menu-icon {
-  font-size: 2.8rem;
-}
-
-.home-menu-card strong {
-  font-size: 1.2rem;
-}
-
-.home-menu-card small {
-  color: #718096;
-  font-size: 0.9rem;
-  line-height: 1.4;
-}
-
-.app-subpage-header {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 48px;
-}
-
-.app-subpage-header h1 {
-  margin: 0;
-}
-
-.app-home-button {
-  position: absolute;
-  left: 0;
-  top: 50%;
-  display: grid;
-  width: 44px;
-  height: 44px;
-  place-items: center;
-  transform: translateY(-50%);
-  border: 1px solid #cbd5e0;
-  border-radius: 50%;
-  background: #ffffff;
-  color: #2d3748;
-  font-size: 2rem;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.weekly-navigation {
-  justify-content: center;
-  margin: 26px 0 0;
-  padding-top: 16px;
-  border-top: 1px solid #edf2f7;
-}
-
-.weekly-picker-edit {
-  display: grid;
-  gap: 13px;
-}
-
-.weekly-picker-selected-recipe {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-width: 0;
-  padding: 10px;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  background: #f7fafc;
-}
-
-.weekly-picker-selected-recipe img,
-.weekly-picker-selected-recipe .weekly-picker-photo-placeholder {
-  width: 112px;
-  height: 84px;
-  flex: 0 0 112px;
-  border-radius: 8px;
-  object-fit: cover;
-}
-
-.weekly-picker-selected-recipe strong {
-  color: #2d3748;
-  font-size: 1.05rem;
-}
-
-.weekly-picker-edit h4 {
-  margin: 3px 0 0;
-  color: #2d3748;
-}
-
-.weekly-picker-edit input[type="number"] {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 46px;
-  padding: 10px 12px;
-  border: 1px solid #cbd5e0;
-  border-radius: 8px;
-  background: #ffffff;
-  color: #2d3748;
-  font: inherit;
-}
-
-@media (max-width: 700px) {
-  .home-menu {
-    grid-template-columns: 1fr;
-    max-width: 480px;
-    margin: 20px auto;
-  }
-
-  .home-menu-card {
-    min-height: 130px;
-  }
-
-  .app-subpage-header {
-    padding-left: 52px;
-    padding-right: 52px;
-  }
-
-  .weekly-picker-selected-recipe img,
-  .weekly-picker-selected-recipe .weekly-picker-photo-placeholder {
-    width: 88px;
-    height: 72px;
-    flex-basis: 88px;
-  }
-}
-
-
-/* Tages-Shuffle: unverbindliche Vorschläge und explizite Übernahme */
-.weekly-shuffle-entry {
-  display: grid;
-  gap: 7px;
-  margin: 14px 15px;
-  padding: 13px;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  background: #f7fafc;
-}
-
-.weekly-shuffle-entry p,
-.weekly-shuffle-note {
-  color: #718096;
-  font-size: 0.85rem;
-  line-height: 1.45;
-}
-
-.weekly-shuffle-start-button,
-.weekly-shuffle-remix-button,
-.weekly-shuffle-accept-button {
-  min-height: 44px;
-  padding: 9px 13px;
-  border-radius: 9px;
-  font: inherit;
-  font-weight: 600;
-}
-
-.weekly-shuffle-start-button {
-  justify-self: start;
-  border: 1px solid #cbd5e0;
-  background: #ffffff;
-  color: #2d3748;
-}
-
-.weekly-shuffle-panel {
-  display: grid;
-  gap: 12px;
-  padding: 0 15px 16px;
-}
-
-.weekly-shuffle-note {
-  padding: 0 2px;
-}
-
-.weekly-shuffle-confirmed-message {
-  padding: 10px 12px;
-  border: 1px solid #c6f6d5;
-  border-radius: 9px;
-  background: #f0fff4;
-  color: #276749;
-  font-size: 0.9rem;
-}
-
-.weekly-shuffle-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
-  gap: 12px;
-}
-
-.weekly-shuffle-card {
-  display: grid;
-  align-content: start;
-  gap: 11px;
-  min-width: 0;
-  padding: 13px;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  background: #ffffff;
-}
-
-.weekly-shuffle-card-confirmed {
-  border-color: #68a785;
-}
-
-.weekly-shuffle-card-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.weekly-shuffle-card-heading h4 {
-  color: #2d3748;
-  font-size: 1rem;
-}
-
-.weekly-shuffle-accepted-label {
-  color: #276749;
-  font-size: 0.82rem;
-  font-weight: 700;
-}
-
-.weekly-shuffle-slots {
-  display: grid;
-  gap: 10px;
-}
-
-.weekly-shuffle-slot {
-  display: grid;
-  gap: 7px;
-  min-width: 0;
-  padding-bottom: 10px;
-  border-bottom: 1px solid #edf2f7;
-}
-
-.weekly-shuffle-slot-content {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.weekly-shuffle-slot-content img,
-.weekly-shuffle-photo-placeholder {
-  display: grid;
-  width: 68px;
-  height: 56px;
-  flex: 0 0 68px;
-  place-items: center;
-  border-radius: 8px;
-  background: #f7fafc;
-  object-fit: cover;
-}
-
-.weekly-shuffle-photo-placeholder {
-  color: #718096;
-  font-size: 1.6rem;
-}
-
-.weekly-shuffle-slot-text {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-}
-
-.weekly-shuffle-slot-text strong {
-  color: #718096;
-  font-size: 0.78rem;
-}
-
-.weekly-shuffle-slot-text span {
-  color: #2d3748;
-  font-size: 0.92rem;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.weekly-shuffle-slot-text small {
-  color: #718096;
-  font-size: 0.76rem;
-  line-height: 1.35;
-}
-
-.weekly-shuffle-remix-button {
-  justify-self: start;
+.home-text-link {
   min-height: 36px;
-  padding: 6px 10px;
-  border: 1px solid #cbd5e0;
-  background: #f7fafc;
-  color: #4a5568;
-  font-size: 0.85rem;
-}
-
-.weekly-shuffle-accept-button {
-  width: 100%;
-  border: 1px solid #48bb78;
-  background: #48bb78;
-  color: #ffffff;
-}
-
-.weekly-shuffle-start-button:disabled,
-.weekly-shuffle-remix-button:disabled,
-.weekly-shuffle-accept-button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-@media (max-width: 650px) {
-  .weekly-shuffle-entry {
-    margin: 12px 9px;
-  }
-
-  .weekly-shuffle-panel {
-    padding-right: 9px;
-    padding-left: 9px;
-  }
-
-  .weekly-shuffle-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-
-.weekly-cooked-actions {
-  align-items: center;
-}
-
-.weekly-cooked-status {
-  display: inline-flex;
-  align-items: center;
-  min-height: 38px;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: #edf7ef;
-  color: #276749;
-  font-size: 0.88rem;
+  padding: 6px 2px;
+  color: var(--color-primary-text);
+  font-size: var(--text-sm);
   font-weight: 600;
+  white-space: nowrap;
 }
 
-.weekly-cooked-undo-button {
-  min-height: 38px;
-  padding: 8px 12px;
-  border: 1px solid #cbd5e0;
-  border-radius: 8px;
-  background: #ffffff;
-  color: #4a5568;
-  font: inherit;
-  font-size: 0.85rem;
-  cursor: pointer;
+.home-text-link:hover {
+  text-decoration: underline;
 }
 
-.weekly-cooked-undo-button:disabled {
-  opacity: 0.5;
-  cursor: wait;
+.home-muted-status {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
 }
 
-
-.cooking-history-view {
+.home-today-grid {
   display: grid;
-  gap: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: var(--space-3);
 }
 
-.cooking-history-form-section,
-.cooking-history-list-section {
-  padding: 16px;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  background: #ffffff;
-}
-
-.cooking-history-form-section h3,
-.cooking-history-list-section h3 {
-  margin: 0 0 8px;
-  color: #2d3748;
-}
-
-.cooking-history-form-section > p {
-  margin: 0 0 14px;
-  color: #718096;
-  font-size: 0.9rem;
-}
-
-.cooking-history-form {
-  display: grid;
-  gap: 9px;
-}
-
-.cooking-history-form label {
-  margin-top: 5px;
-  color: #4a5568;
-  font-size: 0.9rem;
-  font-weight: 600;
-}
-
-.cooking-history-form input,
-.cooking-history-form select {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 42px;
-  padding: 9px 11px;
-  border: 1px solid #cbd5e0;
-  border-radius: 8px;
-  background: #ffffff;
-  color: #2d3748;
-  font: inherit;
-}
-
-.cooking-history-form .submit-btn {
-  margin-top: 8px;
-}
-
-.cooking-history-list {
-  display: grid;
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.cooking-history-card {
-  display: grid;
-  gap: 10px;
-  padding: 14px;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  background: #fff;
-}
-
-.cooking-history-card-main {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-}
-
-.cooking-history-card-main strong {
-  color: #2d3748;
-  font-size: 1rem;
-}
-
-.cooking-history-card-main time,
-.cooking-history-card-main span,
-.cooking-history-linked-note {
-  color: #718096;
-  font-size: 0.86rem;
-}
-
-.cooking-history-entry-actions,
-.cooking-history-delete-confirm {
+.home-today-card,
+.home-recipe-card {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.cooking-history-delete-confirm p {
-  flex-basis: 100%;
-  margin: 0;
-  color: #744210;
-  font-size: 0.88rem;
-}
-
-.cooking-history-linked-note {
-  margin: 0;
-}
-
-
-.last-cooked-date {
-  margin: 10px 0;
-  color: #276749;
-  font-size: 0.9rem;
-  font-weight: 600;
-}
-
-.last-cooked-date-empty {
-  color: #718096;
-  font-weight: 400;
-}
-
-
-.cooking-history-edit-form {
-  margin-top: 8px;
-  padding: 14px;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  background: #f7fafc;
-}
-
-.cooking-history-edit-form .cooking-history-entry-actions {
-  margin-top: 8px;
-}
-
-.cooking-history-edit-form .submit-btn {
-  margin-top: 0;
-}
-
-
-/* Kochhistorie: Kalenderansichten */
-
-.history-main-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.history-main-heading h2 {
-  margin: 0;
-  color: #2d3748;
-}
-
-.history-main-heading p {
-  margin: 5px 0 0;
-  color: #718096;
-  font-size: 0.9rem;
-}
-
-.history-add-button {
-  min-height: 42px;
-  padding: 9px 14px;
-  border: 0;
-  border-radius: 9px;
-  background: #52796f;
-  color: #fff;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.history-section-heading,
-.history-calendar-toolbar,
-.history-day-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.history-section-heading h3,
-.history-calendar-toolbar h3,
-.history-day-toolbar h3 {
-  margin: 0;
-  color: #2d3748;
-  text-align: center;
-}
-
-.history-back-button {
-  min-height: 40px;
-  padding: 7px 12px;
-  border: 1px solid #d5ded9;
-  border-radius: 8px;
-  background: #fff;
-  color: #41645b;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.history-calendar {
-  min-width: 0;
-}
-
-.history-calendar-section {
-  display: grid;
-  gap: 14px;
-  padding: 14px;
-  border: 1px solid #e2e8f0;
-  border-radius: 13px;
-  background: #fff;
-}
-
-.history-month-weekdays,
-.history-month-days {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 5px;
-}
-
-.history-month-weekdays {
-  color: #718096;
-  text-align: center;
-  font-size: 0.78rem;
-  font-weight: 700;
-}
-
-.history-month-weeks {
-  display: grid;
-  gap: 10px;
-}
-
-.history-month-week {
-  min-width: 0;
-  padding: 8px;
-  border: 1px solid #edf0ed;
-  border-radius: 10px;
-  background: #fbfcfb;
-}
-
-.history-week-open-button {
-  display: flex;
-  justify-content: space-between;
-  width: 100%;
-  min-height: 34px;
-  margin-bottom: 5px;
-  padding: 5px 7px;
-  border: 0;
-  border-radius: 6px;
-  background: #eef4f0;
-  color: #41645b;
-  font: inherit;
-  font-size: 0.82rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.history-month-day {
-  display: flex;
-  min-width: 0;
-  min-height: 75px;
   flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 2px;
-  border-radius: 7px;
-  color: #4a5568;
-  font-size: 0.83rem;
-}
-
-.history-day-outside-month {
-  opacity: 0.35;
-}
-
-.history-day-has-meals {
-  background: #f0f6f1;
-}
-
-.history-month-thumbnails {
-  display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 2px;
-}
-
-.history-month-thumbnails img,
-.history-thumbnail-placeholder {
-  width: 27px;
-  height: 27px;
-  border-radius: 5px;
-  object-fit: cover;
-}
-
-.history-thumbnail-placeholder {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: #e8eee9;
-  font-size: 0.9rem;
-}
-
-.history-month-day small {
-  color: #52796f;
-  font-size: 0.62rem;
-}
-
-.history-week-days {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.history-week-day-card {
-  display: flex;
   min-width: 0;
-  min-height: 145px;
-  flex-direction: column;
-  align-items: center;
-  gap: 7px;
-  padding: 8px 4px;
-  border: 1px solid #e2e8f0;
-  border-radius: 9px;
-  background: #fff;
-  color: #2d3748;
-  font: inherit;
-  cursor: pointer;
-}
-
-.history-week-day-has-meals {
-  border-color: #b7cfc0;
-  background: #f2f7f3;
-}
-
-.history-week-day-name {
   overflow: hidden;
-  max-width: 100%;
-  color: #718096;
-  font-size: 0.74rem;
-  text-overflow: ellipsis;
-}
-
-.history-week-thumbnails {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 3px;
-  width: 100%;
-}
-
-.history-week-thumbnails img,
-.history-week-thumbnails .history-thumbnail-placeholder {
-  width: 100%;
-  height: 42px;
-  object-fit: cover;
-}
-
-.history-week-empty {
-  color: #a0aec0;
-  font-size: 0.72rem;
-}
-
-.history-week-day-card small {
-  color: #52796f;
-  font-size: 0.68rem;
-}
-
-.history-day-list {
-  display: grid;
-  gap: 12px;
-}
-
-.history-day-entry {
-  display: grid;
-  grid-template-columns: 104px minmax(0, 1fr);
-  align-items: start;
-  gap: 12px;
-}
-
-.history-entry-photo {
-  width: 104px;
-  height: 104px;
-  overflow: hidden;
-  border-radius: 9px;
-  background: #edf2ee;
-}
-
-.history-entry-photo img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.history-entry-photo-placeholder {
-  display: flex;
-  width: 100%;
-  height: 100%;
-  align-items: center;
-  justify-content: center;
-  font-size: 2rem;
-}
-
-.history-day-entry > .cooking-history-card-main {
-  grid-column: 2;
-  grid-row: 1;
-  min-width: 0;
-}
-
-.history-day-entry > button,
-.history-day-entry > form,
-.history-day-entry > .cooking-history-entry-actions,
-.history-day-entry > .cooking-history-linked-note {
-  grid-column: 1 / -1;
-}
-
-@media (max-width: 600px) {
-  .history-calendar-section {
-    padding: 8px;
-  }
-
-  .history-week-days {
-    grid-template-columns: 1fr;
-  }
-
-  .history-week-day-card {
-    display: grid;
-    grid-template-columns: 70px 28px minmax(0, 1fr) 70px;
-    min-height: 65px;
-    text-align: left;
-  }
-
-  .history-week-thumbnails {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .history-week-thumbnails img,
-  .history-week-thumbnails .history-thumbnail-placeholder {
-    height: 45px;
-  }
-
-  .history-month-day {
-    min-height: 62px;
-  }
-
-  .history-month-thumbnails img,
-  .history-month-thumbnails .history-thumbnail-placeholder {
-    width: 22px;
-    height: 22px;
-  }
-
-  .history-calendar-toolbar h3 {
-    font-size: 0.95rem;
-  }
-
-  .history-main-heading {
-    align-items: stretch;
-  }
-
-  .history-add-button {
-    width: 100%;
-  }
-
-  .history-day-entry {
-    grid-template-columns: 80px minmax(0, 1fr);
-    gap: 9px;
-  }
-
-  .history-entry-photo {
-    width: 80px;
-    height: 80px;
-  }
-}
-
-
-/* Familienvorlieben in Rezeptformularen */
-
-.recipe-preferences-editor {
-  display: grid;
-  gap: 12px;
-  margin: 20px 0;
-  padding: 16px;
-  border: 1px solid #dfe8e1;
-  border-radius: 12px;
-  background: #f8faf8;
-}
-
-.recipe-preferences-editor h3,
-.recipe-preferences-editor p {
-  margin: 0;
-}
-
-.recipe-preferences-editor > p {
-  color: #718096;
-  font-size: 0.88rem;
-}
-
-.recipe-preference-person {
-  display: grid;
-  grid-template-columns: minmax(100px, 0.65fr) minmax(0, 1.6fr);
-  align-items: center;
-  gap: 10px;
-  padding: 10px 0;
-  border-top: 1px solid #e7ece8;
-}
-
-.recipe-preference-choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.recipe-preference-choices button {
-  min-height: 38px;
-  padding: 7px 10px;
-  border: 1px solid #d5ded8;
-  border-radius: 8px;
-  background: #fff;
-  color: #52635a;
-  font: inherit;
-  font-size: 0.82rem;
-  cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease;
-}
-
-.recipe-preference-choices button.preference-active {
-  border-color: #52796f;
-  background: #e8f1eb;
-  color: #315d4c;
-  font-weight: 700;
-}
-
-.recipe-preference-choices button.preference-dislikes.preference-active {
-  border-color: #c98282;
-  background: #faeeee;
-  color: #923d3d;
-}
-
-.recipe-preference-choices button.preference-neutral.preference-active {
-  border-color: #9aa8a0;
-  background: #edf0ee;
-  color: #48554d;
-}
-
-.recipe-preference-empty {
-  padding: 8px 0;
-  color: #718096;
-}
-
-@media (max-width: 600px) {
-  .recipe-preference-person {
-    grid-template-columns: 1fr;
-    gap: 7px;
-  }
-
-  .recipe-preference-choices {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .recipe-preference-choices button {
-    padding: 7px 4px;
-    font-size: 0.72rem;
-  }
-}
-
-
-/* Shuffle: Hauptaktionen und eigenes Einstellungsfenster */
-
-.weekly-shuffle-primary-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 9px;
-}
-
-.weekly-shuffle-primary-actions .weekly-shuffle-start-button {
-  flex: 1 1 220px;
-}
-
-.weekly-shuffle-settings-button {
-  min-height: 42px;
-  padding: 9px 13px;
-  border: 1px solid #d5ded8;
-  border-radius: 9px;
-  background: #fff;
-  color: #49675a;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.weekly-settings-overlay {
-  position: fixed;
-  z-index: 1200;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow-y: auto;
-  padding: 18px;
-  background: rgb(18 28 22 / 55%);
-}
-
-.weekly-settings-modal {
-  display: grid;
-  gap: 18px;
-  width: min(100%, 560px);
-  max-height: min(88dvh, 760px);
-  overflow-y: auto;
-  padding: 22px;
-  border-radius: 16px;
-  background: #fff;
-  box-shadow: 0 18px 55px rgb(0 0 0 / 22%);
-}
-
-.weekly-settings-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.weekly-settings-heading h3,
-.weekly-settings-group h4 {
-  margin: 0;
-  color: #2d3748;
-}
-
-.weekly-settings-group {
-  display: grid;
-  gap: 10px;
-  padding: 14px;
-  border: 1px solid #e5ebe6;
-  border-radius: 10px;
-  background: #fafcfa;
-}
-
-.weekly-settings-group > p {
-  margin: 0;
-  color: #718096;
-  font-size: 0.87rem;
-}
-
-.weekly-settings-member-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.weekly-settings-member,
-.weekly-settings-switch {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-height: 38px;
-  color: #3e5147;
-  font-size: 0.9rem;
-}
-
-.weekly-settings-member input,
-.weekly-settings-switch input {
-  width: 18px;
-  height: 18px;
-  accent-color: #52796f;
-}
-
-.weekly-settings-actions {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 9px;
-}
-
-@media (max-width: 600px) {
-  .weekly-shuffle-primary-actions {
-    display: grid;
-    grid-template-columns: 1fr;
-  }
-
-  .weekly-settings-member-list {
-    grid-template-columns: 1fr;
-  }
-
-  .weekly-settings-modal {
-    padding: 15px;
-  }
-}
-
-
-/* Tagesplan: kompakte Wochenübersicht und große Rezeptbilder */
-
-.weekly-plan-view {
-  padding-bottom: 96px;
-}
-
-.weekly-view-heading {
-  align-items: center;
-  margin-bottom: 12px;
-}
-
-.weekly-view-heading h2 {
-  font-size: clamp(1.4rem, 2.5vw, 2rem);
-}
-
-.weekly-view-heading p {
-  margin-top: 5px;
-  line-height: 1.4;
-}
-
-.weekly-week-strip {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 8px;
-  width: min(100%, 1150px);
-  margin: 0 auto 16px;
-}
-
-.weekly-week-day {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-width: 0;
-  min-height: 62px;
-  padding: 6px 3px;
-  border: 1px solid #e2e8f0;
-  border-radius: 11px;
-  background: #ffffff;
-  color: #4a5568;
-  cursor: pointer;
-  font: inherit;
-}
-
-.weekly-week-day span {
-  font-size: 0.78rem;
-  text-transform: capitalize;
-}
-
-.weekly-week-day strong {
-  font-size: 1.1rem;
-}
-
-.weekly-week-day.is-active {
-  border-color: #52796f;
-  background: #e9f2ee;
-  color: #315a4c;
-  box-shadow: inset 0 0 0 1px #52796f;
-}
-
-.weekly-week-day:focus-visible,
-.weekly-nav-button:focus-visible,
-.weekly-slot-summary:focus-visible {
-  outline: 3px solid #78a895;
-  outline-offset: 3px;
-}
-
-.weekly-attendees-toggle {
-  min-height: 52px;
-  padding: 8px 14px;
-}
-
-.weekly-meals {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: stretch;
-  gap: clamp(10px, 1.8vw, 20px);
-  padding: clamp(12px, 2vw, 22px);
-}
-
-.weekly-meal-slot {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.weekly-slot-summary {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  width: 100%;
-  min-width: 0;
-  min-height: 100%;
   padding: 0;
-  overflow: hidden;
-  border: 1px solid #e2e8f0;
-  border-radius: 14px;
-  background: #ffffff;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+  box-shadow: var(--shadow-card);
+  color: var(--color-text-primary);
   text-align: left;
-  transform: none;
-  box-shadow: 0 2px 9px rgba(45, 55, 72, 0.06);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), transform var(--transition-fast);
 }
 
-.weekly-slot-summary:active {
+.home-today-card:hover,
+.home-recipe-card:hover {
+  border-color: var(--color-primary-border);
+  box-shadow: var(--shadow-elevated);
+}
+
+.home-today-card:active,
+.home-recipe-card:active {
   transform: scale(0.99);
 }
 
-.weekly-slot-photo,
-.weekly-slot-photo-placeholder,
-.weekly-empty-slot-icon {
+.home-today-card.is-cooked {
+  border-color: var(--color-primary-border);
+}
+
+.home-today-card-media,
+.home-recipe-card-media {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: var(--aspect-recipe-card);
+  overflow: hidden;
+  background: var(--color-bg-secondary);
+}
+
+.home-today-card-media img,
+.home-recipe-card-media img {
   display: block;
   width: 100%;
-  height: auto;
-  min-height: 180px;
-  aspect-ratio: 4 / 3;
-}
-
-.weekly-slot-photo {
+  height: 100%;
   object-fit: cover;
-  object-position: center;
 }
 
-.weekly-slot-photo-placeholder,
-.weekly-empty-slot-icon {
+.home-card-placeholder {
+  font-size: 2.5rem;
+  opacity: 0.72;
+}
+
+.home-today-card-body,
+.home-recipe-card-body {
   display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+.home-card-meta {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  background: #f1f5f2;
-  color: #718096;
-  font-size: 3rem;
+  gap: 6px;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 600;
 }
 
-.weekly-slot-summary-content {
-  box-sizing: border-box;
-  width: 100%;
-  padding: 13px 14px;
-}
-
-.weekly-slot-summary-content strong {
-  font-size: 1rem;
-  line-height: 1.4;
-}
-
-.weekly-slot-summary-content small {
-  margin-top: 5px;
-  font-size: 0.85rem;
-}
-
-.weekly-navigation {
-  position: sticky;
-  bottom: max(10px, env(safe-area-inset-bottom));
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 18px;
-  width: min(100%, 360px);
-  margin: 20px auto 6px;
-  padding: 8px 14px;
-  border: 1px solid #dce5df;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 4px 18px rgba(45, 55, 72, 0.16);
-  backdrop-filter: blur(8px);
-}
-
-.weekly-navigation-label {
-  min-width: 120px;
-}
-
-@media (max-width: 650px) {
-  .weekly-week-strip {
-    gap: 4px;
-  }
-
-  .weekly-week-day {
-    min-height: 54px;
-    border-radius: 8px;
-  }
-
-  .weekly-week-day span {
-    font-size: 0.68rem;
-  }
-
-  .weekly-week-day strong {
-    font-size: 0.95rem;
-  }
-
-  .weekly-meals {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 13px;
-    padding: 10px;
-  }
-
-  .weekly-slot-photo,
-  .weekly-slot-photo-placeholder,
-  .weekly-empty-slot-icon {
-    min-height: 150px;
-    aspect-ratio: 16 / 9;
-  }
-
-  .weekly-slot-summary-content {
-    padding: 12px;
-  }
-
-  .weekly-navigation {
-    width: min(100%, 330px);
-  }
-}
-
-
-/* Kochhistorie: Tagesfokus und schnelle Zeitnavigation */
-
-.history-day-toolbar {
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) 48px;
-  align-items: center;
-  gap: 12px;
-}
-
-.history-day-toolbar h3 {
-  font-size: clamp(1.05rem, 2.4vw, 1.4rem);
+.home-today-card-body strong,
+.home-recipe-card-body strong {
+  font-size: var(--text-md);
   line-height: 1.35;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
 }
 
-.history-quick-navigation {
-  position: sticky;
-  bottom: max(10px, env(safe-area-inset-bottom));
-  z-index: 15;
+.home-cooked-text {
+  margin-top: 2px;
+  color: var(--color-primary-text);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.home-today-empty {
   display: flex;
-  justify-content: center;
   flex-wrap: wrap;
-  gap: 9px;
-  width: fit-content;
-  max-width: 100%;
-  margin: 8px auto 12px;
-  padding: 9px 12px;
-  border: 1px solid #d5ded9;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 4px 16px rgba(45, 55, 72, 0.14);
-  backdrop-filter: blur(8px);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+  box-shadow: var(--shadow-card);
 }
 
-.history-quick-navigation .history-back-button {
-  min-width: 76px;
+.home-today-empty p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
 }
 
-.history-month-day {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  cursor: pointer;
+.home-stats-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
 }
 
-.history-month-day:focus-visible,
-.history-quick-navigation button:focus-visible {
-  outline: 3px solid #78a895;
-  outline-offset: 3px;
+.home-stat-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 72px;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+  box-shadow: var(--shadow-card);
+  color: var(--color-text-primary);
+  text-align: left;
+  transition: border-color var(--transition-fast);
 }
 
-.history-day-entry {
-  grid-template-columns: 150px minmax(0, 1fr);
-  gap: 16px;
-  padding: 14px;
+.home-stat-card:hover {
+  border-color: var(--color-primary-border);
 }
 
-.history-entry-photo {
-  width: 150px;
-  height: 150px;
-  border-radius: 12px;
+.home-stat-card strong {
+  font-size: 1.45rem;
+  line-height: 1.15;
+  color: var(--color-primary-text);
+}
+
+.home-stat-card span {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.home-recipes-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+@media (max-width: 820px) {
+  .home-recipes-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 600px) {
-  .history-day-toolbar {
-    grid-template-columns: 42px minmax(0, 1fr) 42px;
-    gap: 6px;
+  .home-dashboard {
+    gap: var(--space-4);
   }
 
-  .history-day-toolbar h3 {
-    font-size: 1rem;
+  .home-today-empty {
+    padding: var(--space-4);
   }
 
-  .history-day-entry {
-    grid-template-columns: 96px minmax(0, 1fr);
-    gap: 10px;
-    padding: 10px;
+  .home-today-empty .btn {
+    width: 100%;
   }
 
-  .history-entry-photo {
-    width: 96px;
-    height: 96px;
+  .home-stat-card {
+    padding: var(--space-3);
+    min-height: 64px;
   }
 
-  .history-quick-navigation {
-    width: fit-content;
-    gap: 6px;
-    padding: 7px;
+  .home-stat-card strong {
+    font-size: 1.25rem;
   }
 
-  .history-quick-navigation .history-back-button {
-    min-width: 68px;
-    min-height: 38px;
-    padding: 6px 9px;
-    font-size: 0.85rem;
+  .home-stat-card span {
+    font-size: var(--text-xs);
+  }
+
+  .home-recipes-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .home-recipe-card-body {
+    padding: var(--space-2) var(--space-3) var(--space-3);
+  }
+
+  .home-recipe-card-body strong {
+    font-size: 0.94rem;
   }
 }
-
-
-/* Löschbestätigung oberhalb der Rezeptdetailansicht */
-.delete-confirm-overlay {
-  z-index: 1300;
-}
-
-.delete-modal {
-  z-index: 1301;
-}
-
-.delete-error-message {
-  margin: 14px 0;
-  padding: 13px 15px;
-  border: 1px solid #e8b4b4;
-  border-radius: 9px;
-  background: #fff3f3;
-  color: #9b2c2c;
-  font-size: 0.94rem;
-  line-height: 1.5;
-}
-
-.delete-modal button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
 </style>

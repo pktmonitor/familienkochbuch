@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(MediaVaultPlugin.class);
+        registerPlugin(MealReminderPlugin.class);
         super.onCreate(savedInstanceState);
         applyImmersiveMode();
     }

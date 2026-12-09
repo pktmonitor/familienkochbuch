@@ -13,9 +13,9 @@ export type RecipeCategoryGroupKey =
 export type ShuffleCategoryKey = 'soup' | 'main' | 'side';
 
 export const RECIPE_CATEGORY_OPTIONS = [
-  'Ana Yemek',
-  'Çorba / Başlangıç',
-  'Yan Yemek',
+  'Hauptgericht',
+  'Suppe / Vorspeise',
+  'Beilage',
 ] as const;
 
 /**
@@ -92,12 +92,30 @@ export function getRecipeCategoryGroupKey(
   if (
     !value ||
     value === 'sonstiges' ||
-    value === 'kategorisiz'
+    value === 'kategorisiz' ||
+    value === 'ohne kategorie'
   ) {
     return 'none';
   }
 
   return 'other';
+}
+
+export function getRecipeCategoryDisplayLabel(
+  category: string | null | undefined,
+): string {
+  switch (getRecipeCategoryGroupKey(category)) {
+    case 'main':
+      return 'Hauptgericht';
+    case 'soups':
+      return 'Suppe / Vorspeise';
+    case 'sides':
+      return 'Beilage';
+    case 'none':
+      return 'Ohne Kategorie';
+    case 'other':
+      return (category ?? '').trim();
+  }
 }
 
 export function getShuffleCategory(

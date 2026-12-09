@@ -16,17 +16,28 @@ export class MediaRepository {
 
     const result = await db.query(
       `SELECT 1 AS referenced
-       FROM recipes
-       WHERE main_photo_id = ?
+       WHERE EXISTS (
+         SELECT 1 FROM recipes WHERE main_photo_id = ?
+       )
+       OR EXISTS (
+         SELECT 1 FROM cooking_events WHERE photo_id = ?
+       )
+       OR EXISTS (
+         SELECT 1 FROM storage_locations WHERE photo_id = ?
+       )
+       OR EXISTS (
+         SELECT 1 FROM pantry_items WHERE product_photo_id = ?
+       )
        LIMIT 1`,
-      [mediaId]
+      [mediaId, mediaId, mediaId, mediaId],
     );
 
     return (result.values ?? []).length > 0;
   }
 
   /**
-   * Löscht Metadaten nur, wenn kein Rezept mehr auf das Medium verweist.
+   * Löscht Metadaten nur, wenn weder Rezept, Kochereignis, Lagerort noch Vorrat
+   * auf das Medium verweist.
    * Die verschlüsselte Datei muss vorher erfolgreich entfernt worden sein.
    */
   public async deleteIfUnreferenced(mediaId: string): Promise<void> {
@@ -43,8 +54,23 @@ export class MediaRepository {
            SELECT 1
            FROM recipes
            WHERE main_photo_id = ?
+         )
+         AND NOT EXISTS (
+           SELECT 1
+           FROM cooking_events
+           WHERE photo_id = ?
+         )
+         AND NOT EXISTS (
+           SELECT 1
+           FROM storage_locations
+           WHERE photo_id = ?
+         )
+         AND NOT EXISTS (
+           SELECT 1
+           FROM pantry_items
+           WHERE product_photo_id = ?
          )`,
-      [mediaId, mediaId]
+      [mediaId, mediaId, mediaId, mediaId, mediaId],
     );
   }
 }

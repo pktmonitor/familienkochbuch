@@ -3,7 +3,8 @@ import {
   getIngredientMatchCounts,
   sortRecipesByIngredientMatches,
   getFamilyPreferenceMatchCounts,
-  sortRecipesByFamilyPreferences
+  sortRecipesByFamilyPreferences,
+  sortRecipesByLastCooked,
 } from './recipe-filtering';
 
 describe('Zutaten-Treffer und Rezeptsortierung', () => {
@@ -213,3 +214,22 @@ describe('Familienvorlieben und Familienfilter', () => {
     });
   });
 });
+
+describe('Sortierung nach letztem Kochdatum', () => {
+  it('sortiert zuletzt gekochte Rezepte zuerst und belässt nie gekochte Rezepte am Ende in Ursprungsreihenfolge', () => {
+    const input = [
+      { id: 'never-1', name: 'Nie A' },
+      { id: 'old', name: 'Alt' },
+      { id: 'never-2', name: 'Nie B' },
+      { id: 'recent', name: 'Aktuell' },
+    ];
+    const latestMap = new Map<string, string>([
+      ['old', '2026-04-01T12:00:00.000Z'],
+      ['recent', '2026-05-10T18:00:00.000Z'],
+    ]);
+
+    const sorted = sortRecipesByLastCooked(input, latestMap);
+    expect(sorted.map(r => r.id)).toEqual(['recent', 'old', 'never-1', 'never-2']);
+  });
+});
+

@@ -487,14 +487,16 @@ export class WeeklyPlanRepository {
 
   /**
    * Speichert mehrere Gerichte eines Tages atomar.
-   * Nicht übergebene Slots bleiben unverändert. Das ist wichtig,
-   * wenn für einen Slot kein passender Shuffle-Kandidat existiert.
+   * Wenn replaceExistingPlanned gesetzt ist, werden zuvor alle noch nicht
+   * gekochten Planeinträge dieses Tages gelöscht (z. B. beim erneuten Shuffeln).
+   * Bereits gekochte Einträge bleiben stets unverändert erhalten.
    */
   public async saveDayMenu(
     planId: string,
     planDate: string,
     items: PlannedMenuItemInput[],
     confirmedProposalKey?: ShuffleProposalKey,
+    replaceExistingPlanned = false,
   ): Promise<Partial<Record<PlanSlot, string>>> {
     parseIsoDate(planDate);
 
@@ -584,6 +586,15 @@ export class WeeklyPlanRepository {
       if (!day) {
         throw new Error(
           'Der ausgewählte Tag gehört nicht zu diesem Wochenplan.',
+        );
+      }
+
+      if (replaceExistingPlanned) {
+        await db.run(
+          `DELETE FROM planned_items
+           WHERE plan_date = ? AND status = 'planned'`,
+          [planDate],
+          false,
         );
       }
 

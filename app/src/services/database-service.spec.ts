@@ -109,7 +109,7 @@ beforeEach(async () => {
   });
 });
 
-describe('DatabaseService – Migration Version 9', () => {
+describe('DatabaseService – Migration Version 10', () => {
   it('registriert das Upgrade vor dem Verbindungsaufbau', async () => {
     await service.getDatabase();
 
@@ -124,7 +124,7 @@ describe('DatabaseService – Migration Version 9', () => {
     expect(upgrades[0].statements.join('\n')).toContain(
       'CREATE TABLE IF NOT EXISTS media_assets',
     );
-    expect(upgrades).toHaveLength(6);
+    expect(upgrades).toHaveLength(8);
     expect(upgrades[1].toVersion).toBe(3);
     expect(upgrades[1].statements.join('\n')).toContain(
       'CREATE TABLE IF NOT EXISTS family_members',
@@ -169,6 +169,23 @@ describe('DatabaseService – Migration Version 9', () => {
     expect(upgrades[5].statements.join('\n')).toContain(
       'CREATE TABLE IF NOT EXISTS weekly_shuffle_confirmations',
     );
+    expect(upgrades[6].toVersion).toBe(10);
+    expect(upgrades[6].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS storage_locations',
+    );
+    expect(upgrades[6].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS pantry_items',
+    );
+    expect(upgrades[6].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS app_settings',
+    );
+    expect(upgrades[7].toVersion).toBe(11);
+    expect(upgrades[7].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS week_templates',
+    );
+    expect(upgrades[7].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS week_template_items',
+    );
 
     expect(
       mocks.sqlite.addUpgradeStatement.mock.invocationCallOrder[0],
@@ -180,7 +197,7 @@ describe('DatabaseService – Migration Version 9', () => {
       'familienkochbuch',
       true,
       'secret',
-      9,
+      11,
       false,
     );
   });
@@ -310,12 +327,37 @@ describe('DatabaseService – Migration Version 9', () => {
     );
   });
 
-  it('trägt Version 9 in schema_migrations ein', async () => {
+  it('trägt Version 9, Version 10 und Version 11 in schema_migrations ein', async () => {
     await service.getDatabase();
 
     expect(mocks.db.run).toHaveBeenCalledWith(
       expect.stringContaining('INSERT OR IGNORE INTO schema_migrations'),
       [9, 'Distinguish cooked and auto-archived events', expect.any(String)],
+    );
+    expect(mocks.db.run).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT OR IGNORE INTO schema_migrations'),
+      [10, 'Add pantry items, storage locations, and app settings', expect.any(String)],
+    );
+    expect(mocks.db.run).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT OR IGNORE INTO schema_migrations'),
+      [11, 'Add weekly plan templates', expect.any(String)],
+    );
+  });
+
+  it('stellt Vorrats-, Lagerort- und Einstellungstabellen im allgemeinen Schema sicher', async () => {
+    await service.getDatabase();
+
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining('CREATE TABLE IF NOT EXISTS storage_locations'),
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining('CREATE TABLE IF NOT EXISTS pantry_items'),
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining('CREATE TABLE IF NOT EXISTS app_settings'),
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      expect.stringContaining('idx_cooking_events_cooked_at'),
     );
   });
 
@@ -331,7 +373,7 @@ describe('DatabaseService – Migration Version 9', () => {
     );
 
     expect(mocks.db.execute).toHaveBeenCalledWith(
-      'PRAGMA user_version = 9;',
+      'PRAGMA user_version = 11;',
     );
 
     expect(mocks.db.execute).not.toHaveBeenCalledWith(
@@ -355,7 +397,7 @@ describe('DatabaseService – Migration Version 9', () => {
     );
 
     expect(mocks.db.execute).toHaveBeenCalledWith(
-      'PRAGMA user_version = 9;',
+      'PRAGMA user_version = 11;',
     );
   });
 
@@ -399,7 +441,7 @@ describe('DatabaseService – Migration Version 9', () => {
       ),
     );
     expect(mocks.db.execute).toHaveBeenCalledWith(
-      'PRAGMA user_version = 9;',
+      'PRAGMA user_version = 11;',
     );
 
     expect(mocks.db.query).toHaveBeenCalledTimes(4);
@@ -424,7 +466,7 @@ describe('DatabaseService – Migration Version 9', () => {
       ),
     );
     expect(mocks.db.execute).toHaveBeenCalledWith(
-      'PRAGMA user_version = 9;',
+      'PRAGMA user_version = 11;',
     );
     expect(mocks.db.query).toHaveBeenCalledTimes(4);
   });
@@ -434,7 +476,7 @@ describe('DatabaseService – Migration Version 9', () => {
     mocks.sqlite.retrieveConnection.mockResolvedValue(mocks.db);
     mocks.db.isDBOpen.mockResolvedValue({ result: true });
 
-    mocks.state.userVersion = 10;
+    mocks.state.userVersion = 12;
 
     await expect(service.getDatabase()).rejects.toThrow(
       'neuer als die unterstützte Version',

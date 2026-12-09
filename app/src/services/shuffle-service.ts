@@ -41,6 +41,7 @@ export interface ShuffleOptions {
 interface Candidate<T extends ShuffleRecipe> {
   recipe: T;
   likes: number;
+  dislikes: number;
 }
 
 interface CandidatePool<T extends ShuffleRecipe> {
@@ -107,9 +108,11 @@ Record<ShuffleCategory, CandidatePool<T>> {
 /**
  * Erstellt die Kandidatenpools.
  *
- * familyMemberIds muss im Standardfall alle angelegten
- * Familienmitglieder enthalten. Ein Rezept wird ausgeschlossen,
- * sobald eines dieser Mitglieder es nicht mag.
+ * familyMemberIds enthält die berücksichtigten Familienmitglieder
+ * (im Standardfall alle vorhandenen Mitglieder, bei leerer Liste neutral).
+ * Jedes Rezept mit mindestens einer Ablehnung ("Mag ich nicht") bei einer
+ * berücksichtigten Person wird strikt ausgeschlossen. Nur gemochte oder
+ * neutrale Rezepte bleiben wählbar; Likes erhöhen die Ziehungsgewichtung.
  */
 function prepareCandidatePools<T extends ShuffleRecipe>(
   recipes: readonly T[],
@@ -145,27 +148,26 @@ function prepareCandidatePools<T extends ShuffleRecipe>(
 
   for (const category of CATEGORY_ORDER) {
     const pool = pools[category];
-    const familyEligible: Candidate<T>[] = [];
+    const familyCandidates: Candidate<T>[] = pool.recipes
+      .map(recipe => {
+        const counts = preferenceCounts.get(recipe.id);
 
-    for (const recipe of pool.recipes) {
-      const counts = preferenceCounts.get(recipe.id);
+        return {
+          recipe,
+          likes: counts?.likes ?? 0,
+          dislikes: counts?.dislikes ?? 0,
+        };
+      })
+      .filter(candidate => candidate.dislikes === 0);
 
-      if ((counts?.dislikes ?? 0) > 0) continue;
-
-      familyEligible.push({
-        recipe,
-        likes: counts?.likes ?? 0,
-      });
-    }
-
-    pool.eligible = familyEligible.filter(
+    pool.eligible = familyCandidates.filter(
       candidate => !recentlyCookedIds.has(candidate.recipe.id),
     );
 
     if (pool.eligible.length === 0) {
       if (pool.recipes.length === 0) {
         pool.emptyReason = 'no-recipes-in-category';
-      } else if (familyEligible.length === 0) {
+      } else if (familyCandidates.length === 0) {
         pool.emptyReason = 'excluded-by-family-preferences';
       } else {
         pool.emptyReason = 'excluded-recently-cooked';
@@ -177,9 +179,17 @@ function prepareCandidatePools<T extends ShuffleRecipe>(
 }
 
 /**
+ * Berechnet das Ziehungsgewicht eines wählbaren Kandidaten:
+ * - Neutral (0 Likes, 0 Dislikes): Gewicht 1
+ * - Jedes Like erhöht das Gewicht um 1 (1 + likes)
+ */
+function getCandidateWeight(candidate: { likes: number; dislikes: number }): number {
+  return 1 + candidate.likes;
+}
+
+/**
  * Zieht ein Rezept gewichtet und ohne Wiederholung aus den
- * übergebenen Kandidaten. Jedes Like erhöht das Gewicht um eins;
- * ein neutrales Rezept hat Gewicht 1.
+ * übergebenen Kandidaten.
  */
 function selectCandidate<T extends ShuffleRecipe>(
   pool: CandidatePool<T>,
@@ -205,14 +215,14 @@ function selectCandidate<T extends ShuffleRecipe>(
   }
 
   const totalWeight = available.reduce(
-    (total, candidate) => total + 1 + candidate.likes,
+    (total, candidate) => total + getCandidateWeight(candidate),
     0,
   );
 
   let position = random() * totalWeight;
 
   for (const candidate of available) {
-    position -= 1 + candidate.likes;
+    position -= getCandidateWeight(candidate);
 
     if (position < 0) {
       return { recipe: candidate.recipe };

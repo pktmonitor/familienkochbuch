@@ -1,4 +1,6 @@
 import { DatabaseService } from './database-service';
+import { SyncTrackingService } from './sync-tracking-service';
+import { makeUuid } from './uuid';
 
 export type RecipePreference = 'likes' | 'dislikes';
 
@@ -16,10 +18,6 @@ export interface MemberRecipePreference {
   preference: RecipePreference;
 }
 
-function makeId(): string {
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
-}
-
 function normalizeName(name: string): string {
   const normalized = name.trim();
 
@@ -32,6 +30,7 @@ function normalizeName(name: string): string {
 
 export class FamilyRepository {
   private readonly database = DatabaseService.getInstance();
+  private readonly syncTracking = SyncTrackingService.getInstance();
 
   private async connection() {
     return this.database.getDatabase();
@@ -64,7 +63,7 @@ export class FamilyRepository {
 
   public async create(name: string): Promise<string> {
     const db = await this.connection();
-    const id = makeId();
+    const id = makeUuid();
     const now = new Date().toISOString();
 
     await db.run(
@@ -73,6 +72,7 @@ export class FamilyRepository {
        VALUES (?, ?, ?, ?)`,
       [id, normalizeName(name), now, now],
     );
+    await this.syncTracking.recordFamilyMemberSnapshot(db, id);
 
     return id;
   }
@@ -86,6 +86,7 @@ export class FamilyRepository {
        WHERE id = ?`,
       [normalizeName(name), new Date().toISOString(), id],
     );
+    await this.syncTracking.recordFamilyMemberSnapshot(db, id);
   }
 
   public async delete(id: string): Promise<void> {
@@ -95,6 +96,7 @@ export class FamilyRepository {
       'DELETE FROM family_members WHERE id = ?',
       [id],
     );
+    await this.syncTracking.recordFamilyMemberDelete(db, id);
   }
 
   public async getPreferencesForMember(
@@ -160,10 +162,21 @@ export class FamilyRepository {
     const db = await this.connection();
 
     if (preference === null) {
+      const existingPrefId = await this.syncTracking.findMemberPreferenceId(
+        db,
+        memberId,
+        recipeId,
+      );
       await db.run(
         `DELETE FROM member_recipe_preferences
          WHERE member_id = ? AND recipe_id = ?`,
         [memberId, recipeId],
+      );
+      await this.syncTracking.recordMemberPreferenceDelete(
+        db,
+        existingPrefId,
+        memberId,
+        recipeId,
       );
       return;
     }
@@ -174,7 +187,12 @@ export class FamilyRepository {
        VALUES (?, ?, ?, ?)
        ON CONFLICT(member_id, recipe_id)
        DO UPDATE SET preference = excluded.preference`,
-      [makeId(), memberId, recipeId, preference],
+      [makeUuid(), memberId, recipeId, preference],
+    );
+    await this.syncTracking.recordMemberPreferenceSnapshot(
+      db,
+      memberId,
+      recipeId,
     );
   }
 }

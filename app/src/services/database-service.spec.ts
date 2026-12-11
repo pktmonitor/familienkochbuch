@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   sqlite: {
     isInConfigEncryption: vi.fn(),
     isSecretStored: vi.fn(),
+    isDatabase: vi.fn(),
+    setEncryptionSecret: vi.fn(),
     isConnection: vi.fn(),
     createConnection: vi.fn(),
     retrieveConnection: vi.fn(),
@@ -21,6 +23,8 @@ const mocks = vi.hoisted(() => ({
     userVersion: 8,
     hasArchivedAt: true,
     hasCompletionType: false,
+    hasPlainSha256: false,
+    hasExtendedTimerColumns: false,
   },
 }));
 
@@ -40,12 +44,16 @@ beforeEach(async () => {
   mocks.state.userVersion = 8;
   mocks.state.hasArchivedAt = true;
   mocks.state.hasCompletionType = false;
+  mocks.state.hasPlainSha256 = false;
+  mocks.state.hasExtendedTimerColumns = false;
 
   const { DatabaseService } = await import('./database-service');
   service = DatabaseService.getInstance();
 
   mocks.sqlite.isInConfigEncryption.mockResolvedValue({ result: true });
   mocks.sqlite.isSecretStored.mockResolvedValue({ result: true });
+  mocks.sqlite.isDatabase.mockResolvedValue({ result: false });
+  mocks.sqlite.setEncryptionSecret.mockResolvedValue(undefined);
   mocks.sqlite.isConnection.mockResolvedValue({ result: false });
   mocks.sqlite.createConnection.mockResolvedValue(mocks.db);
   mocks.sqlite.addUpgradeStatement.mockResolvedValue(undefined);
@@ -67,6 +75,14 @@ beforeEach(async () => {
 
     if (/ALTER TABLE cooking_events ADD COLUMN completion_type/i.test(statement)) {
       mocks.state.hasCompletionType = true;
+    }
+
+    if (/ALTER TABLE media_assets ADD COLUMN plain_sha256/i.test(statement)) {
+      mocks.state.hasPlainSha256 = true;
+    }
+
+    if (/ALTER TABLE shared_timers ADD COLUMN started_at/i.test(statement)) {
+      mocks.state.hasExtendedTimerColumns = true;
     }
 
     return { changes: { changes: 0 } };
@@ -105,6 +121,37 @@ beforeEach(async () => {
       };
     }
 
+    if (/PRAGMA\s+table_info\s*\(\s*media_assets\s*\)/i.test(statement)) {
+      return {
+        values: [
+          { name: 'id' },
+          { name: 'sha256' },
+          ...(mocks.state.hasPlainSha256
+            ? [{ name: 'plain_sha256' }]
+            : []),
+        ],
+      };
+    }
+
+    if (/PRAGMA\s+table_info\s*\(\s*shared_timers\s*\)/i.test(statement)) {
+      return {
+        values: [
+          { name: 'id' },
+          { name: 'title' },
+          ...(mocks.state.hasExtendedTimerColumns
+            ? [
+                { name: 'started_at' },
+                { name: 'target_finished_at' },
+                { name: 'paused_at' },
+                { name: 'completed_at' },
+                { name: 'completion_source' },
+                { name: 'created_by_device_id' },
+              ]
+            : []),
+        ],
+      };
+    }
+
     return { values: [] };
   });
 });
@@ -124,7 +171,7 @@ describe('DatabaseService – Migration Version 10', () => {
     expect(upgrades[0].statements.join('\n')).toContain(
       'CREATE TABLE IF NOT EXISTS media_assets',
     );
-    expect(upgrades).toHaveLength(8);
+    expect(upgrades).toHaveLength(10);
     expect(upgrades[1].toVersion).toBe(3);
     expect(upgrades[1].statements.join('\n')).toContain(
       'CREATE TABLE IF NOT EXISTS family_members',
@@ -186,6 +233,17 @@ describe('DatabaseService – Migration Version 10', () => {
     expect(upgrades[7].statements.join('\n')).toContain(
       'CREATE TABLE IF NOT EXISTS week_template_items',
     );
+    expect(upgrades[8].toVersion).toBe(12);
+    expect(upgrades[8].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS sync_outbox',
+    );
+    expect(upgrades[8].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS shared_timers',
+    );
+    expect(upgrades[9].toVersion).toBe(13);
+    expect(upgrades[9].statements.join('\n')).toContain(
+      'ALTER TABLE shared_timers ADD COLUMN target_finished_at TEXT;',
+    );
 
     expect(
       mocks.sqlite.addUpgradeStatement.mock.invocationCallOrder[0],
@@ -197,7 +255,7 @@ describe('DatabaseService – Migration Version 10', () => {
       'familienkochbuch',
       true,
       'secret',
-      11,
+      13,
       false,
     );
   });
@@ -342,6 +400,14 @@ describe('DatabaseService – Migration Version 10', () => {
       expect.stringContaining('INSERT OR IGNORE INTO schema_migrations'),
       [11, 'Add weekly plan templates', expect.any(String)],
     );
+    expect(mocks.db.run).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT OR IGNORE INTO schema_migrations'),
+      [12, 'Add decentralized sync foundation, devices, outbox, tombstones, and timers', expect.any(String)],
+    );
+    expect(mocks.db.run).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT OR IGNORE INTO schema_migrations'),
+      [13, 'Extend shared timers with start, target finish, pause timestamps, and creator device', expect.any(String)],
+    );
   });
 
   it('stellt Vorrats-, Lagerort- und Einstellungstabellen im allgemeinen Schema sicher', async () => {
@@ -373,7 +439,7 @@ describe('DatabaseService – Migration Version 10', () => {
     );
 
     expect(mocks.db.execute).toHaveBeenCalledWith(
-      'PRAGMA user_version = 11;',
+      'PRAGMA user_version = 13;',
     );
 
     expect(mocks.db.execute).not.toHaveBeenCalledWith(
@@ -397,7 +463,33 @@ describe('DatabaseService – Migration Version 10', () => {
     );
 
     expect(mocks.db.execute).toHaveBeenCalledWith(
-      'PRAGMA user_version = 11;',
+      'PRAGMA user_version = 13;',
+    );
+  });
+
+  it('ergänzt erweiterte Timer-Spalten bei einer bestehenden Version-12-Datenbank', async () => {
+    mocks.state.userVersion = 12;
+    mocks.state.hasArchivedAt = true;
+    mocks.state.hasCompletionType = true;
+    mocks.state.hasPlainSha256 = true;
+    mocks.state.hasExtendedTimerColumns = false;
+
+    await service.getDatabase();
+
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      "ALTER TABLE shared_timers ADD COLUMN started_at TEXT NOT NULL DEFAULT '';",
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      'ALTER TABLE shared_timers ADD COLUMN target_finished_at TEXT;',
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      'ALTER TABLE shared_timers ADD COLUMN paused_at TEXT;',
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      'ALTER TABLE shared_timers ADD COLUMN completed_at TEXT;',
+    );
+    expect(mocks.db.execute).toHaveBeenCalledWith(
+      'PRAGMA user_version = 13;',
     );
   });
 
@@ -441,10 +533,10 @@ describe('DatabaseService – Migration Version 10', () => {
       ),
     );
     expect(mocks.db.execute).toHaveBeenCalledWith(
-      'PRAGMA user_version = 11;',
+      'PRAGMA user_version = 13;',
     );
 
-    expect(mocks.db.query).toHaveBeenCalledTimes(4);
+    expect(mocks.db.query).toHaveBeenCalledTimes(6);
   });
 
   it('wiederholt den Teilnehmer-Backfill beim Upgrade von Version 6 nicht', async () => {
@@ -466,9 +558,9 @@ describe('DatabaseService – Migration Version 10', () => {
       ),
     );
     expect(mocks.db.execute).toHaveBeenCalledWith(
-      'PRAGMA user_version = 11;',
+      'PRAGMA user_version = 13;',
     );
-    expect(mocks.db.query).toHaveBeenCalledTimes(4);
+    expect(mocks.db.query).toHaveBeenCalledTimes(6);
   });
 
   it('verändert keine Datenbank mit einer unbekannten neueren Version', async () => {
@@ -476,7 +568,7 @@ describe('DatabaseService – Migration Version 10', () => {
     mocks.sqlite.retrieveConnection.mockResolvedValue(mocks.db);
     mocks.db.isDBOpen.mockResolvedValue({ result: true });
 
-    mocks.state.userVersion = 12;
+    mocks.state.userVersion = 14;
 
     await expect(service.getDatabase()).rejects.toThrow(
       'neuer als die unterstützte Version',

@@ -196,11 +196,18 @@
     >
       Für heute ist noch kein Tagesplan vorhanden.
     </p>
+
+    <SharedTimersCard
+      :refresh-token="timerRefreshToken"
+      @open-timers="emit('open-timers')"
+      @timers-changed="emit('timers-changed')"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue';
+import SharedTimersCard from './SharedTimersCard.vue';
 import type {
   PlannedItem,
   PlanSlot,
@@ -217,10 +224,13 @@ const props = defineProps<{
   recipePhotoPreviews: Record<string, string>;
   recipeNameForId: (recipeId: string) => string;
   getTodayDisplayedPlanItem: (slot: PlanSlot) => PlannedItem | null;
+  timerRefreshToken?: number;
 }>();
 
 const emit = defineEmits<{
   (e: 'open-weekly'): void;
+  (e: 'open-timers'): void;
+  (e: 'timers-changed'): void;
   (e: 'open-planned-recipe', slot: PlanSlot): void;
   (e: 'mark-cooked', day: WeeklyPlanDay, slot: PlanSlot): void;
   (e: 'undo-cooked', day: WeeklyPlanDay, slot: PlanSlot): void;

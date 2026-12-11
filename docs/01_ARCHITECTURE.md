@@ -2,29 +2,28 @@
 
 ## 1. Architekturziele
 
-- Offline-first und ausschließlich lokale Datenhaltung.
-- Keine Netzwerkkommunikation durch die App.
-- Klare Trennung zwischen Oberfläche, Fachlogik, Datenbank und Dateispeicher.
+- Offline-first mit vollständiger lokaler Datenhaltung (SQLite/SQLCipher und privater Medienspeicher) auf jedem Smartphone.
+- Direkte Peer-to-Peer-Kommunikation ausschließlich innerhalb desselben lokalen WLANs (keine Cloudserver, keine externen Sync-/Relay-Server, kein Mobilfunk).
+- Klare Trennung zwischen Oberfläche, Fachlogik, Datenbank, Dateispeicher und nativer Plattform-/Netzwerkschicht.
 - Module sollen unabhängig getestet und erweitert werden können.
 - App-Updates dürfen Nutzerdaten nicht verlieren.
-- Export/Import und Backup müssen versionierte, prüfbare Formate verwenden.
+- Export/Import, Backup und Gerätesynchronisierung verwenden versionierte, prüfbare und authentifiziert verschlüsselte Formate.
 
-## 2. Vorgeschlagener Technologie-Stack
+## 2. Technologie-Stack (Ist-Stand)
 
-| Bereich | Vorschlag | Status |
+| Bereich | Aktueller Stand (`v1.1.0-beta.1` + Sync/Timer-Ausbau) | Status |
 |---|---|---|
-| Android-Hülle | Capacitor, aktuelle stabile Version bei Projektstart | Vorschlag |
-| UI-Framework | Vue 3 + TypeScript + Vite | Vorschlag, vor Bootstrap bestätigen |
-| Navigation | Vue Router | Vorschlag |
-| Zustandsverwaltung | Pinia oder schlanke modulare Stores | Vor Prototyp entscheiden |
-| Datenbank | SQLite über geprüften Capacitor-Plugin-Adapter | Muss getestet werden |
-| DB-Verschlüsselung | SQLCipher-Kandidat | Sicherheits-/Lizenz-/Kompatibilitätstest erforderlich |
-| Lokale Medien | Capacitor Filesystem/native private Dateien | Festes Prinzip, Plugin offen |
-| Schlüsselverwaltung | Android Keystore über native Bridge/Plugin | Prototyp erforderlich |
-| Tests | Vitest plus Geräte-/UI-Tests | Vorschlag |
-| Android-Build | Android Studio und SDK | Erforderlich |
-
-Vue 3 + TypeScript + Vite ist eine Empfehlung, keine bereits installierte Abhängigkeit. Vor der endgültigen Wahl einen kleinen Proof of Concept erstellen und prüfen, ob das lokale Coding-Modell damit zuverlässig arbeitet.
+| Android-Hülle | Capacitor (`@capacitor/core`/`android` `8.6.3`), `minSdkVersion 24`, `targetSdkVersion 36` | Implementiert |
+| UI-Framework | Vue `3.5.47` + TypeScript `6.0.3` + Vite `8.4.2` | Implementiert |
+| Navigation | Reaktives `currentView`-Routing in `App.vue` (`vue-router` als Paket ungenutzt) | Implementiert |
+| Zustandsverwaltung | Reaktiver Zustand in `App.vue` + spezialisierte Views | Implementiert |
+| Datenbank | `@capacitor-community/sqlite` `8.1.1` (Android, Schema v13) / `sql.js` `1.16.0` (Web-Preview & Tests) über `DatabaseService` | Implementiert |
+| DB-Verschlüsselung | SQLCipher aktiviert (`androidIsEncryption: true`); automatische 256-Bit-Schlüsselerzeugung (`setEncryptionSecret`) bei Neuanlage umgesetzt | Implementiert (Gerätetest offen) |
+| Lokale Medien | `MediaVaultPlugin` (`AES/GCM/NoPadding`, `AndroidKeyStore`, `noBackupFilesDir`) + `WebPhotoVaultService` | Implementiert |
+| Erinnerungen | `MealReminderPlugin` (`AlarmManager.setAndAllowWhileIdle` + `MealReminderBootReceiver`) | Implementiert |
+| Tests | Vitest `5.1.2` (25 Testdateien inkl. Sync-, Medien-, Timer- und Sicherheits-Tests) + `vue-tsc` | Implementiert |
+| LAN-Discovery & mTLS | `LanSyncPlugin` (`NsdManager` `_famkochbuch._tcp.`, `TRANSPORT_WIFI`-Socketbindung, TLS 1.3 ab API 29 / TLS 1.2 ECDHE-ECDSA PFS auf API 24–28, SPKI-Pinning, `LanIdentityKeyStore`) + offline QR (`qrcode` + `jsqr`) | Implementiert (Zwei-Geräte-Android-Test offen) |
+| Sync & Timer | `SyncEngineService`, `SyncTrackingService`, `SyncConflictResolver`, `MediaSyncService`, `SharedTimerService` + `SharedTimerPlugin` / `TimerForegroundService` / `SharedTimerAlarmReceiver` | Implementiert (Gerätetest offen) |
 
 ## 3. Schichten
 
@@ -50,13 +49,14 @@ Diese Schicht enthält nachvollziehbare Geschäftsregeln und soll möglichst ohn
 - `RecipeRepository`
 - `FamilyRepository`
 - `WeeklyPlanRepository`
+- `WeeklyTemplateRepository`
 - `CookingHistoryRepository`
 - `PantryRepository`
 - `MediaRepository`
-- `SettingsRepository`
-- `ImportExportRepository`
+- `BackupService` / `PdfExportService` / `ShuffleService`
+- `SyncTrackingService` / `SyncDeviceService` / `SyncConflictResolver` / `SyncEngineService` / `MediaSyncService` / `PairingService` / `SharedTimerService`
 
-Repositories kapseln SQLite-Abfragen und liefern typisierte Datenobjekte.
+Repositories und Services kapseln SQLite-Abfragen über `DatabaseService` und liefern typisierte Datenobjekte.
 
 ### Infrastruktur-Schicht
 - SQLite-Adapter und Migrationen
@@ -108,14 +108,15 @@ Beispiel: „Foto hinzufügen“
 
 UI → Bildauswahl/Kamera → Bildvalidierung und Kopie in privaten App-Speicher → optional verschlüsseln → Metadaten in `media_assets` speichern → Referenz an Rezept/Vorrat hängen.
 
-## 6. Offline-Architektur
+## 6. Offline- und lokale WLAN-Architektur
 
-- Alle benötigten HTML-, CSS-, JavaScript- und Schriftdateien werden in der APK ausgeliefert.
-- Keine extern geladenen Bibliotheken, Fonts, Bilder oder APIs zur Laufzeit.
-- Keine Server-Synchronisierung.
-- Keine INTERNET-Berechtigung im finalen Android-Manifest.
-- Bei jeder neuen nativen Abhängigkeit das zusammengeführte Manifest und den finalen APK-Inhalt erneut prüfen.
-- Die Android-Dateiauswahl und das Teilen-Menü dürfen für manuell vom Nutzer ausgelöste Vorgänge verwendet werden. Wählt der Nutzer eine Online-App zum Versenden, verarbeitet diese andere App die Datei; das ist keine automatische Netzwerkfunktion der Kochbuch-App.
+- Alle benötigten HTML-, CSS-, JavaScript- und Schriftdateien werden lokal in der APK ausgeliefert.
+- Keine extern geladenen Bibliotheken, Fonts, Bilder, Web-APIs oder Telemetrie zur Laufzeit.
+- Keine Cloudserver, keine externen Synchronisierungsdienste, keine Relay-Server, keine Konten und keine Datenübertragung über mobile Daten.
+- **Lokale WLAN-Synchronisierung:** Direkte Peer-to-Peer-Verbindungen zwischen autorisierten Geräten der Familiengruppe ausschließlich innerhalb desselben lokalen WLANs (`NsdManager` `_famkochbuch._tcp.`, Bindung an `NetworkCapabilities.TRANSPORT_WIFI`, gegenseitige mTLS-Authentifizierung per EC-P-256-SPKI-Pinning sowie zusätzliche E2E-Verschlüsselung mit AES-256-GCM pro Gruppenepoche).
+- **Android-Berechtigungen:** `app/android/app/src/main/AndroidManifest.xml` deklariert ausschließlich lokal benötigte Rechte (`INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`, `ACCESS_LOCAL_NETWORK`, `CAMERA`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, `SCHEDULE_EXACT_ALARM`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`). Ausgehende Verbindungen an öffentliche IP-Adressen oder Mobilfunknetze werden in `LanSyncPlugin.java` technisch blockiert.
+- Die Android-Dateiauswahl und das Teilen-Menü dürfen weiterhin für manuell vom Nutzer ausgelöste `.kochbuch`-Exporte verwendet werden.
+- Details zu Protokoll, QR-Beitritt, Keystore, Konfliktauflösung und Timern sind in `docs/14_SYNC_TIMER_ARCHITECTURE.md` dokumentiert.
 
 ## 7. Responsive Layout
 

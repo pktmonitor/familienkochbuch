@@ -244,6 +244,14 @@
         <div class="detail-actions-bar">
           <button
             type="button"
+            class="btn btn-primary"
+            @click="emit('start-timer', recipe)"
+          >
+            Timer starten
+          </button>
+
+          <button
+            type="button"
             class="btn btn-secondary"
             @click="emit('edit', recipe)"
           >
@@ -469,6 +477,7 @@ const emit = defineEmits<{
   (e: 'reset-target-servings'): void;
   (e: 'set-preference', memberId: string, preference: RecipePreferenceChoice): void;
   (e: 'edit', recipe: Recipe): void;
+  (e: 'start-timer', recipe: Recipe): void;
   (e: 'export-pdf'): void;
   (e: 'open-share'): void;
   (e: 'close-share'): void;

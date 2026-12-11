@@ -4,6 +4,28 @@
       <button
         type="button"
         class="more-hub-card"
+        @click="emit('navigate', 'timers')"
+      >
+        <div class="more-hub-icon is-accent" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="13" r="8" />
+            <path d="M12 9v4l2.5 1.5" />
+            <path d="M9 3h6" />
+          </svg>
+        </div>
+        <div class="more-hub-body">
+          <div class="more-hub-title-row">
+            <h2>Essens-Timer</h2>
+            <span class="status-badge status-badge-muted tabular-nums">{{ timerCount }} aktiv</span>
+          </div>
+          <p>Mehrere Koch-Timer gleichzeitig starten, benennen und zuverlässig offline nutzen.</p>
+        </div>
+        <span class="more-hub-chevron" aria-hidden="true">›</span>
+      </button>
+
+      <button
+        type="button"
+        class="more-hub-card"
         @click="emit('navigate', 'family')"
       >
         <div class="more-hub-icon" aria-hidden="true">
@@ -70,6 +92,28 @@
       <button
         type="button"
         class="more-hub-card"
+        @click="emit('navigate', 'devices')"
+      >
+        <div class="more-hub-icon is-accent" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="4" width="9" height="14" rx="2" />
+            <rect x="13" y="8" width="9" height="12" rx="2" />
+            <path d="M11 10h2" />
+          </svg>
+        </div>
+        <div class="more-hub-body">
+          <div class="more-hub-title-row">
+            <h2>Familiengeräte &amp; WLAN-Sync</h2>
+            <span class="status-badge status-badge-muted">Nur WLAN</span>
+          </div>
+          <p>Geräte per QR-Code verbinden sowie Rezepte, Vorrat, Wochenplan und Timer lokal abgleichen.</p>
+        </div>
+        <span class="more-hub-chevron" aria-hidden="true">›</span>
+      </button>
+
+      <button
+        type="button"
+        class="more-hub-card"
         @click="emit('navigate', 'settings')"
       >
         <div class="more-hub-icon" aria-hidden="true">
@@ -90,23 +134,30 @@
     </div>
 
     <div class="more-offline-card">
-      <h3>Offline &amp; Datenschutz</h3>
+      <h3>Lokales WLAN &amp; Datenschutz</h3>
       <p>
-        Alle Rezepte, Vorräte, Wochenpläne und Fotos bleiben ausschließlich lokal und verschlüsselt auf diesem Gerät.
-        Externe Server oder Cloud-Dienste werden nicht verwendet.
+        Alle Rezepte, Vorräte, Wochenpläne und Fotos bleiben verschlüsselt auf euren Geräten.
+        Die Familiensynchronisierung erfolgt ausschließlich direkt und verschlüsselt im selben
+        lokalen WLAN — ohne Cloud-Server, externe Dienste oder Mobilfunk.
       </p>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-export type MoreTargetView = 'family' | 'history' | 'backup' | 'settings';
+export type MoreTargetView = 'timers' | 'family' | 'history' | 'backup' | 'devices' | 'settings';
 
-defineProps<{
-  recipeCount: number;
-  familyCount: number;
-  historyCount: number;
-}>();
+withDefaults(
+  defineProps<{
+    recipeCount: number;
+    familyCount: number;
+    historyCount: number;
+    timerCount?: number;
+  }>(),
+  {
+    timerCount: 0,
+  },
+);
 
 const emit = defineEmits<{
   (e: 'navigate', view: MoreTargetView): void;

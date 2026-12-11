@@ -1,7 +1,9 @@
 import { DatabaseService } from './database-service';
+import { SyncTrackingService } from './sync-tracking-service';
 
 export class MediaRepository {
   private readonly database = DatabaseService.getInstance();
+  private readonly syncTracking = SyncTrackingService.getInstance();
 
   private async connection() {
     return this.database.getDatabase();
@@ -47,7 +49,7 @@ export class MediaRepository {
 
     const db = await this.connection();
 
-    await db.run(
+    const res = await db.run(
       `DELETE FROM media_assets
        WHERE id = ?
          AND NOT EXISTS (
@@ -72,5 +74,9 @@ export class MediaRepository {
          )`,
       [mediaId, mediaId, mediaId, mediaId, mediaId],
     );
+
+    if (Number(res.changes?.changes ?? 0) > 0) {
+      await this.syncTracking.recordDelete(db, 'media_asset', mediaId, { id: mediaId });
+    }
   }
 }

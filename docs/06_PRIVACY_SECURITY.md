@@ -2,17 +2,19 @@
 
 ## 1. Schutzziel
 
-Die Kochbuch-App soll selbst keine Internetverbindung aufbauen und Familienrezepte, Fotos und Lagerinformationen ausschließlich lokal halten. Andere normale Android-Apps sollen keinen direkten Zugriff auf den privaten App-Speicher erhalten.
+Die Kochbuch-App baut niemals Verbindungen zu Cloudservern, externen Synchronisierungsdiensten, Relay-Servern oder dem öffentlichen Internet auf und nutzt keine mobilen Daten. Alle Familienrezepte, Fotos, Planungen und Vorräte liegen lokal auf jedem Gerät; ein Datenaustausch erfolgt ausschließlich auf expliziten Wunsch (Backup/Export) oder direkt Ende-zu-Ende-verschlüsselt zwischen autorisierten Familiengeräten im selben lokalen WLAN. Andere normale Android-Apps sollen keinen direkten Zugriff auf den privaten App-Speicher erhalten.
 
 ## 2. Bedrohungsmodell
 
 ### Zu reduzieren
-- Unbeabsichtigte Netzwerkübertragung durch die App.
+- Unbeabsichtigte Netzwerkübertragung ins Internet oder über mobile Daten.
+- Mitlesen oder Verändern von Synchronisierungsdaten und Medien durch unbeteiligte Geräte im lokalen WLAN.
+- Unautorisierter Gruppenbeitritt durch abgefangene, abgelaufene oder wiederverwendete QR-Codes.
 - Zugriff normaler Drittanbieter-Apps auf private App-Dateien.
 - Verlust durch fehlerhafte App-Updates.
 - Unbefugter Zugriff auf Exportdateien/Backups.
-- Fehlerhafte oder manipulierte Importarchive.
-- Unbeabsichtigte Datenlöschung.
+- Fehlerhafte oder manipulierte Importarchive bzw. Sync-Nachrichten.
+- Unbeabsichtigte Datenlöschung oder Weiternutzung widerrufener Geräte.
 
 ### Nicht vollständig durch die App kontrollierbar
 - Kompromittiertes oder manipuliertes Betriebssystem/Firmware.
@@ -25,14 +27,14 @@ Keine absolute Spionageschutz- oder Datenverlustgarantie versprechen.
 
 ## 3. Netzwerk- und Berechtigungsregeln
 
-- `android.permission.INTERNET` nicht in der App deklarieren.
-- Keine INTERNET-Berechtigung darf durch eine Abhängigkeit unbemerkt in das zusammengeführte Manifest kommen.
-- Manifest bei jedem Release automatisiert oder manuell prüfen.
+- Netzwerkkommunikation ist ausschließlich direkt zwischen Geräten der Familiengruppe innerhalb desselben lokalen WLANs erlaubt (inkl. lokaler Dienstsuche über mDNS / Android `NsdManager`).
+- Keine Cloudserver, keine externen Synchronisierungsdienste, keine Relay-Server, keine externen APIs, keine externen Datenbanken, keine Benutzerkonten und keine Datenübertragung über mobile Daten oder öffentlich erreichbare Internetserver.
+- Android-Netzwerkberechtigungen (`INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`) dürfen ausschließlich für den lokalen WLAN-P2P-Betrieb deklariert werden. Ausgehende Verbindungen sind technisch auf WLAN-Netzwerke (`TRANSPORT_WIFI`) und lokale/private Zieladressen sowie autorisierte Gruppen-Peers zu beschränken.
+- Manifest bei jedem Release automatisiert oder manuell prüfen, damit keine unerwarteten Berechtigungen durch Abhängigkeiten hinzukommen.
 - Keine Telemetrie, Analytics, Crash-Reporting mit Netzübertragung oder Werbe-SDKs.
 - Keine Remote-Webfonts, Remote-Bilder, Remote-Skripte oder externen APIs.
-- Keine unnötigen Berechtigungen: Standort, Kontakte, Mikrofon, Telefon, SMS usw.
-- Kamera/Bildauswahl nur über bedarfsgerechte Android-Systemfunktionen.
-- Dateiübertragung nur nach expliziter Nutzeraktion.
+- Keine unnötigen Berechtigungen: Standort, Kontakte, Mikrofon, Telefon, SMS usw. (`CAMERA` bzw. System-Kamera-/Bildauswahl nur bedarfsgerecht für Fotos und QR-Code-Scan).
+- Manueller Dateiexport nur nach expliziter Nutzeraktion.
 
 ## 4. App-Speicher
 
@@ -41,18 +43,17 @@ Keine absolute Spionageschutz- oder Datenverlustgarantie versprechen.
 - Externe Datei-URIs nicht als dauerhafte private Datenpfade speichern; importierte Medien in den App-Speicher kopieren.
 - Temporäre entschlüsselte Dateien vermeiden und nach Nutzung sicher löschen, soweit Android dies unterstützt.
 
-## 5. Datenbank- und Dateiverschlüsselung
+## 5. Datenbank-, Datei- und Transportverschlüsselung (Ist-Stand)
 
-Vorgeschlagene Zielarchitektur:
-- SQLite-Datenbank über SQLCipher verschlüsseln, sofern Prototyp, Plugin, Lizenz und rechtliche Anforderungen geprüft sind.
-- Fotos und andere private Medien separat verschlüsseln; SQLCipher schützt nicht automatisch externe Bilddateien.
-- Einen zufälligen Datenschlüssel erzeugen.
-- Datenschlüssel durch einen nicht exportierbaren Android-Keystore-Schlüssel schützen/wrappen.
-- Schlüssel nicht im Quellcode, in Shared Preferences im Klartext, in Git oder in Exportmetadaten speichern.
-- Schlüsselrotation und Versionskennung für Verschlüsselungsformat vorsehen.
-- Nach Neuinstallation kann ein Keystore-Schlüssel verloren gehen; deshalb ist ein separates passwortgeschütztes Backupformat nötig.
-
-Die konkrete Crypto-Bibliothek, Algorithmen und Parameter werden erst nach einem getesteten Prototyp festgelegt. Standardannahme ist ein etabliertes AEAD-Verfahren wie AES-256-GCM; keine selbst entworfene Kryptografie.
+- **SQLite-Datenbank (SQLCipher):** Auf Android erzwingt `DatabaseService` `isInConfigEncryption() === true` (`androidIsEncryption: true`). Auf Neugeräten ohne gespeicherten Schlüssel wird ein zufälliger 256-Bit-Schlüssel erzeugt (`crypto.getRandomValues`) und sicher hinterlegt; bei bereits existierender Datenbank ohne hinterlegten Schlüssel schlägt das Öffnen kontrolliert fehl.
+- **Lokale Mediendateien (`MediaVaultPlugin`):** Fotos werden separat mit AES-256-GCM (`AES/GCM/NoPadding`) verschlüsselt im `noBackupFilesDir/recipe_media/` abgelegt; der zugehörige Key (`de.familienkochbuch.app.media.aesgcm.v1`) verlässt den `AndroidKeyStore` nicht.
+- **Geräteidentität & WLAN-Sync (`LanIdentityKeyStore` & `LanSyncPlugin`):**
+  - Jedes Gerät erzeugt ein nicht exportierbares EC-P-256-Schlüsselpaar (`secp256r1`) im `AndroidKeyStore` (`de.familienkochbuch.app.sync.identity.v1`) nebst selbstsigniertem X.509-Zertifikat für gegenseitiges mTLS-SPKI-Pinning.
+  - Gruppen-Epochenschlüssel (256 Bit) werden lokal durch einen AES-256-GCM-Keystore-Schlüssel (`de.familienkochbuch.app.sync.epochwrap.v1`) geschützt; jede Sync-Nachricht wird zusätzlich auf Anwendungsebene mit dem aktuellen Epochenschlüssel (`AES-256-GCM`) authentifiziert verschlüsselt.
+  - Auf Android 10+ (API 29+) nutzt mTLS TLS 1.3; auf Android 7–9 (API 24–28) greift der Plattform-Fallback auf TLS 1.2 mit streng begrenzten ECDHE-ECDSA-AES-GCM-Suites (PFS).
+- **QR-Beitritt (`PairingService`):** QR-Codes (`fkpair://v1/...`) enthalten nur ephemere ECDH-Schlüssel, ein Einmal-`pairingSecret` (max. 120s TTL), SPKI-Fingerabdruck und eine strikt geprüfte private WLAN-Adresse – niemals private Geräteschlüssel, Epochenschlüssel oder DB-Schlüssel.
+- **Backup-Verschlüsselung (`.kochbuch`):** PBKDF2-SHA-256 (`600.000` Iterationen) + AES-256-GCM mit Zufalls-Salt/IV und SHA-256-Prüfsummen.
+- Nach Neuinstallation gehen gerätegebundene `AndroidKeyStore`-Schlüssel verloren; Wiederherstellung erfolgt über `.kochbuch`-Backups bzw. erneutes QR-Pairing.
 
 ## 6. Android-Backups und Geräteübertragung
 
@@ -85,13 +86,15 @@ Die konkrete Crypto-Bibliothek, Algorithmen und Parameter werden erst nach einem
 - Passwort nicht speichern oder übertragen.
 - Bei Passwortverlust keine Entschlüsselung versprechen.
 - Teilen an Online-Dienste ist eine bewusste Nutzeraktion; die Ziel-App kann Daten übertragen. Das muss in der UI klar sein.
+- Auch für vorgemerkte spätere Funktionen (z. B. manuelles Teilen einer Einkaufsliste über das Android-Teilen-Menü) gelten strikt: keine direkten WhatsApp-/E-Mail-APIs, keine automatische Nachrichtenüberwachung, kein eigener Server und keine Cloud-Synchronisierung; Versand erfolgt ausschließlich nach manueller Auswahl und Bestätigung und bleibt vom lokalen WLAN-Sync unabhängig.
 
 ## 9. Release-Sicherheitsprüfung
 
 Vor jeder APK-Freigabe:
-- Manifest auf INTERNET und sonstige Berechtigungen prüfen.
-- Abhängigkeitsliste auf Analytics/Netzwerk-SDKs prüfen.
-- App im Flugmodus testen.
+- Zusammengeführtes Manifest auf ausschließlich erlaubte Berechtigungen (lokales WLAN/NSD, Benachrichtigungen, Kamera/Foreground-Service nach Bedarf) prüfen.
+- Abhängigkeitsliste auf Analytics-/Cloud-/Netzwerk-SDKs prüfen.
+- App im Flugmodus für alle lokalen Funktionen testen (Offline-first).
+- Lokale WLAN-Synchronisierung, QR-Aufnahme (Variante A & B) und Gerätewiderruf im lokalen WLAN testen; prüfen, dass bei deaktiviertem WLAN über Mobilfunk keinerlei Sync-Verbindung aufgebaut wird.
 - Android Auto Backup und Geräteübertragung testen.
 - App-Speicherort prüfen.
 - Exportdatei ohne Passwort/mit falschem Passwort testen.

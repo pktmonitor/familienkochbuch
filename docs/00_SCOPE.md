@@ -2,7 +2,7 @@
 
 ## 1. Ziel
 
-Eine einfache, warm gestaltete Android-App für Familienrezepte, Wochenplanung, Kochhistorie und die Verwaltung vorhandener Vorräte samt genauer Lagerorte. Jede Installation arbeitet eigenständig und offline auf einem Smartphone.
+Eine einfache, warm gestaltete Android-App für Familienrezepte, Wochenplanung, Kochhistorie und die Verwaltung vorhandener Vorräte samt genauer Lagerorte. Jedes Smartphone arbeitet lokal und eigenständig offline-first mit eigener Datenbank; autorisierte Familiengeräte können ihre Daten direkt und Ende-zu-Ende-verschlüsselt innerhalb desselben lokalen WLANs miteinander synchronisieren sowie gemeinsame Essens-Timer nutzen.
 
 ## 2. Kernbereiche
 
@@ -68,30 +68,69 @@ Funktionen: anlegen, ansehen, bearbeiten, löschen, suchen, nach Kategorie/Zutat
 - Beim Öffnen eines Vorrats sofort den genauen Lagerort anzeigen.
 - Keine Einkaufslistenfunktion, keine Resteverwaltung.
 
-### 2.7 Import und Export
+### 2.7 Import und Export (manuelles Archiv)
 - Einzelne oder mehrere Rezepte einschließlich Fotos teilen.
 - Ausgewählte Datenbereiche optional exportieren: Familienmitglieder/Vorlieben, Wochenplan, Historie und Vorräte.
 - Vollständigen Datenexport für ein anderes Gerät ermöglichen.
 - Import mit Vorschau, Duplikaterkennung und Konfliktentscheidung.
 - Import darf vorhandene Daten niemals stillschweigend löschen oder überschreiben.
-- Manuelle Übertragung über Android-Dateiauswahl/Teilen, USB oder Bluetooth/Dateiübertragung.
-- Keine automatische Gerätesynchronisierung.
+- Manuelle Übertragung über Android-Dateiauswahl/Teilen, USB oder Bluetooth/Dateiübertragung (ergänzend zur direkten WLAN-Synchronisierung).
 
 ### 2.8 Einstellungen und Datensicherheit
 - Darstellung: Icon-Größe, Bilddarstellung, Schriftgröße, Designmodus.
 - Manuelles verschlüsseltes Backup und Wiederherstellung.
 - PDF-Export für Rezepte.
-- App vollständig offline und ohne Internetberechtigung.
+- Lokale Essensplan-Erinnerungen.
+- Keine Cloudserver, keine externen Synchronisierungsdienste, keine Relay-Server, keine Konten und keine Datenübertragung über mobile Daten oder öffentlich erreichbare Internetserver.
+- Android-Netzwerkberechtigungen ausschließlich für direkten lokalen WLAN-Betrieb zwischen Familiengeräten und lokale Dienstsuche (mDNS / Android NSD).
 
-## 3. Ausdrücklich nicht Teil der App
+### 2.9 Dezentrale Familien-Synchronisierung und Geräteaufnahme
+- Jedes Gerät besitzt eine eigene lokale SQLite-Datenbank und eigene Geräteidentität und arbeitet vollständig offline-fähig.
+- Das erste Gerät erstellt die Familiengruppe; weitere autorisierte Geräte werden gleichberechtigte Teilnehmer. Das ursprüngliche Hauptgerät muss nicht dauerhaft erreichbar sein.
+- Direkte Peer-to-Peer-Kommunikation ausschließlich innerhalb desselben lokalen WLANs (inkl. mDNS / Android NSD zur lokalen Dienstsuche).
+- Bidirektionale QR-Code-basierte Geräteaufnahme:
+  - **Variante A:** Ein bereits autorisiertes Gerät zeigt einen temporären Einladungs-QR-Code; das neue Gerät scannt ihn und tritt nach Bestätigung bei.
+  - **Variante B:** Das neue Gerät zeigt einen temporären Beitritts-QR-Code; ein bereits autorisiertes Gerät scannt ihn, bestätigt die Aufnahme und autorisiert das neue Gerät.
+  - Ein QR-Code darf niemals dauerhaft gültige private Schlüssel oder Datenbankschlüssel enthalten.
+- Ende-zu-Ende-verschlüsselte direkte Gerätekommunikation inkl. Gerätewiderruf.
+- Dezentrale Synchronisierung sämtlicher gemeinsamer Familiendaten (Rezepte, Fotos, Familienmitglieder und Vorlieben, Wochenpläne, Wochenvorlagen, Kochhistorie, Vorräte/Lagerorte, gemeinsame Timer) mit Konflikterkennung und zuverlässigem Datenabgleich.
 
+### 2.10 Gemeinsame Essens-Timer
+- Gemeinsame Essens-Timer innerhalb der Familiengruppe mit Synchronisierung von Timer-Zuständen (Start, Pause, Verlängerung/Anpassung, Abbruch/Abschluss).
+- Unabhängiger, verlässlicher lokaler Countdown auf jedem teilnehmenden Gerät (auch wenn die WLAN-Verbindung während des Countdowns abreißt).
+- Lokale Fertig-Benachrichtigungen auf jedem teilnehmenden Gerät.
+
+## 3. Ausdrücklich zurückgestellt bzw. nicht Teil der App
+
+### Ausdrücklich zurückgestellt
+- Gemeinsame Einkaufsliste *(vorgemerkt für einen späteren Ausbau – nicht Teil des aktuellen Entwicklungsumfangs der Synchronisierungs- und Timer-Implementierung; siehe nachfolgenden Abschnitt)*.
+- KI-Funktionen.
+- Automatischer Rezeptimport.
+- Barcode-Scanner.
+- Kochmodus als zusätzliche Schritt-für-Schritt-Funktion (gemeinsame Essens-Timer sind zulässig und ausdrücklich Teil des Umfangs).
+- Integration von Mealie oder Tandoor.
+
+### Vorgemerkte spätere Erweiterung: Einkaufsliste über externe Kommunikationswege teilen *(nicht im aktuellen Umfang)*
+Zu einem späteren Zeitpunkt soll eine Einkaufsliste zusätzlich manuell über externe Kommunikations-Apps geteilt werden können:
+- Übergabe der Einkaufsliste über das native Android-Teilen-Menü (`Share Sheet` / `ACTION_SEND`) an WhatsApp.
+- Versand der Einkaufsliste per E-Mail über das Android-Teilen-/Mail-Menü.
+- Teilen als übersichtlich formatierter Klartext.
+- Optionaler Datei-Export mit eindeutigen Artikel-IDs und Versionsinformationen.
+- Späterer Import einer bearbeiteten Einkaufslisten-Datei mit Vorschau, Änderungserkennung und Zusammenführung (ohne stilles Überschreiben).
+
+**Verbindliche Abgrenzungen:**
+- Keine direkte Integration von WhatsApp- oder E-Mail-APIs.
+- Keine automatische Nachrichtenüberwachung oder Hintergrundabrufe.
+- Kein eigener Server und keine Cloud-Synchronisierung.
+- Versand und Import erfolgen ausschließlich nach manueller Auswahl und ausdrücklicher Bestätigung durch den Benutzer.
+- Die lokale WLAN-Synchronisierung bleibt hiervon vollständig unabhängig.
+
+### Dauerhaft ausgeschlossen
 - Allergien oder Unverträglichkeiten verwalten.
-- Kochmodus, Schritt-für-Schritt-Kochansicht oder Koch-Timer.
 - Sternebewertungen oder persönliche Rezeptnotizen.
 - Resteplanung oder Mehrtages-Resteverwaltung.
-- Einkaufsliste.
 - Vorratsverbrauch automatisch aus Rezepten ableiten.
-- Cloud, Benutzerkonto, Webserver oder automatische Synchronisierung.
+- Cloudserver, externe Synchronisierungsdienste, Relay-Server, externe APIs, externe Datenbanken, Benutzerkonten/Registrierungen oder Datenübertragung über mobile Daten.
 - Werbung, Tracking, Analyse oder Telemetrie.
 
 ## 4. Zielgruppe und Bedienprinzip

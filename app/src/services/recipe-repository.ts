@@ -1,5 +1,7 @@
 import { DatabaseService } from './database-service';
 import type { StoredMediaAsset } from './media-vault';
+import { SyncTrackingService } from './sync-tracking-service';
+import { makeUuid } from './uuid';
 
 export interface IngredientDraft {
   name: string;
@@ -53,12 +55,9 @@ interface RecipeRow {
   archived_at?: string | null;
 }
 
-function makeId(): string {
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
-}
-
 export class RecipeRepository {
   private readonly database = DatabaseService.getInstance();
+  private readonly syncTracking = SyncTrackingService.getInstance();
 
   private async connection() {
     return this.database.getDatabase();
@@ -200,7 +199,7 @@ export class RecipeRepository {
     photo: StoredMediaAsset | null = null
   ): Promise<string> {
     const db = await this.connection();
-    const id = makeId();
+    const id = makeUuid();
     const now = new Date().toISOString();
 
     await db.beginTransaction();
@@ -236,6 +235,7 @@ export class RecipeRepository {
       }
 
       await this.saveRelatedData(db, id, recipe);
+      await this.syncTracking.recordRecipeSnapshot(db, id);
       await db.commitTransaction();
 
       return id;
@@ -312,6 +312,7 @@ export class RecipeRepository {
       );
 
       await this.saveRelatedData(db, id, recipe);
+      await this.syncTracking.recordRecipeSnapshot(db, id);
       await db.commitTransaction();
 
       if (
@@ -332,6 +333,7 @@ export class RecipeRepository {
     db: Awaited<ReturnType<DatabaseService['getDatabase']>>,
     asset: StoredMediaAsset
   ): Promise<void> {
+    const now = new Date().toISOString();
     await db.run(
       `INSERT INTO media_assets (
         id, relative_path, mime_type, byte_size,
@@ -344,10 +346,21 @@ export class RecipeRepository {
         asset.byteSize,
         asset.sha256,
         asset.encryptionVersion,
-        new Date().toISOString(),
+        now,
       ],
       false
     );
+    if (asset.plainSha256) {
+      await db.run(
+        `UPDATE media_assets SET plain_sha256 = ? WHERE id = ?`,
+        [asset.plainSha256, asset.mediaId],
+        false,
+      );
+    }
+    await this.syncTracking.recordMediaAssetSnapshot(db, {
+      ...asset,
+      createdAt: now,
+    });
   }
 
   private async saveRelatedData(
@@ -363,7 +376,7 @@ export class RecipeRepository {
          (id, recipe_id, name, quantity, unit, position)
          VALUES (?, ?, ?, ?, ?, ?)`,
         [
-          makeId(),
+          makeUuid(),
           recipeId,
           ingredient.name.trim(),
           ingredient.quantity,
@@ -380,7 +393,7 @@ export class RecipeRepository {
         `INSERT INTO recipe_steps
          (id, recipe_id, instruction, position)
          VALUES (?, ?, ?, ?)`,
-        [makeId(), recipeId, instruction.trim(), index], false
+        [makeUuid(), recipeId, instruction.trim(), index], false
       );
     }
   }
@@ -397,6 +410,7 @@ export class RecipeRepository {
        WHERE id = ?`,
       [isFavorite ? 1 : 0, new Date().toISOString(), id]
     );
+    await this.syncTracking.recordRecipeSnapshot(db, id);
   }
 
   public async getFavorites(): Promise<Recipe[]> {
@@ -449,6 +463,7 @@ export class RecipeRepository {
        WHERE id = ? AND archived_at IS NULL`,
       [archivedAt, archivedAt, id]
     );
+    await this.syncTracking.recordRecipeSnapshot(db, id);
   }
 
   /**
@@ -468,5 +483,6 @@ export class RecipeRepository {
        WHERE id = ? AND archived_at IS NOT NULL`,
       [updatedAt, id]
     );
+    await this.syncTracking.recordRecipeSnapshot(db, id);
   }
 }

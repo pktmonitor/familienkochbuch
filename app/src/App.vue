@@ -2,11 +2,42 @@
   <div class="app-container" :class="{ 'has-bottom-nav': showBottomNav }">
     <AppHeader
       :current-view="currentView"
+      :active-timer-count="activeTimerCount"
+      :finished-timer-count="finishedTimerCount"
       @back="handleAppBack"
       @home="goHome"
+      @open-timers="openTimersView()"
     />
 
     <main class="app-main">
+      <div
+        v-if="!loading && !error && finishedTimersList.length > 0 && currentView !== 'timers'"
+        class="global-timer-finished-banner"
+        role="status"
+      >
+        <div class="global-timer-finished-copy">
+          <strong>Essen ist fertig!</strong>
+          <span>{{ finishedTimersBannerText }}</span>
+        </div>
+        <div class="global-timer-finished-actions">
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            @click="openTimersView()"
+          >
+            Timer ansehen
+          </button>
+          <button
+            v-if="finishedTimersList.length === 1"
+            type="button"
+            class="btn btn-secondary btn-sm"
+            @click="acknowledgeGlobalFinishedTimer(finishedTimersList[0].id)"
+          >
+            Erledigt
+          </button>
+        </div>
+      </div>
+
       <!-- Ladezustand -->
       <div v-if="loading" class="loading-state">
         <p>Lade Rezepte...</p>
@@ -175,7 +206,10 @@
         :recipe-photo-previews="recipePhotoPreviews"
         :recipe-name-for-id="recipeNameForId"
         :get-today-displayed-plan-item="getTodayDisplayedPlanItem"
+        :timer-refresh-token="timerRefreshToken"
         @open-weekly="openWeeklyPlanView"
+        @open-timers="openTimersView()"
+        @timers-changed="refreshTimerSummary"
         @open-planned-recipe="openTodayPlannedRecipe"
         @mark-cooked="markWeeklyPlanItemCooked"
         @undo-cooked="undoWeeklyPlanItemCooked"
@@ -409,7 +443,18 @@
         :recipe-count="recipes.length"
         :family-count="familyMembers.length"
         :history-count="cookingHistory.length"
+        :timer-count="activeTimerCount"
         @navigate="openMoreSubView"
+      />
+
+      <!-- Eigenständige Essens-Timer-Ansicht -->
+      <TimersView
+        v-else-if="currentView === 'timers'"
+        :recipes="recipes"
+        :refresh-token="timerRefreshToken"
+        :prefill-recipe-id="timerPrefillRecipeId"
+        @open-recipe="openRecipeFromTimer"
+        @timers-changed="refreshTimerSummary"
       />
 
       <!-- Backup, Export & Import -->
@@ -417,6 +462,13 @@
         v-else-if="currentView === 'backup'"
         :recipes="allKnownRecipes"
         @restored="handleBackupRestored"
+      />
+
+      <!-- Familiengeräte & lokale Synchronisierung -->
+      <FamilyDevicesView
+        v-else-if="currentView === 'devices'"
+        :sync-status="syncStatus"
+        @synced="handleSyncedDataRefresh"
       />
 
       <!-- Darstellungseinstellungen -->
@@ -518,6 +570,7 @@
       @reset-target-servings="resetTargetServings"
       @set-preference="setSelectedRecipePreference"
       @edit="openEditForm"
+      @start-timer="startTimerForRecipe"
       @export-pdf="exportSelectedRecipePdf"
       @open-share="openRecipeShareDialog"
       @close-share="closeRecipeShareDialog"
@@ -765,6 +818,15 @@ import PantryView from './components/PantryView.vue';
 import MoreHubView, { type MoreTargetView } from './components/MoreHubView.vue';
 import BackupRestoreView from './components/BackupRestoreView.vue';
 import DisplaySettingsView from './components/DisplaySettingsView.vue';
+import FamilyDevicesView from './components/FamilyDevicesView.vue';
+import TimersView from './components/TimersView.vue';
+import { SharedTimerService } from './services/shared-timer-service';
+import type { SharedTimerRecord } from './services/sync-types';
+import {
+  SyncEngineService,
+  type SyncStatusSnapshot,
+} from './services/sync-engine-service';
+import { SyncTrackingService } from './services/sync-tracking-service';
 import { findSimilarRecipes } from './services/recipe-similarity';
 import { generateRecipePdf } from './services/pdf-export-service';
 import { BackupService } from './services/backup-service';
@@ -794,7 +856,9 @@ export default defineComponent({
     RecipeFormModal,
     PantryView,
     MoreHubView,
+    TimersView,
     BackupRestoreView,
+    FamilyDevicesView,
     DisplaySettingsView,
   },
 
@@ -874,7 +938,7 @@ export default defineComponent({
     const selectedRecipePreferencesError = ref<string | null>(null);
 
     // Navigation & Familienverwaltung
-    const currentView = ref<
+    type AppRootView =
       | 'home'
       | 'recipes'
       | 'family'
@@ -882,11 +946,40 @@ export default defineComponent({
       | 'today'
       | 'history'
       | 'pantry'
+      | 'timers'
       | 'more'
       | 'backup'
-      | 'settings'
-    >('home');
+      | 'devices'
+      | 'settings';
+    const currentView = ref<AppRootView>('home');
+    const previousViewBeforeTimers = ref<AppRootView>('home');
+    const timerPrefillRecipeId = ref<string | null>(null);
     const pantryViewRef = ref<{ refreshData: () => Promise<void> } | null>(null);
+    const syncEngine = SyncEngineService.getInstance();
+    const syncTracking = SyncTrackingService.getInstance();
+    const timerService = SharedTimerService.getInstance();
+    const timerRefreshToken = ref(0);
+    const allTimersSummary = ref<SharedTimerRecord[]>([]);
+    const timerNowTick = ref(Date.now());
+    const syncStatus = ref<SyncStatusSnapshot>({
+      phase: 'idle',
+      statusLabel: 'Bereit im lokalen WLAN',
+      isSyncing: false,
+      discoveredPeers: [],
+      wifi: {
+        connectedToWifi: false,
+        localIpv4: null,
+        interfaceName: null,
+        hasLocalNetworkPermission: false,
+        hasCameraPermission: false,
+        sdkInt: 0,
+      },
+      lastSyncAt: null,
+      lastError: null,
+      pendingOutboxCount: 0,
+      unresolvedConflictCount: 0,
+      pendingMediaCount: 0,
+    });
     const backupService = new BackupService();
     const pdfExportBusy = ref(false);
     const detailExportNotice = ref<string | null>(null);
@@ -3616,8 +3709,83 @@ export default defineComponent({
       currentView.value = 'settings';
     };
 
+    const openDevicesView = (): void => {
+      currentView.value = 'devices';
+      void syncEngine
+        .getStatusSnapshot()
+        .then(status => {
+          syncStatus.value = status;
+        })
+        .catch(() => {});
+    };
+
+    const activeTimerCount = computed(() =>
+      allTimersSummary.value.filter(
+        t => (t.state === 'running' || t.state === 'paused') &&
+          (t.state !== 'running' || timerService.computeRemainingMs(t, timerNowTick.value) > 0),
+      ).length,
+    );
+
+    const finishedTimersList = computed(() =>
+      allTimersSummary.value.filter(
+        t => t.state === 'completed' ||
+          (t.state === 'running' && timerService.computeRemainingMs(t, timerNowTick.value) === 0),
+      ),
+    );
+
+    const finishedTimerCount = computed(() => finishedTimersList.value.length);
+
+    const finishedTimersBannerText = computed(() => {
+      const list = finishedTimersList.value;
+      if (list.length === 0) return '';
+      if (list.length === 1) return list[0].title;
+      return `${list[0].title} und ${list.length - 1} weitere`;
+    });
+
+    const refreshTimerSummary = async (): Promise<void> => {
+      try {
+        timerNowTick.value = Date.now();
+        allTimersSummary.value = await timerService.listTimers({
+          includeFinished: true,
+          nowMs: timerNowTick.value,
+        });
+      } catch {
+        // DB evtl. noch nicht initialisiert
+      }
+    };
+
+    const acknowledgeGlobalFinishedTimer = async (timerId: string): Promise<void> => {
+      await timerService.deleteTimer(timerId);
+      timerRefreshToken.value += 1;
+      await refreshTimerSummary();
+    };
+
+    const openTimersView = (recipeId?: string | null): void => {
+      if (currentView.value !== 'timers') {
+        previousViewBeforeTimers.value = currentView.value;
+      }
+      timerPrefillRecipeId.value = recipeId ?? null;
+      currentView.value = 'timers';
+      familyError.value = null;
+      familySuccess.value = null;
+      archiveRestoreConfirmId.value = null;
+      void refreshTimerSummary();
+    };
+
+    const startTimerForRecipe = (recipe: Recipe): void => {
+      closeDetail();
+      openTimersView(recipe.id);
+    };
+
+    const openRecipeFromTimer = (recipeId: string): void => {
+      void openRecipeById(recipeId);
+    };
+
     const openMoreSubView = (target: MoreTargetView): void => {
       switch (target) {
+        case 'timers':
+          openTimersView();
+          break;
         case 'family':
           openFamilyView();
           break;
@@ -3627,13 +3795,35 @@ export default defineComponent({
         case 'backup':
           openBackupView();
           break;
+        case 'devices':
+          openDevicesView();
+          break;
         case 'settings':
           openDisplaySettingsView();
           break;
       }
     };
 
+    const handleSyncedDataRefresh = async (): Promise<void> => {
+      await loadRecipes();
+      await loadFamilyMembers();
+      await loadCookingHistory();
+      await loadWeekTemplates();
+      await loadWeeklyPlan(weeklyWeekStartDate.value || getCurrentLocalDateIso());
+      await pantryViewRef.value?.refreshData();
+      timerRefreshToken.value += 1;
+      void refreshTimerSummary();
+      void syncMealRemindersFromDatabase();
+      void syncEngine
+        .getStatusSnapshot()
+        .then(status => {
+          syncStatus.value = status;
+        })
+        .catch(() => {});
+    };
+
     const handleBackupRestored = async (): Promise<void> => {
+      await syncTracking.ensurePreSyncBaseline().catch(() => {});
       await loadRecipes();
       await loadFamilyMembers();
       await loadCookingHistory();
@@ -3641,7 +3831,15 @@ export default defineComponent({
       weeklyWeekStartDate.value = getCurrentMondayIso();
       await loadWeeklyPlan(getCurrentLocalDateIso());
       await pantryViewRef.value?.refreshData();
+      timerRefreshToken.value += 1;
+      void refreshTimerSummary();
       void syncMealRemindersFromDatabase();
+      void syncEngine
+        .getStatusSnapshot()
+        .then(status => {
+          syncStatus.value = status;
+        })
+        .catch(() => {});
     };
 
     const goHome = (): void => {
@@ -5815,9 +6013,21 @@ export default defineComponent({
       if (
         currentView.value === 'family' ||
         currentView.value === 'backup' ||
+        currentView.value === 'devices' ||
         currentView.value === 'settings'
       ) {
         openMoreView();
+        return;
+      }
+
+      if (currentView.value === 'timers') {
+        timerPrefillRecipeId.value = null;
+        const backTarget = previousViewBeforeTimers.value;
+        if (backTarget && backTarget !== 'timers') {
+          currentView.value = backTarget;
+        } else {
+          goHome();
+        }
         return;
       }
 
@@ -5978,6 +6188,8 @@ export default defineComponent({
       if (isActive) {
         void runAutomaticDayClose();
         scheduleAutomaticDayClose();
+        void refreshTimerSummary();
+        void syncEngine.startSyncRuntime().catch(() => {});
       } else {
         clearAutomaticDayCloseTimer();
       }
@@ -6077,6 +6289,11 @@ export default defineComponent({
       }
     };
 
+    let unsubscribeSyncStatus: (() => void) | null = null;
+    let unsubscribeDataSynced: (() => void) | null = null;
+    let globalTimerTickHandle: number | null = null;
+    let globalAutoFinishBusy = false;
+
     onUnmounted(() => {
       document.removeEventListener('focusin', handleDocumentFocusIn);
       document.removeEventListener('focusout', handleDocumentFocusOut);
@@ -6100,6 +6317,20 @@ export default defineComponent({
         void appStateListenerHandle.remove();
       }
 
+      if (unsubscribeSyncStatus) {
+        unsubscribeSyncStatus();
+        unsubscribeSyncStatus = null;
+      }
+      if (unsubscribeDataSynced) {
+        unsubscribeDataSynced();
+        unsubscribeDataSynced = null;
+      }
+      if (globalTimerTickHandle !== null) {
+        window.clearInterval(globalTimerTickHandle);
+        globalTimerTickHandle = null;
+      }
+      void syncEngine.stopSyncRuntime();
+
       automaticDayCloseActive = false;
       clearAutomaticDayCloseTimer();
     });
@@ -6115,8 +6346,25 @@ export default defineComponent({
 
       void loadRecipes();
       void loadCookingHistory();
+      void refreshTimerSummary();
       weeklyWeekStartDate.value = getCurrentMondayIso();
       void loadWeeklyPlan(getCurrentLocalDateIso());
+
+      globalTimerTickHandle = window.setInterval(() => {
+        const hasRunning = allTimersSummary.value.some(t => t.state === 'running');
+        if (!hasRunning) return;
+        const now = Date.now();
+        timerNowTick.value = now;
+        const anyExpired = allTimersSummary.value.some(
+          t => t.state === 'running' && timerService.computeRemainingMs(t, now) === 0,
+        );
+        if (anyExpired && !globalAutoFinishBusy) {
+          globalAutoFinishBusy = true;
+          void refreshTimerSummary().finally(() => {
+            globalAutoFinishBusy = false;
+          });
+        }
+      }, 1000);
 
       // Verpasste Tagesabschlüsse beim Öffnen nachholen und Erinnerungen abgleichen.
       void runAutomaticDayClose().finally(() => {
@@ -6125,11 +6373,37 @@ export default defineComponent({
 
       // Den nächsten lokalen Tageswechsel überwachen.
       scheduleAutomaticDayClose();
+
+      unsubscribeSyncStatus = syncEngine.onStatusChange(status => {
+        syncStatus.value = status;
+      });
+      unsubscribeDataSynced = syncEngine.onDataSynced(() => {
+        void handleSyncedDataRefresh();
+      });
+      void syncEngine
+        .startSyncRuntime()
+        .then(() => syncEngine.getStatusSnapshot())
+        .then(status => {
+          syncStatus.value = status;
+        })
+        .catch(() => {});
     });
 
     return {
       currentView,
       pantryViewRef,
+      syncStatus,
+      timerRefreshToken,
+      timerPrefillRecipeId,
+      activeTimerCount,
+      finishedTimerCount,
+      finishedTimersList,
+      finishedTimersBannerText,
+      refreshTimerSummary,
+      acknowledgeGlobalFinishedTimer,
+      openTimersView,
+      startTimerForRecipe,
+      openRecipeFromTimer,
       showBottomNav,
       navigateFromBottomBar,
       goHome,
@@ -6140,6 +6414,8 @@ export default defineComponent({
       openPantryView,
       openMoreView,
       openMoreSubView,
+      openDevicesView,
+      handleSyncedDataRefresh,
       handleBackupRestored,
       captureSharedPhoto,
       selectSharedPhoto,
@@ -6780,5 +7056,43 @@ export default defineComponent({
   .home-recipe-card-body strong {
     font-size: 0.94rem;
   }
+}
+
+.global-timer-finished-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  max-width: var(--container-max);
+  margin: 0 auto var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  border: 2px solid var(--color-accent);
+  background: var(--color-accent-soft);
+  box-shadow: var(--shadow-card);
+}
+
+.global-timer-finished-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.global-timer-finished-copy strong {
+  color: var(--color-accent-text);
+  font-size: var(--text-md);
+}
+
+.global-timer-finished-copy span {
+  color: var(--color-text-primary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.global-timer-finished-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 </style>

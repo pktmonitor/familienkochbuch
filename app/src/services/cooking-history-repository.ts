@@ -1,5 +1,7 @@
 import { DatabaseService } from './database-service';
 import type { StoredMediaAsset } from './media-vault';
+import { SyncTrackingService } from './sync-tracking-service';
+import { makeUuid } from './uuid';
 
 export interface CookingEventOptions {
   cookedAt?: string;
@@ -78,26 +80,7 @@ interface LatestCookedRow {
   cooked_at: string;
 }
 
-function makeUuid(): string {
-  const bytes = new Uint8Array(16);
-  globalThis.crypto.getRandomValues(bytes);
 
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-
-  const hex = Array.from(
-    bytes,
-    value => value.toString(16).padStart(2, '0'),
-  ).join('');
-
-  return [
-    hex.slice(0, 8),
-    hex.slice(8, 12),
-    hex.slice(12, 16),
-    hex.slice(16, 20),
-    hex.slice(20),
-  ].join('-');
-}
 
 function normalizeTimestamp(value?: string): string {
   const date = value === undefined ? new Date() : new Date(value);
@@ -185,6 +168,7 @@ function normalizeServings(
 
 export class CookingHistoryRepository {
   private readonly database = DatabaseService.getInstance();
+  private readonly syncTracking = SyncTrackingService.getInstance();
 
   private async connection() {
     return this.database.getDatabase();
@@ -194,6 +178,7 @@ export class CookingHistoryRepository {
     db: Awaited<ReturnType<DatabaseService['getDatabase']>>,
     asset: StoredMediaAsset,
   ): Promise<void> {
+    const now = new Date().toISOString();
     await db.run(
       `INSERT OR IGNORE INTO media_assets (
         id, relative_path, mime_type, byte_size,
@@ -206,10 +191,21 @@ export class CookingHistoryRepository {
         asset.byteSize,
         asset.sha256,
         asset.encryptionVersion,
-        new Date().toISOString(),
+        now,
       ],
       false,
     );
+    if (asset.plainSha256) {
+      await db.run(
+        `UPDATE media_assets SET plain_sha256 = ? WHERE id = ?`,
+        [asset.plainSha256, asset.mediaId],
+        false,
+      );
+    }
+    await this.syncTracking.recordMediaAssetSnapshot(db, {
+      ...asset,
+      createdAt: now,
+    });
   }
 
   /**
@@ -291,6 +287,8 @@ export class CookingHistoryRepository {
         false,
       );
 
+      await this.syncTracking.recordCookingEventSnapshot(db, eventId);
+      await this.syncTracking.recordPlannedItemSnapshot(db, item.id);
       await db.commitTransaction();
       return eventId;
     } catch (error) {
@@ -341,6 +339,8 @@ export class CookingHistoryRepository {
       }
 
       const now = new Date().toISOString();
+      const syncedEventIds: string[] = [];
+      const syncedPlannedItemIds: string[] = [];
 
       for (const item of items) {
         const cookedAt = getLocalDayEndIso(item.plan_date);
@@ -382,6 +382,8 @@ export class CookingHistoryRepository {
           );
         }
 
+        syncedEventIds.push(linkedEvent.id);
+
         if (item.status === 'planned') {
           await db.run(
             `UPDATE planned_items
@@ -390,7 +392,15 @@ export class CookingHistoryRepository {
             [now, item.id],
             false,
           );
+          syncedPlannedItemIds.push(item.id);
         }
+      }
+
+      for (const evId of syncedEventIds) {
+        await this.syncTracking.recordCookingEventSnapshot(db, evId);
+      }
+      for (const piId of syncedPlannedItemIds) {
+        await this.syncTracking.recordPlannedItemSnapshot(db, piId);
       }
 
       await db.commitTransaction();
@@ -465,6 +475,8 @@ export class CookingHistoryRepository {
         false,
       );
 
+      await this.syncTracking.recordCookingEventDelete(db, event.id);
+      await this.syncTracking.recordPlannedItemSnapshot(db, plannedItemId);
       await db.commitTransaction();
       return 'restored';
     } catch (error) {
@@ -520,6 +532,7 @@ export class CookingHistoryRepository {
           ],
           false,
         );
+        await this.syncTracking.recordCookingEventSnapshot(db, id);
         await db.commitTransaction();
         return id;
       } catch (error) {
@@ -545,6 +558,7 @@ export class CookingHistoryRepository {
         now,
       ],
     );
+    await this.syncTracking.recordCookingEventSnapshot(db, id);
 
     return id;
   }
@@ -629,6 +643,7 @@ export class CookingHistoryRepository {
         );
       }
 
+      await this.syncTracking.recordCookingEventSnapshot(db, eventId);
       await db.commitTransaction();
       return true;
     } catch (error) {
@@ -679,6 +694,7 @@ export class CookingHistoryRepository {
         false,
       );
 
+      await this.syncTracking.recordCookingEventDelete(db, eventId);
       await db.commitTransaction();
       return true;
     } catch (error) {

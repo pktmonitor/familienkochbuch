@@ -92,7 +92,7 @@ Optionale personenbezogene Bereiche standardmäßig nicht ungefragt mitexportier
 
 ## 9. Datenschutz beim Teilen
 
-Die App selbst benötigt keine Internetberechtigung. Wählt der Nutzer jedoch eine Online-App im Android-Teilen-Menü, wird die Datei über diesen Dienst versendet. Für möglichst lokale Übergabe USB oder Offline-Dateiübertragung nutzen.
+Für das manuelle Teilen einer `.kochbuch`-Datei nutzt die App keine Cloud-Dienste; direkte Synchronisierung zwischen Familiengeräten erfolgt ausschließlich im selben lokalen WLAN. Wählt der Nutzer beim manuellen Export jedoch eine Online-App im Android-Teilen-Menü, wird die Datei über diesen Drittdienst versendet. Für möglichst lokale Übergabe direkt die WLAN-Synchronisierung, USB oder Offline-Dateiübertragung nutzen.
 
 
 ## 10. Android-Systembackups

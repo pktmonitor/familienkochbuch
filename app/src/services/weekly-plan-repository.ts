@@ -1,5 +1,7 @@
 import { DatabaseService } from './database-service';
 import type { ShuffleProposalKey } from './shuffle-service';
+import { SyncTrackingService } from './sync-tracking-service';
+import { makeUuid } from './uuid';
 
 export type PlanSlot = 'soup' | 'main' | 'side';
 export type PlannedItemStatus = 'planned' | 'cooked';
@@ -70,30 +72,7 @@ interface ShuffleConfirmationRow {
   proposal_key: ShuffleProposalKey;
 }
 
-function makeId(): string {
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
-}
-
-function makeUuid(): string {
-  const bytes = new Uint8Array(16);
-  globalThis.crypto.getRandomValues(bytes);
-
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-
-  const hex = Array.from(
-    bytes,
-    value => value.toString(16).padStart(2, '0'),
-  ).join('');
-
-  return [
-    hex.slice(0, 8),
-    hex.slice(8, 12),
-    hex.slice(12, 16),
-    hex.slice(16, 20),
-    hex.slice(20),
-  ].join('-');
-}
+export {};
 
 function parseIsoDate(value: string): Date {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -133,6 +112,7 @@ const SLOT_ORDER_SQL =
 
 export class WeeklyPlanRepository {
   private readonly database = DatabaseService.getInstance();
+  private readonly syncTracking = SyncTrackingService.getInstance();
 
   private async connection() {
     return this.database.getDatabase();
@@ -163,7 +143,7 @@ export class WeeklyPlanRepository {
         return existingId.id;
       }
 
-      const planId = makeId();
+      const planId = makeUuid();
       const now = new Date().toISOString();
 
       await db.run(
@@ -180,7 +160,7 @@ export class WeeklyPlanRepository {
 
       for (let dayIndex = 0; dayIndex < 7; dayIndex += 1) {
         const planDate = addDays(monday, dayIndex);
-        const planDayId = makeId();
+        const planDayId = makeUuid();
 
         await db.run(
           `INSERT INTO weekly_plan_days (id, plan_id, plan_date)
@@ -193,11 +173,12 @@ export class WeeklyPlanRepository {
             `INSERT INTO weekly_plan_attendees
              (id, plan_day_id, member_id)
              VALUES (?, ?, ?)`,
-            [makeId(), planDayId, member.id],
+            [makeUuid(), planDayId, member.id],
            false);
         }
       }
 
+      await this.syncTracking.recordWeeklyPlanSnapshot(db, planId);
       await db.commitTransaction();
       return planId;
     } catch (error) {
@@ -347,7 +328,7 @@ export class WeeklyPlanRepository {
           `INSERT INTO weekly_plan_attendees
            (id, plan_day_id, member_id)
            VALUES (?, ?, ?)`,
-          [makeId(), day.id, memberId],
+          [makeUuid(), day.id, memberId],
          false);
       }
 
@@ -356,6 +337,7 @@ export class WeeklyPlanRepository {
         [new Date().toISOString(), planId],
        false);
 
+      await this.syncTracking.recordWeeklyPlanSnapshot(db, planId);
       await db.commitTransaction();
     } catch (error) {
       await db.rollbackTransaction();
@@ -441,7 +423,7 @@ export class WeeklyPlanRepository {
           [planId, recipeId, servings, now, itemId],
          false);
       } else {
-        itemId = makeId();
+        itemId = makeUuid();
 
         await db.run(
           `INSERT INTO planned_items
@@ -465,7 +447,7 @@ export class WeeklyPlanRepository {
           `INSERT INTO planned_item_attendees
            (id, planned_item_id, member_id)
            VALUES (?, ?, ?)`,
-          [makeId(), itemId, memberId],
+          [makeUuid(), itemId, memberId],
           false,
         );
       }
@@ -476,6 +458,7 @@ export class WeeklyPlanRepository {
         false,
       );
 
+      await this.syncTracking.recordPlannedItemSnapshot(db, itemId);
       await db.commitTransaction();
       return itemId;
     } catch (error) {
@@ -589,13 +572,18 @@ export class WeeklyPlanRepository {
         );
       }
 
+      let replacedIds: string[] = [];
       if (replaceExistingPlanned) {
+        replacedIds = await this.syncTracking.findPlannedItemIdsForDate(db, planDate);
         await db.run(
           `DELETE FROM planned_items
            WHERE plan_date = ? AND status = 'planned'`,
           [planDate],
           false,
         );
+        for (const deletedId of replacedIds) {
+          await this.syncTracking.recordPlannedItemDelete(db, deletedId);
+        }
       }
 
       const now = new Date().toISOString();
@@ -685,6 +673,15 @@ export class WeeklyPlanRepository {
         false,
       );
 
+      for (const savedId of Object.values(savedItems)) {
+        if (savedId) {
+          await this.syncTracking.recordPlannedItemSnapshot(db, savedId);
+        }
+      }
+      if (confirmedProposalKey !== undefined) {
+        await this.syncTracking.recordWeeklyPlanSnapshot(db, planId);
+      }
+
       await db.commitTransaction();
       return savedItems;
     } catch (error) {
@@ -716,6 +713,8 @@ export class WeeklyPlanRepository {
           `UPDATE weekly_plans SET updated_at = ? WHERE id = ?`,
           [new Date().toISOString(), item.plan_id],
          false);
+
+        await this.syncTracking.recordPlannedItemDelete(db, itemId);
       }
 
       await db.commitTransaction();

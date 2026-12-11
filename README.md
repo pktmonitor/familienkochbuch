@@ -1,6 +1,6 @@
 # Familienkochbuch
 
-Ein vollständig offline arbeitendes digitales Familienkochbuch für Android (mit lokalem Web-Preview-Modus) zur Verwaltung von Rezepten, Familienvorlieben, Wochenplanung, Vorräten, Kochhistorie und verschlüsselten Backups.
+Ein lokales, offline-first arbeitendes digitales Familienkochbuch für Android (mit lokalem Web-Preview-Modus) zur Verwaltung von Rezepten, Familienvorlieben, Wochenplanung, Vorräten, Kochhistorie und verschlüsselten Backups – erweitert um dezentrale Peer-to-Peer-Synchronisierung im selben lokalen WLAN sowie gemeinsame Essens-Timer.
 
 ## Funktionen
 
@@ -20,6 +20,7 @@ Ein vollständig offline arbeitendes digitales Familienkochbuch für Android (mi
 - **Kochhistorie & Statistiken**: Monats-, Wochen- und Tageskalender, globale Suche, manuelles Nachtragen und Bearbeiten (inkl. Person und Kochfoto) sowie Auswertungen zu tatsächlichen Kochvorgängen (Top 10, Monats- & 12-Monats-Übersicht, Kategorien, lange nicht oder noch nie gekochte Rezepte).
 - **Verschlüsseltes Backup & Teilen (`.kochbuch`)**: Passwortgeschütztes Komplettbackup und Teilen einzelner Rezepte mit Vorschau und Konfliktprüfung beim Import.
 - **Darstellung & lokale Erinnerungen**: Umschaltbares helles/dunkles Design, anpassbare Schrift-, Bild- und Kartengrößen sowie optionale lokale Android-Essensplan-Erinnerungen.
+- **Dezentrale WLAN-Synchronisierung & gemeinsame Essens-Timer**: Direkter, Ende-zu-Ende-verschlüsselter P2P-Abgleich (`mTLS` + `AES-256-GCM`) im selben lokalen WLAN per bidirektionaler QR-Code-Aufnahme (ohne Cloud, Relay-Server oder Konten) inkl. Gerätewiderruf & Schlüsselrotation sowie gemeinsame Essens-Timer mit unabhängigem lokalem Countdown und nativen Benachrichtigungen je Gerät.
 
 ## Technologien
 
@@ -27,15 +28,16 @@ Ein vollständig offline arbeitendes digitales Familienkochbuch für Android (mi
 - Vite & Vitest
 - Capacitor (Android)
 - SQLite / SQLCipher (auf Android) sowie `sql.js` im lokalen Web-Preview-Modus
-- Natives Android-Java-Plugin für verschlüsselten Medienspeicher (`MediaVaultPlugin`) und lokale Benachrichtigungen (`MealReminderPlugin`)
+- Natives Android-Java-Stack: `MediaVaultPlugin`, `MealReminderPlugin`, `LanSyncPlugin` (`NsdManager` + `AndroidKeyStore` + Wi-Fi-gebundenes mTLS), `SharedTimerPlugin` & `TimerForegroundService`
+- Offline-QR-Code-Erzeugung & -Auswertung (`qrcode`, `jsqr`)
 
 ## Projektstruktur
 
 - `app/` – Vue-/Capacitor-Anwendung
-- `app/src/components/` – modulare UI-Komponenten (Ansichten, Karten, Modale, Navigation)
-- `app/src/services/` – Datenbankzugriff, Repositories, Backup/Crypto, PDF-Export, Shuffle, Statistiken und Parser
+- `app/src/components/` – modulare UI-Komponenten (Ansichten, Karten, Modale, Navigation inkl. Sync & Timer)
+- `app/src/services/` – Datenbankzugriff (Schema v13), Repositories, Backup/Crypto, PDF-Export, Shuffle, Statistiken, Pairing, Sync-Engine und Timer-Service
 - `app/src/styles/` – Designsystem-Tokens (`tokens.css`) und globales Styling
-- `app/android/` – natives Android-Projekt inkl. `MediaVaultPlugin` und `MealReminderPlugin`
+- `app/android/` – natives Android-Projekt inkl. `MediaVaultPlugin`, `MealReminderPlugin`, `LanSyncPlugin`, `LanIdentityKeyStore`, `SharedTimerPlugin` und `TimerForegroundService`
 - `docs/` – technische und fachliche Dokumentation
 - `templates/` – Entwicklungsvorlagen
 - `AGENTS.md` – Arbeitsanweisungen für Coding-Agenten
@@ -67,11 +69,12 @@ Die APK liegt anschließend unter:
 
 Private Signaturschlüssel gehören nicht in dieses Repository.
 
-## Datenschutz & Offline-Betrieb
+## Datenschutz & lokaler Betrieb
 
-- Die App arbeitet vollständig offline ohne eigene Server, Cloud-Dienste, Tracking oder Telemetrie.
-- Im `AndroidManifest.xml` ist `android.permission.INTERNET` per `tools:node="remove"` deaktiviert und `android:allowBackup="false"` gesetzt.
-- Auf Android werden Daten lokal in SQLCipher gespeichert, Fotos separat über das `MediaVaultPlugin` (AES-GCM mit Android Keystore) verschlüsselt abgelegt und `.kochbuch`-Archive mit PBKDF2-SHA-256 + AES-256-GCM geschützt.
+- Die App arbeitet offline-first ohne Cloudserver, externe Synchronisierungsdienste, Relay-Server, Benutzerkonten, Tracking oder Telemetrie.
+- Netzwerkkommunikation findet ausschließlich direkt per Peer-to-Peer (`_famkochbuch._tcp.` mDNS/Android NSD + TLS/mTLS + AES-256-GCM) innerhalb desselben lokalen WLANs statt. Ausgehende Sockets werden hart an `NetworkCapabilities.TRANSPORT_WIFI` gebunden; öffentliche IP-Adressen sowie Übertragungen über Mobilfunk werden abgewiesen.
+- `app/android/app/src/main/AndroidManifest.xml` deklariert ausschließlich die für den lokalen WLAN-Sync, QR-Scan und Timer-Betrieb benötigten Berechtigungen (`INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`, `ACCESS_LOCAL_NETWORK`, `CAMERA`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, `SCHEDULE_EXACT_ALARM`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`).
+- Auf Android werden Daten lokal in SQLCipher gespeichert, Fotos separat über das `MediaVaultPlugin` (AES-GCM mit `AndroidKeyStore`) verschlüsselt abgelegt und `.kochbuch`-Archive mit PBKDF2-SHA-256 + AES-256-GCM geschützt; `android:allowBackup="false"` bleibt aktiv und `backup_rules.xml` / `data_extraction_rules.xml` schließen sämtliche Domains aus.
 
 ## Projektstatus
 

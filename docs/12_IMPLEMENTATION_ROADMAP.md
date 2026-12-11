@@ -19,7 +19,7 @@ Diese Roadmap beschreibt die Reihenfolge. Ziel bleibt der gesamte definierte Umf
 - Android-App im Emulator und auf echtem Gerät starten.
 - SQLite-Plugin-Kandidaten testen.
 - Daten speichern, App schließen, neu starten, Daten wieder lesen.
-- App-Manifest prüfen: keine INTERNET-Berechtigung.
+- App-Manifest prüfen: keine unerwarteten Berechtigungen (nur lokale Offline-/WLAN-Ziele gemäß Freigabe).
 - Dateispeicherung und Fotoauswahl testen.
 - SQLCipher- und Keystore-Prototyp evaluieren.
 
@@ -91,11 +91,26 @@ Diese Roadmap beschreibt die Reihenfolge. Ziel bleibt der gesamte definierte Umf
 
 - Migrationstest über Versionen.
 - Update der installierten APK.
-- Offline-/Manifest-/Backup-Test.
+- Offline-first-, Manifest- und Backup-Test.
 - UI-Tests bei verschiedenen Schrift- und Displaygrößen.
 - Fehlerbehebung und Release-Checkliste.
 
 **Ergebnis:** freigabefähige Version 1.0 APK.
+
+## Phase 9 – Dezentrale WLAN-Synchronisierung und gemeinsame Essens-Timer *(im Quellcode umgesetzt, Zwei-Geräte-Android-Tests offen)*
+
+- Schema-Migration (v12/v13) für UUIDs, Tombstones, Hybrid Logical Clocks, Geräteregister, Outbox/Conflicts und `shared_timers`.
+- Natives Android-Plugin (`LanSyncPlugin`, `LanIdentityKeyStore`) für `NsdManager` (mDNS) und WLAN-gebundenen TLS-mTLS-Peer-Transport.
+- Bidirektionaler QR-Beitritt (Variante A & B über `qrcode`/`jsqr`) und Gerätewiderruf inkl. Schlüsselrotation & Epochen-Abgleich.
+- Mesh-Delta- und Chunk-basierte Mediensynchronisierung.
+- Gemeinsame Essens-Timer mit `SharedTimerPlugin`, `TimerForegroundService`, `SharedTimerAlarmReceiver` und lokalen Benachrichtigungen je Gerät.
+
+**Ergebnis:** Implementiert in TypeScript/Vue + nativem Android-Java; durch automatisierte Vitest-/Sicherheitstests geprüft, reale Zwei-Geräte-Hardwareprüfung steht noch aus.
+
+## Vorgemerkte spätere Erweiterung *(nicht Teil des aktuellen Sync-/Timer-Umfangs)*
+
+- **Einkaufsliste manuell teilen (`docs/00_SCOPE.md`):** Spätere Übergabe über das Android-Teilen-Menü (WhatsApp, E-Mail, formatierter Text) sowie optionaler Export/Re-Import mit eindeutigen Artikel-IDs, Versionsinformationen und Änderungszusammenführung.
+- **Grenzen:** Keine direkte WhatsApp-/E-Mail-API, keine automatische Nachrichtenüberwachung, kein eigener Server, keine Cloud-Synchronisierung, nur manueller Versand nach Nutzerbestätigung, vollständig entkoppelt vom lokalen WLAN-Sync.
 
 ## Regel für jede Phase
 

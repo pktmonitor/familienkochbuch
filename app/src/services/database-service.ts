@@ -7,7 +7,7 @@ import {
 import { WebSQLiteConnection } from './web-sqlite-connection';
 
 const DATABASE_NAME = 'familienkochbuch';
-const DATABASE_VERSION = 11;
+const DATABASE_VERSION = 13;
 
 const MEDIA_ASSETS_SCHEMA = `
   CREATE TABLE IF NOT EXISTS media_assets (
@@ -16,6 +16,7 @@ const MEDIA_ASSETS_SCHEMA = `
     mime_type TEXT NOT NULL,
     byte_size INTEGER NOT NULL,
     sha256 TEXT NOT NULL,
+    plain_sha256 TEXT,
     encryption_version INTEGER NOT NULL,
     created_at TEXT NOT NULL
   );
@@ -279,6 +280,217 @@ const PLANNED_ITEM_ATTENDEES_BACKFILL = `
     ON attendee.plan_day_id = day.id;
 `;
 
+const SYNC_GROUPS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS sync_groups (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+    epoch INTEGER NOT NULL DEFAULT 1,
+    created_by_device_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+`;
+
+const SYNC_DEVICE_IDENTITY_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS sync_device_identity (
+    id TEXT PRIMARY KEY NOT NULL CHECK (id = 'local'),
+    device_id TEXT NOT NULL UNIQUE,
+    device_name TEXT NOT NULL CHECK (length(trim(device_name)) > 0),
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    spki_sha256 TEXT NOT NULL DEFAULT '',
+    public_key_b64 TEXT NOT NULL DEFAULT '',
+    cert_pem TEXT NOT NULL DEFAULT '',
+    group_id TEXT,
+    sync_enabled INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+`;
+
+const SYNC_DEVICES_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS sync_devices (
+    device_id TEXT PRIMARY KEY NOT NULL,
+    group_id TEXT NOT NULL,
+    device_name TEXT NOT NULL CHECK (length(trim(device_name)) > 0),
+    role TEXT NOT NULL CHECK (role IN ('primary', 'member')),
+    permissions_json TEXT NOT NULL,
+    spki_sha256 TEXT NOT NULL,
+    public_key_b64 TEXT NOT NULL,
+    cert_pem TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL CHECK (status IN ('active', 'revoked')),
+    added_at_hlc TEXT NOT NULL,
+    added_by_device_id TEXT NOT NULL,
+    revoked_at_hlc TEXT,
+    revoked_by_device_id TEXT,
+    signature_b64 TEXT NOT NULL DEFAULT '',
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+`;
+
+const SYNC_GROUP_MEMBERSHIPS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS sync_group_memberships (
+    id TEXT PRIMARY KEY NOT NULL,
+    group_id TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('primary', 'member')),
+    permissions_json TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('active', 'revoked')),
+    epoch INTEGER NOT NULL DEFAULT 1,
+    updated_at_hlc TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (group_id, device_id)
+  );
+`;
+
+const SYNC_PEER_WATERMARKS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS sync_peer_watermarks (
+    peer_device_id TEXT NOT NULL,
+    origin_device_id TEXT NOT NULL,
+    last_acked_seq INTEGER NOT NULL DEFAULT 0,
+    last_sync_at TEXT,
+    last_status TEXT,
+    last_error TEXT,
+    PRIMARY KEY (peer_device_id, origin_device_id)
+  );
+`;
+
+const SYNC_STATE_KV_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS sync_state_kv (
+    key TEXT PRIMARY KEY NOT NULL,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+`;
+
+const SYNC_ENTITY_META_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS sync_entity_meta (
+    entity_type TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    updated_by_device_id TEXT NOT NULL,
+    hlc_ts TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    sync_status TEXT NOT NULL DEFAULT 'pending'
+      CHECK (sync_status IN ('pending', 'in_flight', 'synced', 'conflict')),
+    deleted_at TEXT,
+    PRIMARY KEY (entity_type, entity_id)
+  );
+`;
+
+const SYNC_ENTITY_META_STATUS_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_sync_entity_meta_status
+  ON sync_entity_meta(sync_status, entity_type);
+`;
+
+const SYNC_OUTBOX_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS sync_outbox (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id TEXT NOT NULL UNIQUE,
+    origin_device_id TEXT NOT NULL,
+    origin_seq INTEGER NOT NULL,
+    hlc_ts TEXT NOT NULL,
+    entity_type TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    operation TEXT NOT NULL CHECK (operation IN ('upsert', 'delete')),
+    version INTEGER NOT NULL DEFAULT 1,
+    payload_json TEXT NOT NULL,
+    sync_status TEXT NOT NULL DEFAULT 'pending'
+      CHECK (sync_status IN ('pending', 'in_flight', 'acked', 'failed')),
+    retry_count INTEGER NOT NULL DEFAULT 0,
+    last_attempt_at TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (origin_device_id, origin_seq)
+  );
+`;
+
+const SYNC_OUTBOX_STATUS_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_sync_outbox_status_seq
+  ON sync_outbox(sync_status, origin_device_id, origin_seq);
+`;
+
+const SYNC_TOMBSTONES_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS sync_tombstones (
+    entity_type TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    deleted_at TEXT NOT NULL,
+    deleted_hlc TEXT NOT NULL,
+    origin_device_id TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (entity_type, entity_id)
+  );
+`;
+
+const SYNC_APPLIED_EVENTS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS sync_applied_events (
+    event_id TEXT PRIMARY KEY NOT NULL,
+    origin_device_id TEXT NOT NULL,
+    origin_seq INTEGER NOT NULL,
+    applied_at TEXT NOT NULL,
+    UNIQUE (origin_device_id, origin_seq)
+  );
+`;
+
+const SYNC_CONFLICTS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS sync_conflicts (
+    id TEXT PRIMARY KEY NOT NULL,
+    entity_type TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    local_snapshot_json TEXT NOT NULL,
+    remote_snapshot_json TEXT NOT NULL,
+    winner TEXT NOT NULL CHECK (winner IN ('local', 'remote', 'merged')),
+    local_hlc TEXT NOT NULL,
+    remote_hlc TEXT NOT NULL,
+    local_device_id TEXT NOT NULL,
+    remote_device_id TEXT NOT NULL,
+    resolved INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+`;
+
+const SHARED_TIMERS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS shared_timers (
+    id TEXT PRIMARY KEY NOT NULL,
+    title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+    recipe_id TEXT,
+    planned_item_id TEXT,
+    duration_ms INTEGER NOT NULL CHECK (duration_ms > 0),
+    remaining_ms INTEGER NOT NULL CHECK (remaining_ms >= 0),
+    state TEXT NOT NULL CHECK (state IN ('running', 'paused', 'completed', 'cancelled')),
+    started_at TEXT NOT NULL DEFAULT '',
+    target_finished_at TEXT,
+    paused_at TEXT,
+    completed_at TEXT,
+    completion_source TEXT CHECK (completion_source IS NULL OR completion_source IN ('auto', 'manual')),
+    anchor_hlc TEXT NOT NULL,
+    created_by_device_id TEXT NOT NULL DEFAULT '',
+    updated_by_device_id TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+`;
+
+const SYNC_MEDIA_TRANSFERS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS sync_media_transfers (
+    media_id TEXT PRIMARY KEY NOT NULL,
+    peer_device_id TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    total_bytes INTEGER NOT NULL,
+    received_bytes INTEGER NOT NULL DEFAULT 0,
+    chunk_size INTEGER NOT NULL,
+    chunks_received_json TEXT NOT NULL DEFAULT '[]',
+    temp_file_token TEXT,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'in_progress', 'completed', 'failed')),
+    updated_at TEXT NOT NULL
+  );
+`;
+
 export class DatabaseService {
   private static instance: DatabaseService;
   private readonly sqlite = new SQLiteConnection(CapacitorSQLite);
@@ -347,9 +559,23 @@ export class DatabaseService {
       throw new Error('SQLCipher ist nicht aktiviert.');
     }
 
-    const secret = await this.sqlite.isSecretStored();
+    let secret = await this.sqlite.isSecretStored();
     if (secret.result !== true) {
-      throw new Error('Der vorhandene Datenbankschlüssel fehlt.');
+      const dbExists = await this.sqlite.isDatabase(DATABASE_NAME);
+      if (dbExists.result === true) {
+        throw new Error('Der vorhandene Datenbankschlüssel fehlt.');
+      }
+
+      const key = new Uint8Array(32);
+      globalThis.crypto.getRandomValues(key);
+      const keyString = Array.from(key)
+        .map(byte => byte.toString(16).padStart(2, '0'))
+        .join('');
+      await this.sqlite.setEncryptionSecret(keyString);
+      secret = await this.sqlite.isSecretStored();
+      if (secret.result !== true) {
+        throw new Error('Der vorhandene Datenbankschlüssel fehlt.');
+      }
     }
 
     // Migration vor createConnection registrieren.
@@ -417,6 +643,37 @@ export class DatabaseService {
           WEEK_TEMPLATES_SCHEMA,
           WEEK_TEMPLATE_ITEMS_SCHEMA,
           WEEK_TEMPLATE_ITEMS_INDEX,
+        ],
+      },
+      {
+        toVersion: 12,
+        statements: [
+          SYNC_GROUPS_SCHEMA,
+          SYNC_DEVICE_IDENTITY_SCHEMA,
+          SYNC_DEVICES_SCHEMA,
+          SYNC_GROUP_MEMBERSHIPS_SCHEMA,
+          SYNC_PEER_WATERMARKS_SCHEMA,
+          SYNC_STATE_KV_SCHEMA,
+          SYNC_ENTITY_META_SCHEMA,
+          SYNC_ENTITY_META_STATUS_INDEX,
+          SYNC_OUTBOX_SCHEMA,
+          SYNC_OUTBOX_STATUS_INDEX,
+          SYNC_TOMBSTONES_SCHEMA,
+          SYNC_APPLIED_EVENTS_SCHEMA,
+          SYNC_CONFLICTS_SCHEMA,
+          SHARED_TIMERS_SCHEMA,
+          SYNC_MEDIA_TRANSFERS_SCHEMA,
+        ],
+      },
+      {
+        toVersion: 13,
+        statements: [
+          `ALTER TABLE shared_timers ADD COLUMN started_at TEXT NOT NULL DEFAULT '';`,
+          `ALTER TABLE shared_timers ADD COLUMN target_finished_at TEXT;`,
+          `ALTER TABLE shared_timers ADD COLUMN paused_at TEXT;`,
+          `ALTER TABLE shared_timers ADD COLUMN completed_at TEXT;`,
+          `ALTER TABLE shared_timers ADD COLUMN completion_source TEXT CHECK (completion_source IS NULL OR completion_source IN ('auto', 'manual'));`,
+          `ALTER TABLE shared_timers ADD COLUMN created_by_device_id TEXT NOT NULL DEFAULT '';`,
         ],
       },
     ]);
@@ -542,6 +799,21 @@ export class DatabaseService {
     await db.execute(WEEK_TEMPLATES_SCHEMA);
     await db.execute(WEEK_TEMPLATE_ITEMS_SCHEMA);
     await db.execute(WEEK_TEMPLATE_ITEMS_INDEX);
+    await db.execute(SYNC_GROUPS_SCHEMA);
+    await db.execute(SYNC_DEVICE_IDENTITY_SCHEMA);
+    await db.execute(SYNC_DEVICES_SCHEMA);
+    await db.execute(SYNC_GROUP_MEMBERSHIPS_SCHEMA);
+    await db.execute(SYNC_PEER_WATERMARKS_SCHEMA);
+    await db.execute(SYNC_STATE_KV_SCHEMA);
+    await db.execute(SYNC_ENTITY_META_SCHEMA);
+    await db.execute(SYNC_ENTITY_META_STATUS_INDEX);
+    await db.execute(SYNC_OUTBOX_SCHEMA);
+    await db.execute(SYNC_OUTBOX_STATUS_INDEX);
+    await db.execute(SYNC_TOMBSTONES_SCHEMA);
+    await db.execute(SYNC_APPLIED_EVENTS_SCHEMA);
+    await db.execute(SYNC_CONFLICTS_SCHEMA);
+    await db.execute(SHARED_TIMERS_SCHEMA);
+    await db.execute(SYNC_MEDIA_TRANSFERS_SCHEMA);
 
     await db.run(
       `INSERT OR IGNORE INTO schema_migrations
@@ -642,6 +914,60 @@ export class DatabaseService {
       );
     }
 
+    const mediaColumnsResult = await db.query(
+      'PRAGMA table_info(media_assets);'
+    );
+    const mediaColumns = (mediaColumnsResult.values ?? []) as
+      { name?: string }[];
+    const hasPlainSha256 = mediaColumns.some(
+      column => column.name === 'plain_sha256'
+    );
+    if (!hasPlainSha256) {
+      await db.execute(
+        'ALTER TABLE media_assets ADD COLUMN plain_sha256 TEXT;'
+      );
+    }
+
+    const timerColumnsResult = await db.query(
+      'PRAGMA table_info(shared_timers);'
+    );
+    const timerColumns = (timerColumnsResult.values ?? []) as { name?: string }[];
+    const timerColNames = new Set(timerColumns.map(col => col.name).filter(Boolean));
+    if (timerColNames.size > 0) {
+      if (!timerColNames.has('started_at')) {
+        await db.execute("ALTER TABLE shared_timers ADD COLUMN started_at TEXT NOT NULL DEFAULT '';");
+      }
+      if (!timerColNames.has('target_finished_at')) {
+        await db.execute('ALTER TABLE shared_timers ADD COLUMN target_finished_at TEXT;');
+      }
+      if (!timerColNames.has('paused_at')) {
+        await db.execute('ALTER TABLE shared_timers ADD COLUMN paused_at TEXT;');
+      }
+      if (!timerColNames.has('completed_at')) {
+        await db.execute('ALTER TABLE shared_timers ADD COLUMN completed_at TEXT;');
+      }
+      if (!timerColNames.has('completion_source')) {
+        await db.execute(
+          "ALTER TABLE shared_timers ADD COLUMN completion_source TEXT CHECK (completion_source IS NULL OR completion_source IN ('auto', 'manual'));",
+        );
+      }
+      if (!timerColNames.has('created_by_device_id')) {
+        await db.execute("ALTER TABLE shared_timers ADD COLUMN created_by_device_id TEXT NOT NULL DEFAULT '';");
+      }
+
+      if (currentVersion < 13) {
+        await db.execute(`
+          UPDATE shared_timers
+          SET
+            started_at = CASE WHEN trim(started_at) = '' THEN created_at ELSE started_at END,
+            created_by_device_id = CASE WHEN trim(created_by_device_id) = '' THEN updated_by_device_id ELSE created_by_device_id END,
+            paused_at = CASE WHEN state = 'paused' AND paused_at IS NULL THEN updated_at ELSE paused_at END,
+            completed_at = CASE WHEN state = 'completed' AND completed_at IS NULL THEN updated_at ELSE completed_at END
+          WHERE trim(started_at) = '' OR trim(created_by_device_id) = '' OR (state = 'paused' AND paused_at IS NULL) OR (state = 'completed' AND completed_at IS NULL);
+        `);
+      }
+    }
+
     // Der normale createConnection-Pfad setzt die Version über den
     // SQLite-Upgrade-Mechanismus. Bei einer wiederverwendeten Verbindung
     // muss die erfolgreiche Schema-Vorbereitung sie selbst nachziehen.
@@ -710,6 +1036,22 @@ export class DatabaseService {
        (version, name, applied_at) VALUES (?, ?, ?)`,
       [11, 'Add weekly plan templates', new Date().toISOString()]
     );
+
+    await db.run(
+      `INSERT OR IGNORE INTO schema_migrations
+       (version, name, applied_at) VALUES (?, ?, ?)`,
+      [12, 'Add decentralized sync foundation, devices, outbox, tombstones, and timers', new Date().toISOString()]
+    );
+
+    await db.run(
+      `INSERT OR IGNORE INTO schema_migrations
+       (version, name, applied_at) VALUES (?, ?, ?)`,
+      [13, 'Extend shared timers with start, target finish, pause timestamps, and creator device', new Date().toISOString()]
+    );
+  }
+
+  public async runSchemaMigration(db: ISQLiteDBConnection): Promise<void> {
+    await this.prepareSchema(db);
   }
 
   public async getDatabase(): Promise<ISQLiteDBConnection> {

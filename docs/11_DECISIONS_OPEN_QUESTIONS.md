@@ -1,61 +1,47 @@
 # 11 – Entscheidungen und offene Punkte
 
-## 1. Bereits durch Nutzer festgelegt
+## 1. Verbindlich durch Nutzer festgelegt
 
-- Android-App für ein Smartphone (Mutter).
-- Vollständig offline, keine Cloud und kein eigener Server.
-- Lokale Datenhaltung.
-- Familienmitglieder können Daten manuell teilen/importieren/exportieren.
-- Warmes Design als erste Version.
-- Responsive Anpassung an unterschiedliche Displaygrößen.
-- Icon-, Schrift- und Rezeptbildgrößen sollen später einstellbar sein.
-- Wochenplan mit drei sichtbaren Tagen; links/rechts zum Weiterblättern.
-- Hauptmodule: Rezepte, Familie/Vorlieben, Wochenplan, Shuffle, Kochhistorie, Vorrat, Import/Export, Backup und Einstellungen.
-- Kein Kochmodus, keine Allergie-/Unverträglichkeitsverwaltung, keine Bewertungen/Notizen, keine Resteplanung, keine Einkaufsliste.
+- Lokale Android-App (offline-first, lokale SQLite-Datenbank und privater Medienspeicher je Smartphone).
+- Direkte Peer-to-Peer-Synchronisierung ausschließlich im selben lokalen WLAN (keine Cloudserver, keine externen Sync- oder Relay-Server, keine externen APIs/Datenbanken, keine Konten/Registrierungen, keine Übertragung über mobile Daten).
+- Erste Einrichtung erstellt die Familiengruppe; weitere autorisierte Geräte werden gleichberechtigte Teilnehmer ohne dauerhafte Erreichbarkeitspflicht des ersten Geräts.
+- Bidirektionale QR-Code-basierte Geräteaufnahme (Variante A: Bestandsgerät zeigt QR; Variante B: neues Gerät zeigt QR), ohne dauerhafte private Schlüssel oder Datenbankschlüssel im QR-Code.
+- Ende-zu-Ende-verschlüsselte direkte Gerätekommunikation inkl. Gerätewiderruf und Schlüsselrotation.
+- Gemeinsame Essens-Timer mit unabhängigem lokalem Countdown und lokalen Fertig-Benachrichtigungen auf jedem teilnehmenden Gerät.
+- Manuelles `.kochbuch`-Teilen/Import/Export sowie PDF-Export bleiben vollständig erhalten.
+- Hauptmodule: Rezepte, Familie/Vorlieben, Wochenplan, Shuffle, Wochenvorlagen, Kochhistorie/Statistiken, Vorrat, Backup/Import/Export, Einstellungen, (geplant) WLAN-Synchronisierung & gemeinsame Essens-Timer.
+- **Ausdrücklich zurückgestellt:** gemeinsame Einkaufsliste, KI-Funktionen, automatischer Rezeptimport, Barcode-Scanner, Kochmodus (als Schritt-für-Schritt-Ansicht), Mealie-/Tandoor-Integration.
+- **Vorgemerkte spätere Erweiterung (nicht Teil der aktuellen Sync-/Timer-Implementierung):** Manuelles Teilen einer Einkaufsliste über das Android-Teilen-Menü (WhatsApp, E-Mail, formatierter Text, optionaler Dateiaustausch mit Artikel-IDs/Version sowie späterer Import-Merge mit Vorschau). Verbindlich untersagt bleiben direkte WhatsApp-/E-Mail-APIs, automatische Nachrichtenüberwachung, eigene Server und Cloud-Synchronisierung; Versand erfolgt nur nach manueller Auswahl und Bestätigung durch den Benutzer, vollständig unabhängig vom lokalen WLAN-Sync (`docs/00_SCOPE.md`).
+- **Dauerhaft ausgeschlossen:** Allergie-/Unverträglichkeitsverwaltung, Bewertungen/Notizen, Resteplanung, automatischer Vorratsverbrauch, Werbung/Tracking/Telemetrie.
 
-## 2. Technische Vorschläge (noch zu bestätigen)
+## 2. Bestätigter Implementierungsstand (`v1.1.0-beta.1` + Sync/Timer-Ausbau)
 
-| Entscheidung | Vorschlag | Warum / was prüfen? |
+| Entscheidung | Aktueller Stand | Status |
 |---|---|---|
-| UI | Vue 3 + TypeScript + Vite | übersichtlich, modular, gut mit Capacitor kombinierbar |
-| Routing | Vue Router | klare Seitenstruktur |
-| State | Pinia oder schlanke Stores | nicht unnötig komplex machen |
-| App-Hülle | aktuelle stabile Capacitor-Version | Version zum Build-Zeitpunkt festlegen |
-| Datenbank | SQLite | relational und offline |
-| DB-Plugin | community SQLite oder Capawesome SQLite | Kompatibilität, Wartung, SQLCipher, Lizenz prüfen |
-| DB-Verschlüsselung | SQLCipher | Prototyp, Plugin und Lizenzpflichten prüfen |
-| Mediendateien | private lokale Dateien plus separate Verschlüsselung | DB-Verschlüsselung schützt Fotos nicht automatisch |
-| Key Management | Android Keystore | Schlüssel nicht im Code/DB-Klartext speichern |
-| PDF | lokal erzeugtes PDF | kein Online-Dienst |
+| UI | Vue `3.5.47` + TypeScript `6.0.3` + Vite `8.4.2` | Umgesetzt |
+| Navigation & State | Reaktive Ansichtswahl in `App.vue` + Views | Umgesetzt |
+| App-Hülle | Capacitor `8.6.3` (`minSdkVersion 24`, `targetSdkVersion 36`) | Umgesetzt |
+| Datenbank | `@capacitor-community/sqlite` `8.1.1` (Android, Schema v13) / `sql.js` `1.16.0` (Web) | Umgesetzt |
+| DB-Verschlüsselung | SQLCipher aktiviert (`androidIsEncryption: true`) + automatische 256-Bit-Schlüsselerzeugung in `DatabaseService` (`setEncryptionSecret`) | Umgesetzt (Gerätetest offen) |
+| Mediendateien | `MediaVaultPlugin` (`AndroidKeyStore` + AES-256-GCM in `noBackupFilesDir`) + `MediaSyncService` | Umgesetzt (Gerätetest offen) |
+| Erinnerungen | `MealReminderPlugin` (`AlarmManager.setAndAllowWhileIdle` + `MealReminderBootReceiver`) | Umgesetzt |
+| PDF | Lokaler A4-PDF-Export (`pdf-export-service.ts`) | Umgesetzt |
+| LAN-Transport & Discovery | `LanSyncPlugin` (`NsdManager` `_famkochbuch._tcp.`, `TRANSPORT_WIFI`-Bindung, Port `41891`, `LanIdentityKeyStore`) + offline QR (`qrcode` + `jsqr`) | Umgesetzt (Zwei-Geräte-Android-Test offen) |
+| Sync & Konflikte | Dezentrales HLC-/Delta-Mesh über aktive Peers inkl. Tombstones, Konfliktprotokoll, Widerruf & Epochen-Upgrade | Umgesetzt (Gerätetest offen) |
+| Essens-Timer | Synchronisierte Timer-Zustände + `SharedTimerPlugin` / `TimerForegroundService` / `SharedTimerAlarmReceiver` / `SharedTimerBootReceiver` | Umgesetzt (Gerätetest offen) |
 
-## 3. Vor Projektstart zu klären
+## 3. Getroffene technische Festlegungen & verbleibende Hardware-Prüfpunkte
 
-1. Exaktes Smartphone-Modell und Android-Version der Mutter.
-2. Linux-Distribution und Version auf dem Entwicklungs-PC.
-3. Ob das Gerät ausreichend freien Speicher für Fotos und Backups hat.
-4. Ob Kamera-Fotos direkt aus der App aufgenommen werden sollen oder nur Bildauswahl genügt (Vorschlag: beides, wenn zuverlässig).
-5. Standard-Portionszahl für neu angelegte Rezepte (Vorschlag: 4, aber änderbar).
-6. Standard für Shuffle: Zeitraum kürzlich gekochter Gerichte (konfigurierbar; Standardwert erst nach Nutzungstest festlegen).
-7. Familienvorlieben: Standardmäßig alle angelegten Familienmitglieder berücksichtigen oder aktive Auswahl einzelner Personen? Vorschlag: alle Familienmitglieder.
-8. Import von Familienmitgliedern/Vorlieben: standardmäßig optional und vorab nicht automatisch auswählen.
-9. Exakte Regeln zur Löschung eines Rezeptes, wenn Kochhistorie vorhanden ist; historische Einträge sollen erhalten bleiben.
-10. SQLite-Plugin und Verschlüsselungstechnik nach technischem Prototyp auswählen.
+1. **TLS 1.3 / TLS 1.2 bei `minSdkVersion 24`:** `LanSyncPlugin.java` nutzt nativ Plattform-JSSE ohne externes `conscrypt`-Paket: ab API 29 (`Android 10+`) wird **TLS 1.3** erzwungen, auf API 24–28 (`Android 7–9`) wird ausschließlich **TLS 1.2 mit strengen ECDHE-ECDSA-AES-GCM-PFS-Suiten** freigeschaltet. Soll auch auf Android 7–9 TLS 1.3 laufen, müsste später entweder `minSdkVersion` auf `29` angehoben oder `conscrypt-android` gebündelt werden.
+2. **Offline-QR-Erzeugung & -Scan ohne Play Services:** Umgesetzt rein lokal über `qrcode` (Erzeugung) und `jsqr` über Live-Kamerabild/`<canvas>` in `pairing-service.ts`/`SyncDevicesView` ohne Google Play Services oder Internetzugriff.
+3. **SQLCipher-Schlüsselanlage (`DatabaseService`):** Die frühere Lücke auf Neugeräten wurde durch automatische Erzeugung eines 256-Bit-Zufallsschlüssels (`setEncryptionSecret`) vor DB-Öffnung geschlossen (`app/src/services/database-service.ts`).
+4. **Konfliktlösung bei simultanen Wochenplan-Slot-Belegungen & Rezepten:** Gelöst über deterministisches HLC-LWW inkl. Nachverfolgung in `sync_conflicts` (`SyncConflictResolver`), sodass keine Überschreibung stillschweigend verloren geht.
+5. **Rechte für Geräteaufnahme und Widerruf:** Jedes aktive aufgenommene Familiengerät kann gleichberechtigt weitere Geräte aufnehmen (mit SAS-Bestätigung am Bestandsgerät) oder Geräte widerrufen (`epoch = epoch + 1` + Schlüsselrotation + bidirektionale Epochen-Angleichung).
+6. **Zwingende physische Geräte- und APK-Tests (offen):** Native Android-Gradle-Builds (`./gradlew`) sowie Zwei-Geräte-Tests im realen Heim-WLAN (mDNS/Multicast, `TRANSPORT_WIFI`-Bindung bei aktivem Mobilfunk, Live-QR-Kamera-Scan A & B, TLS-mTLS, Gerätewiderruf live, Doze/`AlarmManager`/Reboot-Timer, Update-APK über bestehende Installation) stehen noch auf echter Android-Hardware aus.
 
 ## 4. Risiken und technische Prüfung
 
-- Capacitor-Version und Android-Unterstützung zum Projektstart verifizieren.
-- SQLCipher-Plugin: aktuelle Wartung, Lizenztext und etwaige Export-/Importpflichten prüfen.
-- Foto-Verschlüsselung separat vom Datenbankverschlüsselungspfad planen.
-- Android Auto Backup und Geräte-zu-Geräte-Übertragung separat konfigurieren und auf dem konkreten Gerät testen.
-- Keine Garantie gegen kompromittiertes Betriebssystem/Root/privilegierte Firmware behaupten.
-- 14B-Coding-Modell könnte auf 16 GB VRAM + 16 GB RAM eingeschränkt sein; zunächst 7B quantisiert testen.
-
-## 5. Noch nicht festlegen
-
-- Konkrete npm-Versionen.
-- Exakte Android `compileSdk`/`targetSdk`-Werte.
-- Konkrete SQLCipher-Version.
-- Kryptografische KDF-Parameter.
-- APK-Signaturverfahren/Keystore-Ablageort.
-
-Diese Werte werden beim tatsächlichen Bootstrap gegen aktuelle offizielle Dokumentation und Geräterealität festgelegt.
+- Android-Hersteller-Restriktionen (Aggressive Akku-Optimierung / Multicast-Filter auf manchen Routern oder Smartphones wie Xiaomi/Samsung/Huawei).
+- mDNS/NSD-Zuverlässigkeit im Heim-WLAN (`AP Isolation` im Router blockiert direktes P2P; manueller LAN-IP-Fallback im selben Subnetz optional hilfreich).
+- `AndroidKeyStore`-Schlüssel gehen bei Deinstallation verloren – Geräte müssen danach neu per QR gekoppelt werden; Datenwiederherstellung bleibt zusätzlich über `.kochbuch`-Backups gesichert.
+- Keine Garantie gegen kompromittiertes Betriebssystem/Root/privilegierte Schadsoftware.

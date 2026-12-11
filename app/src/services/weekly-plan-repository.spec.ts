@@ -19,6 +19,17 @@ vi.mock('./database-service', () => ({
   },
 }));
 
+vi.mock('./sync-tracking-service', () => ({
+  SyncTrackingService: {
+    getInstance: () => ({
+      recordWeeklyPlanSnapshot: vi.fn().mockResolvedValue(undefined),
+      findPlannedItemIdsForDate: vi.fn().mockResolvedValue([]),
+      recordPlannedItemSnapshot: vi.fn().mockResolvedValue(undefined),
+      recordPlannedItemDelete: vi.fn().mockResolvedValue(undefined),
+    }),
+  },
+}));
+
 import { WeeklyPlanRepository } from './weekly-plan-repository';
 
 describe('WeeklyPlanRepository', () => {
@@ -62,7 +73,9 @@ describe('WeeklyPlanRepository', () => {
 
     const planId = await repository.getOrCreateWeek('2026-11-30');
 
-    expect(planId).toMatch(/^\d+-[a-z0-9]+$/);
+    expect(planId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    );
     expect(mocks.db.beginTransaction).toHaveBeenCalledTimes(1);
     expect(mocks.db.commitTransaction).toHaveBeenCalledTimes(1);
     expect(mocks.db.rollbackTransaction).not.toHaveBeenCalled();
@@ -223,7 +236,9 @@ describe('WeeklyPlanRepository', () => {
       ['m1', 'm2'],
     );
 
-    expect(id).toMatch(/^\d+-[a-z0-9]+$/);
+    expect(id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    );
 
     const insert = mocks.db.run.mock.calls.find(
       ([sql]) => String(sql).includes('INSERT INTO planned_items'),

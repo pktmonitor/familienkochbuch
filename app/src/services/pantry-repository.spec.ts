@@ -20,6 +20,22 @@ vi.mock('./database-service', () => ({
   },
 }));
 
+vi.mock('./sync-tracking-service', () => ({
+  SyncTrackingService: {
+    getInstance: () => ({
+      recordMediaAssetSnapshot: vi.fn().mockResolvedValue(undefined),
+      recordStorageLocationSnapshot: vi.fn().mockResolvedValue(undefined),
+      recordStorageLocationDelete: vi.fn().mockResolvedValue(undefined),
+      findMovedPantryAndLocationIds: vi.fn().mockResolvedValue({
+        pantryItemIds: [],
+        childLocationIds: [],
+      }),
+      recordPantryItemSnapshot: vi.fn().mockResolvedValue(undefined),
+      recordPantryItemDelete: vi.fn().mockResolvedValue(undefined),
+    }),
+  },
+}));
+
 import {
   PantryRepository,
   buildLocationPath,

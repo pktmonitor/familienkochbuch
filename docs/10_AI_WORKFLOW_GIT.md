@@ -14,7 +14,7 @@ Der Coding-Agent soll vorhandenen Code verstehen, belegte Befunde liefern, klein
 - Projektverzeichnis ist `/opt/familienkochbuch`; Agent-Benutzer und HOME sind in der bestehenden Systemkonfiguration festgelegt.
 - Die Sandbox darf für keine Aufgabe umgangen oder gelockert werden.
 - Netzwerkzugriffe dürfen nicht freigeschaltet werden, um optionale Metadaten-, Modell- oder Paketabrufe zu ermöglichen.
-- Die App selbst bleibt vollständig offline. Keine Server-, Cloud-, Tracking-, Werbe- oder Telemetriefunktionen ergänzen.
+- Die App selbst arbeitet offline-first; direkte Peer-to-Peer-Kommunikation ist ausschließlich innerhalb desselben lokalen WLANs für Familiensynchronisierung und gemeinsame Essens-Timer zulässig. Keine Cloudserver, externen Sync-/Relay-Dienste, Konten, Tracking-, Werbe- oder Telemetriefunktionen und keine Übertragung über mobile Daten ergänzen.
 
 Änderungen an Launcher, systemd-Einheit, Benutzerrechten, Sandbox, Firewall oder Netzwerkregeln sind nicht Teil normaler App-Aufgaben und benötigen einen gesonderten ausdrücklichen Auftrag.
 
@@ -86,7 +86,7 @@ Bei Datenbank-, Import-/Export-, Verschlüsselungs- oder Dateispeicheränderunge
 
 - `git status --short`, `git diff` und bei Bedarf `git diff --cached` erneut prüfen.
 - Jede geänderte Datei einer Anforderung zuordnen; unbeabsichtigte Änderungen erkennen.
-- Prüfen, ob Akzeptanzkriterien erfüllt sind und ob öffentliche Schnittstellen, Datenintegrität, Offline-Verhalten oder Datenschutz beeinträchtigt wurden.
+- Prüfen, ob Akzeptanzkriterien erfüllt sind und ob öffentliche Schnittstellen, Datenintegrität, Offline-first-/WLAN-Only-Verhalten oder Datenschutz beeinträchtigt wurden.
 - Relevante Dokumentation aktualisieren, wenn Verhalten, Schema, Architektur, Sicherheitsannahmen oder Bedienabläufe verändert wurden.
 - Keine automatische Commit-Erstellung.
 

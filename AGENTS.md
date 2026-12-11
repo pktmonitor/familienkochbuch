@@ -13,17 +13,27 @@ Diese Datei enthält die verbindlichen Projektregeln für alle Coding-Aufgaben i
 
 ## 2. Nicht verhandelbare Projektregeln
 
-- Android-App für ein einzelnes Gerät je Installation.
-- Die App arbeitet vollständig offline. Keine Server-, Cloud-, Tracking-, Werbe- oder Telemetrie-Funktionen hinzufügen.
-- Keine `INTERNET`-Berechtigung hinzufügen. Nach Änderungen an Android-Abhängigkeiten das zusammengeführte Manifest prüfen.
-- Keine externe Webressource, Schriftart, Bilddatei, JavaScript-Datei oder API zur Laufzeit laden.
-- Keine Rezepte, Fotos, Datenbanken, Backups, Exportdateien, Kennwörter oder Schlüssel in Git einchecken.
+- Lokale Android-App mit lokaler Datenbank und eigenem Medienspeicher je Smartphone; jedes Gerät kann unabhängig offline arbeiten.
+- **Erlaubte Netzwerkkommunikation (ausschließlich lokales WLAN):**
+  - Direkte Peer-to-Peer-Kommunikation zwischen autorisierten Familiengeräten innerhalb desselben lokalen WLANs.
+  - Lokale Dienstsuche über mDNS / Android NSD (`NsdManager`), sofern technisch geeignet.
+  - Ende-zu-Ende-verschlüsselte direkte Verbindungen (TLS 1.3 / mTLS bzw. etablierte Kryptografie ohne eigene Algorithmen).
+  - QR-Code-basiertes Hinzufügen von Geräten in beide Richtungen (ohne dauerhafte private Schlüssel oder Datenbankschlüssel im QR-Code).
+  - Lokale Android-Benachrichtigungen (inkl. lokaler Countdown- und Fertig-Benachrichtigungen für gemeinsame Essens-Timer).
+- **Verbotene Funktionen und Verbindungen:**
+  - Keine Cloudserver, keine externen Synchronisierungsdienste und keine Relay-Server.
+  - Keine externen APIs, externen Datenbanken, Benutzerkonten oder Registrierungen.
+  - Keine Werbung, kein Tracking, keine Analyse und keine Telemetrie.
+  - Keine Datenübertragung über mobile Daten (Mobilfunk) oder öffentlich erreichbare Internetserver.
+- Android-Netzwerkberechtigungen (z. B. `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`) dürfen ausschließlich für den tatsächlichen lokalen WLAN-Betrieb angepasst werden. Darüber dürfen niemals externe Internetverbindungen aufgebaut werden. Nach Änderungen an Android-Abhängigkeiten oder dem Manifest ist das zusammengeführte Manifest zu prüfen.
+- Keine externe Webressource, Schriftart, Bilddatei, JavaScript-Datei oder API aus dem Internet zur Laufzeit laden.
+- Keine Rezepte, Fotos, Datenbanken, Backups, Exportdateien, Kennwörter, Geräteschlüssel oder Gruppengeheimnisse in Git einchecken.
 - Keine Datenbank löschen, zurücksetzen oder neu anlegen, um einen Fehler zu umgehen.
 - Bestehende Benutzerdaten bei Updates und normalen Änderungen erhalten.
-- Import niemals ohne Vorschau und ausdrückliche Bestätigung ausführen. Vorhandene Datensätze nicht stillschweigend überschreiben.
-- Löschungen klar bestätigen; reversible Bedienaktionen möglichst rückgängig machen können.
-- Die fachlichen Ausschlüsse aus `docs/00_SCOPE.md` nicht eigenmächtig wieder einführen.
-- Die bestehende systemd-Sandbox, Offline-Regeln und Zugriffsgrenzen niemals umgehen, lockern oder deaktivieren.
+- Manuellen Datei-Import niemals ohne Vorschau und ausdrückliche Bestätigung ausführen. Vorhandene Datensätze nicht stillschweigend überschreiben.
+- Löschungen (inkl. Gerätewiderruf und Löschen gemeinsamer Daten) klar bestätigen; reversible Bedienaktionen möglichst rückgängig machen können.
+- Die zurückgestellten/ausgeschlossenen Funktionen aus `docs/00_SCOPE.md` (z. B. gemeinsame Einkaufsliste, KI-Funktionen, automatischer Rezeptimport, Barcode-Scanner, Kochmodus, Mealie/Tandoor-Integration) nicht eigenmächtig wieder einführen.
+- Die bestehende systemd-Sandbox, lokale Sicherheits- und Zugriffsgrenzen des Coding-Agenten niemals umgehen, lockern oder deaktivieren.
 - Keine externen KI-Dienste oder kostenpflichtigen API-Aufrufe verwenden.
 
 ## 3. Architekturregeln

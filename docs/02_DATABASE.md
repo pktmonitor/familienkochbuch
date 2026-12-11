@@ -1,4 +1,4 @@
-# 02 – Datenbankentwurf (Vorschlag)
+# 02 – Datenbankschema (Ist-Stand Version 13)
 
 ## 1. Grundregeln
 
@@ -157,6 +157,34 @@ Hierarchiebeispiel: Küche (parent NULL) → Schrank 2 (parent Küche) → Fach 
 - In der UI stets lokale Gerätezeit anzeigen.
 - Tests für Zeitzonen- und Sommerzeitwechsel vorsehen.
 
-## 6. Mögliche spätere Erweiterungen
+## 6. Implementierte Sync- & Timer-Tabellen (Schema v12 & v13 in `database-service.ts`)
 
-Schemaänderungen nur durch Migrationen. Neue Felder/Tabellen können später ergänzt werden, ohne vorhandene Datensätze zu löschen. Keine hypothetischen Felder nur für denkbare Zukunftsfeatures hinzufügen; Erweiterbarkeit über stabile IDs und Migrationen reicht.
+Seit Migration v12 und v13 umfasst die lokale Datenbank neben den Fach-Tabellen (inkl. `week_templates` und `week_template_items` seit v11) zusätzlich folgende Tabellen für die dezentrale Synchronisierung und gemeinsame Essens-Timer:
+
+### `sync_groups`
+- `id` TEXT PRIMARY KEY, `name` TEXT, `epoch` INTEGER DEFAULT 1, `created_by_device_id` TEXT, `created_at` TEXT, `updated_at` TEXT
+
+### `sync_device_identity`
+- `id` TEXT PRIMARY KEY (`CHECK (id = 'local')`), `device_id` TEXT UNIQUE, `device_name` TEXT, `is_primary` INTEGER, `spki_sha256` TEXT, `public_key_b64` TEXT, `cert_pem` TEXT, `group_id` TEXT NULL, `sync_enabled` INTEGER, `created_at` TEXT, `updated_at` TEXT
+
+### `sync_devices` & `sync_group_memberships`
+- `sync_devices`: `device_id` TEXT PRIMARY KEY, `group_id` TEXT, `device_name` TEXT, `role` (`'primary' | 'member'`), `permissions_json` TEXT, `spki_sha256` TEXT, `public_key_b64` TEXT, `cert_pem` TEXT, `status` (`'active' | 'revoked'`), `added_at_hlc`, `added_by_device_id`, `revoked_at_hlc`, `revoked_by_device_id`, `signature_b64`, `version`, `created_at`, `updated_at`
+- `sync_group_memberships`: `id`, `group_id`, `device_id`, `role`, `permissions_json`, `status`, `epoch`, `updated_at_hlc`, `created_at`, `updated_at`, `UNIQUE(group_id, device_id)`
+
+### `sync_entity_meta`, `sync_outbox`, `sync_tombstones`, `sync_applied_events`
+- `sync_entity_meta`: `PRIMARY KEY (entity_type, entity_id)`, `created_at`, `updated_at`, `updated_by_device_id`, `hlc_ts`, `version`, `sync_status` (`'pending' | 'in_flight' | 'synced' | 'conflict'`), `deleted_at`
+- `sync_outbox`: `seq` INTEGER PRIMARY KEY AUTOINCREMENT, `event_id` TEXT UNIQUE, `origin_device_id`, `origin_seq`, `hlc_ts`, `entity_type`, `entity_id`, `operation` (`'upsert' | 'delete'`), `version`, `payload_json`, `sync_status` (`'pending' | 'in_flight' | 'acked' | 'failed'`), `retry_count`, `last_attempt_at`, `created_at`, `UNIQUE(origin_device_id, origin_seq)`
+- `sync_tombstones`: `PRIMARY KEY (entity_type, entity_id)`, `deleted_at`, `deleted_hlc`, `origin_device_id`, `version`
+- `sync_applied_events`: `event_id` PRIMARY KEY, `origin_device_id`, `origin_seq`, `applied_at`, `UNIQUE(origin_device_id, origin_seq)`
+
+### `sync_peer_watermarks`, `sync_state_kv`, `sync_conflicts`, `sync_media_transfers`
+- `sync_peer_watermarks`: `PRIMARY KEY (peer_device_id, origin_device_id)`, `last_acked_seq`, `last_sync_at`, `last_status`, `last_error`
+- `sync_state_kv`: `key` TEXT PRIMARY KEY (u. a. Keystore-gewrappte Gruppen-Epochenschlüssel und `last_sync_at`), `value`, `updated_at`
+- `sync_conflicts`: `id` PRIMARY KEY, `entity_type`, `entity_id`, `summary`, `local_snapshot_json`, `remote_snapshot_json`, `winner` (`'local' | 'remote' | 'merged'`), `local_hlc`, `remote_hlc`, `local_device_id`, `remote_device_id`, `resolved`, `created_at`
+- `sync_media_transfers`: `media_id` PRIMARY KEY, `peer_device_id`, `sha256`, `mime_type`, `total_bytes`, `received_bytes`, `chunk_size`, `chunks_received_json`, `temp_file_token`, `status` (`'pending' | 'in_progress' | 'completed' | 'failed'`), `updated_at`
+
+### `shared_timers` (v12 + v13)
+- `id` TEXT PRIMARY KEY, `title` TEXT, `recipe_id` TEXT NULL, `planned_item_id` TEXT NULL, `duration_ms` INTEGER, `remaining_ms` INTEGER, `state` (`'running' | 'paused' | 'completed' | 'cancelled'`), `started_at` TEXT, `target_finished_at` TEXT NULL, `paused_at` TEXT NULL, `completed_at` TEXT NULL, `completion_source` (`NULL | 'auto' | 'manual'`), `anchor_hlc` TEXT, `created_by_device_id` TEXT, `updated_by_device_id` TEXT, `version` INTEGER, `created_at` TEXT, `updated_at` TEXT
+
+Schemaänderungen erfolgen ausschließlich über fortlaufende versionierte Migrationen (`schema_migrations`, aktuell Version `13`).
+

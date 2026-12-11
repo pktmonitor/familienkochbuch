@@ -1,5 +1,7 @@
 import { DatabaseService } from './database-service';
 import type { StoredMediaAsset } from './media-vault';
+import { SyncTrackingService } from './sync-tracking-service';
+import { makeUuid } from './uuid';
 
 export interface StorageLocation {
   id: string;
@@ -51,21 +53,7 @@ export type DeleteLocationStrategy =
 
 export type ExpiryStatus = 'none' | 'expired' | 'soon' | 'ok';
 
-function makeUuid(): string {
-  const bytes = new Uint8Array(16);
-  globalThis.crypto.getRandomValues(bytes);
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
 
-  const hex = Array.from(bytes, v => v.toString(16).padStart(2, '0')).join('');
-  return [
-    hex.slice(0, 8),
-    hex.slice(8, 12),
-    hex.slice(12, 16),
-    hex.slice(16, 20),
-    hex.slice(20),
-  ].join('-');
-}
 
 export function normalizePantryName(value: string): string {
   return value
@@ -213,6 +201,7 @@ export function wouldCreateLocationCycle(
 
 export class PantryRepository {
   private readonly database = DatabaseService.getInstance();
+  private readonly syncTracking = SyncTrackingService.getInstance();
 
   private async connection() {
     return this.database.getDatabase();
@@ -222,6 +211,7 @@ export class PantryRepository {
     db: Awaited<ReturnType<DatabaseService['getDatabase']>>,
     asset: StoredMediaAsset,
   ): Promise<void> {
+    const now = new Date().toISOString();
     await db.run(
       `INSERT OR IGNORE INTO media_assets (
         id, relative_path, mime_type, byte_size,
@@ -234,10 +224,21 @@ export class PantryRepository {
         asset.byteSize,
         asset.sha256,
         asset.encryptionVersion,
-        new Date().toISOString(),
+        now,
       ],
       false,
     );
+    if (asset.plainSha256) {
+      await db.run(
+        `UPDATE media_assets SET plain_sha256 = ? WHERE id = ?`,
+        [asset.plainSha256, asset.mediaId],
+        false,
+      );
+    }
+    await this.syncTracking.recordMediaAssetSnapshot(db, {
+      ...asset,
+      createdAt: now,
+    });
   }
 
   public async getAllLocations(): Promise<StorageLocation[]> {
@@ -297,6 +298,7 @@ export class PantryRepository {
         false,
       );
 
+      await this.syncTracking.recordStorageLocationSnapshot(db, id);
       await db.commitTransaction();
       return id;
     } catch (error) {
@@ -371,6 +373,7 @@ export class PantryRepository {
         false,
       );
 
+      await this.syncTracking.recordStorageLocationSnapshot(db, id);
       await db.commitTransaction();
 
       if (
@@ -463,6 +466,7 @@ export class PantryRepository {
       }
 
       const now = new Date().toISOString();
+      let moved = { pantryItemIds: [] as string[], childLocationIds: [] as string[] };
 
       if (strategy.mode === 'move') {
         const destinationId = strategy.targetLocationId?.trim() || null;
@@ -477,6 +481,8 @@ export class PantryRepository {
             );
           }
         }
+
+        moved = await this.syncTracking.findMovedPantryAndLocationIds(db, id);
 
         await db.run(
           `UPDATE pantry_items
@@ -494,6 +500,8 @@ export class PantryRepository {
           false,
         );
       } else if (strategy.mode === 'unassign') {
+        moved = await this.syncTracking.findMovedPantryAndLocationIds(db, id);
+
         await db.run(
           `UPDATE pantry_items
            SET storage_location_id = NULL, updated_at = ?
@@ -516,6 +524,14 @@ export class PantryRepository {
         [id],
         false,
       );
+
+      for (const itemId of moved.pantryItemIds) {
+        await this.syncTracking.recordPantryItemSnapshot(db, itemId);
+      }
+      for (const childId of moved.childLocationIds) {
+        await this.syncTracking.recordStorageLocationSnapshot(db, childId);
+      }
+      await this.syncTracking.recordStorageLocationDelete(db, id);
 
       await db.commitTransaction();
       return target.photo_id ?? null;
@@ -606,6 +622,7 @@ export class PantryRepository {
         false,
       );
 
+      await this.syncTracking.recordPantryItemSnapshot(db, id);
       await db.commitTransaction();
       return id;
     } catch (error) {
@@ -692,6 +709,7 @@ export class PantryRepository {
         false,
       );
 
+      await this.syncTracking.recordPantryItemSnapshot(db, id);
       await db.commitTransaction();
 
       if (
@@ -732,6 +750,7 @@ export class PantryRepository {
       }
 
       await db.run('DELETE FROM pantry_items WHERE id = ?', [id], false);
+      await this.syncTracking.recordPantryItemDelete(db, id);
       await db.commitTransaction();
       return existing.product_photo_id ?? null;
     } catch (error) {

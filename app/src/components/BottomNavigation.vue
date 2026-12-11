@@ -77,9 +77,11 @@ export type NavTabView = 'today' | 'recipes' | 'weekly' | 'pantry' | 'more';
 export type AnyAppView =
   | 'home'
   | NavTabView
+  | 'timers'
   | 'family'
   | 'history'
   | 'backup'
+  | 'devices'
   | 'settings';
 
 const props = defineProps<{
@@ -104,6 +106,7 @@ const MORE_SUBVIEWS = new Set<AnyAppView>([
   'family',
   'history',
   'backup',
+  'devices',
   'settings',
 ]);
 

@@ -2,6 +2,37 @@
 
 Alle nachvollziehbaren Änderungen am Familienkochbuch werden in dieser Datei dokumentiert.
 
+## [Unreleased]
+
+Umgesetzter Ausbau für dezentrale lokale WLAN-Synchronisierung, bidirektionale QR-Geräteaufnahme, gemeinsame Essens-Timer sowie vollständige Sicherheits- und Qualitätsprüfung (Phasen 4 bis 12).
+
+### Added
+- **Datenbank-Synchronisierungsgrundlage (`Schema v12` & `v13`, `DatabaseService`, `SyncTrackingService`, `SyncConflictResolver`)**:
+  - Einheitliche UUIDv4-IDs über alle fachlichen Repositories (`uuid.ts`), HLC-Zeitstempel (`hlc_ts`), Änderungsmetadaten (`sync_entity_meta`), zuverlässige Outbox (`sync_outbox`), Tombstones (`sync_tombstones`), Idempotenz-Log (`sync_applied_events`), Konfliktprotokoll (`sync_conflicts`), Peer-Watermarks (`sync_peer_watermarks`) und Medien-Transferstatus (`sync_media_transfers`).
+  - Gerätemodell (`sync_groups`, `sync_device_identity`, `sync_devices`, `sync_group_memberships`) ohne dauerhafte Abhängigkeit vom Gründungsgerät.
+  - Tabelle `shared_timers` (v12) und erweiterte UTC-Timer-Spalten (`started_at`, `target_finished_at`, `paused_at`, `completed_at`, `completion_source`, `created_by_device_id` in Schema v13).
+- **Direkte lokale WLAN-Synchronisierung & QR-Beitritt (`LanSyncPlugin`, `LanIdentityKeyStore`, `PairingService`, `SyncDeviceService`, `SyncEngineService`, `MediaSyncService`)**:
+  - Natives Android-Plugin `LanSyncPlugin` mit `NsdManager` (`_famkochbuch._tcp.`), Wi-Fi-gebundener Socket-Kommunikation (`NetworkCapabilities.TRANSPORT_WIFI`), RFC1918/ULA-Adressfilter und EC-P-256-Geräteidentität im `AndroidKeyStore`.
+  - Bidirektionaler QR-Beitritt (`mode = 'invite'` und `mode = 'join'`), 120s-Ablaufzeit, Einmalverwendung, ephemere ECDH-Schlüssel mit 6-stelligem SAS-Vergleichscode sowie ausdrücklicher Gerätebestätigung.
+  - Ende-zu-Ende-Verschlüsselung pro Gruppenepoche (`AES-256-GCM`) zusätzlich zum mTLS-Transport, Hardware-Wrapping der Epochenschlüssel via `AndroidKeyStore`, Gerätewiderruf mit Epochenrotation (`epoch++`) und bidirektionalem Epochen-Upgrade (`sync_epoch_upgrade_v1`).
+  - Bedarfsgesteuerte, fortsetzbare Chunk-Synchronisierung von Rezept-, Vorrats-, Lagerort- und Kochhistorien-Fotos inkl. SHA-256-Integritätsprüfung und Hash-Deduplizierung.
+  - Neue Sync-Oberfläche (`SyncSettingsView.vue`, Sync-Status im `MoreHubView.vue`).
+- **Gemeinsame Essens-Timer (`SharedTimerService`, `SharedTimerPlugin`, `TimerForegroundService`, `SharedTimerScheduler`, `SharedTimerAlarmReceiver`, `SharedTimerBootReceiver`, `TimersView.vue`, `SharedTimersCard.vue`)**:
+  - Mehrere parallele Essens-Timer mit optionaler Rezept-/Wochenplan-Verknüpfung, UTC-Fertigstellungszeitpunkt, Berechnung unabhängig von Sekunden-Ticks, Pause/Fortsetzen/Umbenennen/Abschließen/Abbrechen/Löschen.
+  - Native Android-Ausführung über `TimerForegroundService`, exakte Alarme (`SharedTimerAlarmReceiver`) und Wiederherstellung nach Geräteneustart oder Systemzeitänderung (`SharedTimerBootReceiver`), synchronisiert auf alle aktiven Familiengeräte.
+
+### Security
+- **QR- und Pairing-Härtung (`PairingService`, `SyncEngineService`)**: Striktes SPKI-Hex-Format, Validierung öffentlicher Schlüssel, Ablehnung nicht-privater `hostHint`-Adressen und öffentlicher Ports bereits beim QR-Scan sowie Authentifizierung/Entschlüsselungsprüfung vor dem Verbrauch von `join`-Sitzungen.
+- **SQLCipher-Schlüsselinitialisierung auf Neugeräten**: `DatabaseService.openDatabase()` erzeugt bei fehlendem gespeichertem Schlüssel auf Neugeräten einen zufälligen 256-Bit-Schlüssel und legt ihn über `setEncryptionSecret` ab; bestehende Datenbanken ohne hinterlegten Schlüssel schlagen weiterhin sicher fehl.
+- **Lokale Netzwerkbeschränkung**: Explizite WLAN-/NSD-/Kamera-/Timer-Berechtigungen in `AndroidManifest.xml`, kombiniert mit strikter `TRANSPORT_WIFI`-Socketbindung und öffentlichem IP-Filter; unverändert keine Cloudserver, Relays oder Mobilfunkübertragungen.
+
+### Tested
+- **Automatisierte Test- und Qualitätssicherung (`phase12-qa-security.spec.ts`, `test-sqljs-helper.ts`)**: 25 Vitest-Testsuiten (224 Tests inkl. QR-Manipulation, Pairing-Session-Schutz, bidirektionalem Gerätewiderruf, WLAN-Only-/AP-Isolations-Sperren, Neustart-Snapshots, Vollsync über alle 9 Entitäten sowie parallelen/offline ablaufenden Essens-Timern), `vue-tsc`-Typprüfung und Vite-Produktionsbuild erfolgreich ausgeführt (nativer Android-Gradle-Build und Zwei-Geräte-Hardwaretest stehen auf Zielhardware noch aus).
+
+### Documentation
+- **Technischer & fachlicher Dokumentationsabgleich (`README.md`, `docs/01`, `02`, `06`, `08`, `09`, `11`, `12`, `14`)**: Architektur-, Schema-(`v13`), Sicherheits-, Migrations-, Test- und Entscheidungsdokumentation auf den tatsächlich umgesetzten Stand aktualisiert.
+- **Vorgemerkte Erweiterung (`docs/00_SCOPE.md`, `docs/06_PRIVACY_SECURITY.md`, `docs/11_DECISIONS_OPEN_QUESTIONS.md`, `docs/12_IMPLEMENTATION_ROADMAP.md`)**: Späteres manuelles Teilen einer Einkaufsliste über das Android-Teilen-Menü (WhatsApp, E-Mail, Klartext sowie optionaler ID-/Versions-Export & Import-Merge – ohne APIs, Server, Cloud oder Nachrichtenüberwachung) ausdrücklich außerhalb des aktuellen Umfangs vorgemerkt.
+
 ## [1.1.0-beta.1]
 
 Änderungen seit dem Basis-Testrelease `v1.0.0-beta.1` (umgesetzte Ausbauphasen 1 bis 4 sowie UI- und Workflow-Verbesserungen).

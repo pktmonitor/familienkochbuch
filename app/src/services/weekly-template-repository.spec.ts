@@ -20,6 +20,17 @@ vi.mock('./database-service', () => ({
   },
 }));
 
+vi.mock('./sync-tracking-service', () => ({
+  SyncTrackingService: {
+    getInstance: () => ({
+      recordWeekTemplateSnapshot: vi.fn().mockResolvedValue(undefined),
+      recordWeekTemplateDelete: vi.fn().mockResolvedValue(undefined),
+      recordPlannedItemSnapshot: vi.fn().mockResolvedValue(undefined),
+      recordWeeklyPlanSnapshot: vi.fn().mockResolvedValue(undefined),
+    }),
+  },
+}));
+
 import { WeeklyTemplateRepository } from './weekly-template-repository';
 
 describe('WeeklyTemplateRepository', () => {

@@ -19,6 +19,17 @@ vi.mock('./database-service', () => ({
   },
 }));
 
+vi.mock('./sync-tracking-service', () => ({
+  SyncTrackingService: {
+    getInstance: () => ({
+      recordMediaAssetSnapshot: vi.fn().mockResolvedValue(undefined),
+      recordCookingEventSnapshot: vi.fn().mockResolvedValue(undefined),
+      recordCookingEventDelete: vi.fn().mockResolvedValue(undefined),
+      recordPlannedItemSnapshot: vi.fn().mockResolvedValue(undefined),
+    }),
+  },
+}));
+
 import { CookingHistoryRepository } from './cooking-history-repository';
 
 describe('CookingHistoryRepository', () => {

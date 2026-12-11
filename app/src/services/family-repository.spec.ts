@@ -16,6 +16,18 @@ vi.mock('./database-service', () => ({
   },
 }));
 
+vi.mock('./sync-tracking-service', () => ({
+  SyncTrackingService: {
+    getInstance: () => ({
+      recordFamilyMemberSnapshot: vi.fn().mockResolvedValue(undefined),
+      recordFamilyMemberDelete: vi.fn().mockResolvedValue(undefined),
+      findMemberPreferenceId: vi.fn().mockResolvedValue(null),
+      recordMemberPreferenceSnapshot: vi.fn().mockResolvedValue(undefined),
+      recordMemberPreferenceDelete: vi.fn().mockResolvedValue(undefined),
+    }),
+  },
+}));
+
 import { FamilyRepository } from './family-repository';
 
 describe('FamilyRepository', () => {
@@ -78,7 +90,9 @@ describe('FamilyRepository', () => {
   it('legt ein Familienmitglied mit bereinigtem Namen an', async () => {
     const id = await repository.create('  Anna  ');
 
-    expect(id).toMatch(/^\d+-[a-z0-9]+$/);
+    expect(id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    );
     expect(mocks.db.run).toHaveBeenCalledTimes(1);
 
     const [sql, values] = mocks.db.run.mock.calls[0];

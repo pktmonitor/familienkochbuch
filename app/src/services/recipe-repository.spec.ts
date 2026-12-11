@@ -20,6 +20,15 @@ vi.mock('./database-service', () => ({
   },
 }));
 
+vi.mock('./sync-tracking-service', () => ({
+  SyncTrackingService: {
+    getInstance: () => ({
+      recordMediaAssetSnapshot: vi.fn().mockResolvedValue(undefined),
+      recordRecipeSnapshot: vi.fn().mockResolvedValue(undefined),
+    }),
+  },
+}));
+
 import { RecipeRepository } from './recipe-repository';
 
 const recipeRow = (overrides: Record<string, unknown> = {}) => ({

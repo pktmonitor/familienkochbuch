@@ -14,6 +14,8 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(MediaVaultPlugin.class);
         registerPlugin(MealReminderPlugin.class);
+        registerPlugin(LanSyncPlugin.class);
+        registerPlugin(SharedTimerPlugin.class);
         super.onCreate(savedInstanceState);
         applyImmersiveMode();
     }

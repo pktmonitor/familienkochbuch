@@ -275,6 +275,7 @@ export class WebPhotoVaultService {
       mimeType,
       byteSize: buffer.byteLength,
       sha256,
+      plainSha256: sha256,
       encryptionVersion: 0,
     };
   }
@@ -304,6 +305,7 @@ export class WebPhotoVaultService {
     mimeType: string;
     data: string;
     byteSize: number;
+    plainSha256?: string;
   } | null> {
     const record = await loadMediaRecord(mediaId);
     if (!record || !ALLOWED_IMAGE_TYPES.has(record.mimeType)) {
@@ -313,12 +315,23 @@ export class WebPhotoVaultService {
       mimeType: record.mimeType,
       data: record.data,
       byteSize: record.byteSize,
+      plainSha256: record.sha256,
     };
   }
 
   public async storeRawPhoto(
     mimeType: string,
     base64Data: string,
+  ): Promise<StoredMediaAsset> {
+    const mediaId = createMediaId();
+    return this.storeSyncedPhoto(mediaId, mimeType, base64Data);
+  }
+
+  public async storeSyncedPhoto(
+    mediaId: string,
+    mimeType: string,
+    base64Data: string,
+    expectedPlainSha256?: string,
   ): Promise<StoredMediaAsset> {
     if (!ALLOWED_IMAGE_TYPES.has(mimeType)) {
       throw new Error('Das Bildformat wird nicht unterstützt.');
@@ -330,8 +343,17 @@ export class WebPhotoVaultService {
       bytes[i] = binary.charCodeAt(i);
     }
 
-    const mediaId = createMediaId();
+    if (!isValidImageHeader(bytes, mimeType)) {
+      throw new Error('Die empfangene Bilddatei ist beschädigt oder hat ein ungültiges Format.');
+    }
+
     const sha256 = await computeSha256Hex(bytes.buffer);
+    if (
+      expectedPlainSha256 &&
+      expectedPlainSha256.toLowerCase() !== sha256.toLowerCase()
+    ) {
+      throw new Error('Die SHA-256-Prüfsumme der Mediendatei stimmt nicht überein.');
+    }
 
     await saveMediaRecord({
       mediaId,
@@ -347,11 +369,198 @@ export class WebPhotoVaultService {
       mimeType,
       byteSize: bytes.byteLength,
       sha256,
+      plainSha256: sha256,
       encryptionVersion: 0,
     };
+  }
+
+  private readonly stagingBuffers = new Map<
+    string,
+    { mimeType: string; totalBytes: number; expectedPlainSha256: string; buffer: Uint8Array; written: number }
+  >();
+
+  public async getEncryptedMediaInfo(mediaId: string): Promise<{
+    exists: boolean;
+    mediaId: string;
+    mimeType?: string;
+    byteSize?: number;
+    plainSize?: number;
+    sha256?: string;
+    plainSha256?: string;
+  }> {
+    const record = await loadMediaRecord(mediaId);
+    if (!record) {
+      return { exists: false, mediaId };
+    }
+    return {
+      exists: true,
+      mediaId,
+      mimeType: record.mimeType,
+      byteSize: record.byteSize,
+      plainSize: record.byteSize,
+      sha256: record.sha256,
+      plainSha256: record.sha256,
+    };
+  }
+
+  public async readDecryptedChunk(
+    mediaId: string,
+    offset: number,
+    length: number,
+  ): Promise<{
+    mediaId: string;
+    offset: number;
+    totalBytes: number;
+    mimeType: string;
+    plainSha256: string;
+    chunkB64: string;
+    eof: boolean;
+  }> {
+    const raw = await this.readRawPhoto(mediaId);
+    if (!raw) {
+      throw new Error('Foto nicht vorhanden.');
+    }
+    const bin = atob(raw.data);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    if (offset < 0 || offset > bytes.length || length <= 0) {
+      throw new Error('Ungültige Chunk-Parameter.');
+    }
+    const end = Math.min(bytes.length, offset + length);
+    const slice = bytes.subarray(offset, end);
+    const sliceCopy = new Uint8Array(new ArrayBuffer(slice.byteLength));
+    sliceCopy.set(slice);
+    return {
+      mediaId,
+      offset,
+      totalBytes: bytes.length,
+      mimeType: raw.mimeType,
+      plainSha256: raw.plainSha256 ?? '',
+      chunkB64: arrayBufferToBase64(sliceCopy.buffer),
+      eof: end >= bytes.length,
+    };
+  }
+
+  public async beginMediaReceive(options: {
+    mediaId: string;
+    mimeType: string;
+    totalBytes: number;
+    expectedPlainSha256: string;
+    reset?: boolean;
+  }): Promise<{
+    alreadyPresent: boolean;
+    existingBytes: number;
+    asset?: StoredMediaAsset;
+  }> {
+    const existing = await loadMediaRecord(options.mediaId);
+    if (
+      existing &&
+      existing.sha256.toLowerCase() === options.expectedPlainSha256.toLowerCase()
+    ) {
+      return {
+        alreadyPresent: true,
+        existingBytes: existing.byteSize,
+        asset: {
+          mediaId: options.mediaId,
+          relativePath: `recipe_media/${options.mediaId}.web`,
+          mimeType: existing.mimeType,
+          byteSize: existing.byteSize,
+          sha256: existing.sha256,
+          plainSha256: existing.sha256,
+          encryptionVersion: 0,
+        },
+      };
+    }
+
+    const prev = this.stagingBuffers.get(options.mediaId);
+    if (
+      !options.reset &&
+      prev &&
+      prev.totalBytes === options.totalBytes &&
+      prev.expectedPlainSha256.toLowerCase() === options.expectedPlainSha256.toLowerCase()
+    ) {
+      return { alreadyPresent: false, existingBytes: prev.written };
+    }
+
+    this.stagingBuffers.set(options.mediaId, {
+      mimeType: options.mimeType,
+      totalBytes: options.totalBytes,
+      expectedPlainSha256: options.expectedPlainSha256.toLowerCase(),
+      buffer: new Uint8Array(options.totalBytes),
+      written: 0,
+    });
+    return { alreadyPresent: false, existingBytes: 0 };
+  }
+
+  public async appendMediaChunk(options: {
+    mediaId: string;
+    offset: number;
+    dataB64: string;
+  }): Promise<void> {
+    const session = this.stagingBuffers.get(options.mediaId);
+    if (!session) {
+      throw new Error('Keine aktive Medien-Empfangssitzung.');
+    }
+    const bin = atob(options.dataB64);
+    if (options.offset < 0 || options.offset + bin.length > session.totalBytes) {
+      throw new Error('Chunk-Offset außerhalb der Dateigröße.');
+    }
+    for (let i = 0; i < bin.length; i += 1) {
+      session.buffer[options.offset + i] = bin.charCodeAt(i);
+    }
+    session.written = Math.max(session.written, options.offset + bin.length);
+  }
+
+  public async finalizeMediaReceive(mediaId: string): Promise<StoredMediaAsset> {
+    const session = this.stagingBuffers.get(mediaId);
+    if (!session) {
+      throw new Error('Keine aktive Medien-Empfangssitzung.');
+    }
+    try {
+      const sliceCopy = new Uint8Array(new ArrayBuffer(session.buffer.byteLength));
+      sliceCopy.set(session.buffer);
+      const b64 = arrayBufferToBase64(sliceCopy.buffer);
+      return await this.storeSyncedPhoto(
+        mediaId,
+        session.mimeType,
+        b64,
+        session.expectedPlainSha256,
+      );
+    } finally {
+      this.stagingBuffers.delete(mediaId);
+    }
+  }
+
+  public abortMediaReceive(mediaId: string): void {
+    this.stagingBuffers.delete(mediaId);
   }
 
   public async deletePhoto(mediaId: string): Promise<void> {
     await deleteMediaRecord(mediaId);
   }
+}
+
+function isValidImageHeader(bytes: Uint8Array, mimeType: string): boolean {
+  if (bytes.length < 12) return false;
+  if (mimeType === 'image/jpeg') {
+    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (mimeType === 'image/png') {
+    return bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+  }
+  if (mimeType === 'image/webp') {
+    return (
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46 &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x45 &&
+      bytes[10] === 0x42 &&
+      bytes[11] === 0x50
+    );
+  }
+  return false;
 }

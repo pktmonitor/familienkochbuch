@@ -1,4 +1,6 @@
 import { DatabaseService } from './database-service';
+import { SyncTrackingService } from './sync-tracking-service';
+import { makeUuid } from './uuid';
 import { WeeklyPlanRepository, type PlanSlot } from './weekly-plan-repository';
 
 export interface WeekTemplateItem {
@@ -95,20 +97,7 @@ interface TargetItemRow {
   recipe_name: string;
 }
 
-function makeUuid(): string {
-  const bytes = new Uint8Array(16);
-  globalThis.crypto.getRandomValues(bytes);
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-  return [
-    hex.slice(0, 8),
-    hex.slice(8, 12),
-    hex.slice(12, 16),
-    hex.slice(16, 20),
-    hex.slice(20),
-  ].join('-');
-}
+
 
 function parseIsoMonday(value: string): Date {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -156,6 +145,7 @@ function normalizeTemplateName(name: string): string {
 export class WeeklyTemplateRepository {
   private readonly database = DatabaseService.getInstance();
   private readonly weeklyPlanRepository = new WeeklyPlanRepository();
+  private readonly syncTracking = SyncTrackingService.getInstance();
 
   private async connection() {
     return this.database.getDatabase();
@@ -275,6 +265,7 @@ export class WeeklyTemplateRepository {
         );
       }
 
+      await this.syncTracking.recordWeekTemplateSnapshot(db, templateId);
       await db.commitTransaction();
     } catch (error) {
       await db.rollbackTransaction();
@@ -309,6 +300,7 @@ export class WeeklyTemplateRepository {
     if ((res.changes?.changes ?? 0) === 0) {
       throw new Error('Die ausgewählte Wochenvorlage wurde nicht gefunden.');
     }
+    await this.syncTracking.recordWeekTemplateSnapshot(db, templateId);
   }
 
   public async deleteTemplate(templateId: string): Promise<void> {
@@ -317,6 +309,7 @@ export class WeeklyTemplateRepository {
     }
     const db = await this.connection();
     await db.run(`DELETE FROM week_templates WHERE id = ?`, [templateId]);
+    await this.syncTracking.recordWeekTemplateDelete(db, templateId);
   }
 
   /**
@@ -575,6 +568,7 @@ export class WeeklyTemplateRepository {
     let appliedCount = 0;
     let skippedConflictCount = 0;
     let skippedCookedCount = 0;
+    const touchedItemIds: string[] = [];
 
     await db.beginTransaction();
     try {
@@ -618,15 +612,17 @@ export class WeeklyTemplateRepository {
             [planId, entry.recipeId, entry.servings, now, existingPlanned.id],
             false,
           );
+          touchedItemIds.push(existingPlanned.id);
           appliedCount += 1;
         } else {
+          const itemId = makeUuid();
           await db.run(
             `INSERT INTO planned_items
              (id, plan_id, plan_date, slot, recipe_id, servings,
               status, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, 'planned', ?, ?)`,
             [
-              makeUuid(),
+              itemId,
               planId,
               entry.targetDate,
               entry.slot,
@@ -637,6 +633,7 @@ export class WeeklyTemplateRepository {
             ],
             false,
           );
+          touchedItemIds.push(itemId);
           appliedCount += 1;
         }
       }
@@ -647,6 +644,9 @@ export class WeeklyTemplateRepository {
           [now, planId],
           false,
         );
+        for (const itemId of touchedItemIds) {
+          await this.syncTracking.recordPlannedItemSnapshot(db, itemId);
+        }
       }
 
       await db.commitTransaction();

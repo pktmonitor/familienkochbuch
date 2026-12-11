@@ -40,4 +40,4 @@ Wichtig: `allowBackup=false` kann je nach Android-Version und Hersteller Cloud-B
 
 ## Hinweis
 
-Die App muss im endgültigen Build selbst geprüft werden. Ein Dokumentationslink oder eine Bibliotheksfunktion allein beweist noch nicht, dass die konkrete APK keine Netzwerkberechtigung enthält, automatische Sicherungen ausgeschlossen sind oder Fotos korrekt verschlüsselt werden.
+Die App muss im endgültigen Build selbst geprüft werden. Ein Dokumentationslink oder eine Bibliotheksfunktion allein beweist noch nicht, dass die konkrete APK ausschließlich die freigegebenen lokalen WLAN-Berechtigungen ohne Cloud-/Tracker-SDKs enthält, automatische Sicherungen ausgeschlossen sind oder Fotos korrekt verschlüsselt werden.

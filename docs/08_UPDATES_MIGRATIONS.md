@@ -13,28 +13,29 @@ Der Signaturschlüssel ist kritisch. Er muss offline und verschlüsselt gesicher
 
 ## 2. Datenbankmigrationen
 
-- Jede Schemaänderung bekommt eine neue fortlaufende Migration.
-- Migrationen laufen in kontrollierter Reihenfolge.
+- Jede Schemaänderung bekommt eine neue fortlaufende Migration (`CURRENT_SCHEMA_VERSION = 13` in `app/src/services/database-service.ts`).
+- Bestehende Migrationen v1–v11 (Kernschema, Familie/Vorlieben, Wochenplan/Vorlagen, Historie, Vorrat, Reminder) sowie v12 (Sync-Grundlage: `sync_groups`, `sync_devices`, `sync_local_identity`, `sync_epoch_keys`, `sync_oplog`, `sync_peer_watermarks`, `sync_tombstones`, `sync_conflicts`, `sync_media_transfers`, `shared_timers`) und v13 (Erweiterungen an `shared_timers` für Restzeit/Status/Gerätezuordnung) laufen idempotent und transaktional über `DatabaseService`.
 - Vor destruktiven Änderungen interne Sicherung plus Empfehlung für externes Backup.
 - Migration möglichst transaktional durchführen.
 - Bei Fehlern Rollback und verständliche Fehlermeldung.
 - Migration nie durch Löschen/Neuerstellung der Datenbank umgehen.
 - Nach Migration Integritätsprüfung und Smoke-Test.
-- Upgrade-Tests von mindestens der vorherigen unterstützten App-Version durchführen.
+- Upgrade-Tests von vorherigen Schema-Versionen laufen automatisiert in `database-service.spec.ts` und `sync-phase4.spec.ts` (realer APK-Update-Test auf Android noch erforderlich).
 
 ## 3. Medienmigrationen
 
-- Medienpfade sind relative IDs, keine absoluten Dateisystempfade.
+- Medienpfade sind relative IDs (`mediaId` UUIDv4), keine absoluten Dateisystempfade.
 - Bei Verschlüsselungsänderungen Medien schrittweise migrieren.
 - Alte Datei erst löschen, wenn neue Datei geprüft und Datenbankreferenz aktualisiert ist.
-- Stromausfall/App-Abbruch während Migration berücksichtigen.
+- Stromausfall/App-Abbruch während Migration berücksichtigen (`sync_media_transfers` protokolliert unterbrochene Chunks zur Wiederaufnahme).
 
 ## 4. Schlüsselverwaltung
 
+- SQLCipher-Datenbankschlüssel wird auf Neugeräten automatisch als 256-Bit-Zufallsschlüssel über `@capacitor-community/sqlite` (`setEncryptionSecret`) erzeugt (`database-service.ts`), wenn noch kein Schlüssel gespeichert ist.
+- Gerätespezifische Medienverschlüsselung (`de.familienkochbuch.app.media.aesgcm.v1`), Sync-Geräteidentität (`de.familienkochbuch.app.sync.identity.v1`) und Epochen-Schlüsselschutz (`de.familienkochbuch.app.sync.wrap.v1`) liegen nicht-exportierbar im `AndroidKeyStore`.
 - Keystore-Schlüssel nicht exportieren.
-- Bei Neuinstallation oder Gerätewechsel ist der alte Keystore-Schlüssel nicht automatisch verfügbar.
-- Wiederherstellung auf neuem Gerät erfolgt über passwortgeschütztes Export-/Backupformat, nicht durch Kopieren des alten Keystore-Schlüssels.
-- Schlüsselrotation mit Versionskennung und Recovery-Strategie planen.
+- Bei Neuinstallation oder Gerätewechsel ist der alte Keystore-Schlüssel nicht automatisch verfügbar; das Gerät wird per QR neu in die Familiengruppe gekoppelt oder per `.kochbuch`-Backup wiederhergestellt.
+- Schlüsselrotation bei Gerätewiderruf erhöht automatisch `epoch` und verteilt einen neuen 256-Bit-`GroupEpochKey` an verbleibende aktive Geräte.
 
 ## 5. Update-Testfälle
 
@@ -45,4 +46,4 @@ Der Signaturschlüssel ist kritisch. Er muss offline und verschlüsselt gesicher
 - Migration schlägt absichtlich fehl: vorhandene Daten bleiben nutzbar.
 - Signatur/Package ID bleibt gleich.
 - APK lässt sich als Update über bestehende Installation installieren.
-- Keine neue Internetberechtigung im finalen Manifest.
+- Nur ausdrücklich freigegebene lokale WLAN-Berechtigungen im finalen Manifest; keine Cloud-, Tracking- oder Mobilfunkverbindungen.

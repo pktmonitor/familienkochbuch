@@ -2,42 +2,24 @@
 
 ## 1. Testebenen
 
-### Unit-Tests
-- Portionsskalierung
-- Zutaten-Normalisierung
-- Shuffle-Kandidatenfilter und Gewichtung
-- Datumsermittlung für letztes Kochdatum
-- Import-Konfliktregeln
-- Lagerortpfad-Aufbau
-- Design-/Einstellungslogik
+### Automatisierte Unit-, Integrations- und Sicherheitstests (`app/src/**/*.spec.ts`, Vitest)
+- **Fachlogik & Bestandsmodule:** Portionsskalierung, Zutaten-Normalisierung, Shuffle-Kandidatenfilter und Gewichtung, Datumsermittlung/Kochhistorie, `.kochbuch`-Export/Import-Konfliktregeln, ZIP-/Pfadvalidierung, Lagerortpfad-Aufbau, Design-/Einstellungslogik, PDF-Export.
+- **Datenbank & Migrationen (`database-service.spec.ts`, `sync-phase4.spec.ts`):** CRUD für alle Entitäten, Fremdschlüssel/Löschregeln, v1→v13-Upgrades ohne Datenverlust, Tombstones, Hybrid Logical Clock (`hlc`), `sync_oplog` und `sync_conflicts`.
+- **Dezentrale Sync & Medien (`sync-phase5-7.spec.ts`, `sync-phase8-media.spec.ts`, `phase12-qa-security.spec.ts`):**
+  - QR-Beitritt (Variante A `invite` & Variante B `join`), TTL/Ablauf, Einmalverwendung, Abweisung manipulierter QR-Nutzdaten (öffentliche IPs, Loopback, defekte SPKI-Fingerprints), Abbruch/ungültige Bundles ohne Sitzungsvergiftung, Authentifizierungsfehler (manipulierte AES-GCM-Tags).
+  - Transitive Mesh-Synchronisierung über alle 9 Entitäten (`recipe`, `family_member`, `member_recipe_preference`, `weekly_plan`, `planned_item`, `cooking_event`, `storage_location`, `pantry_item`, `shared_timers`), Idempotenz bei Mehrfachübertragung, parallele Offline-Änderungen mit Konfliktprotokollierung.
+  - Gerätewiderruf inkl. bidirektionaler Epochen-Aktualisierung, Abweisung unbekannter/widerrufener Peers und verworfener Relays von widerrufenen Geräten.
+  - Internetfreie LAN-Prüfung (`fetch` blockiert), Abweisung von Mobilfunk/ohne WLAN/nicht-privaten IPs/AP-Isolation sowie Wiederaufnahme nach simuliertem App-Neustart (SQLite-Snapshot).
+  - Mediensynchronisierung (JPEG, PNG, WebP), SHA-256-Integrität und Chunk-Wiederaufnahme.
+- **Essens-Timer (`shared-timer-service.spec.ts`, `phase12-qa-security.spec.ts`):** Parallele Timer, Pause/Fortsetzen/Abbrechen, Restzeitberechnung unabhängig von zwischenzeitlicher Offline-Phase/Neustart, Timer-Sync und Nebenläufigkeitskonflikte.
 
-### Datenbank-Integrationstests
-- CRUD für alle Entitäten
-- Fremdschlüssel und Löschregeln
-- Transaktion beim Gekocht-Markieren
-- Rückgängigmachen
-- Migrationen von jeder unterstützten Schema-Version
-- gleichzeitiges Lesen/Schreiben und Fehlerfälle
-
-### UI-/Gerätetests
-- Navigation
-- Fotoauswahl und Kamera
-- Rezept anlegen und bearbeiten
-- Drei-Tage-Fenster und Wischbewegung
-- Shuffle übernehmen und neu mischen
-- Vorrat und Lagerortpfad
-- Import-/Exportdialoge
-- Schriftvergrößerung und Querformat
-
-### Sicherheitstests
-- App im Flugmodus vollständig nutzbar.
-- Manifest enthält keine INTERNET-Berechtigung.
-- Keine unerwarteten Berechtigungen oder Netzwerk-SDKs.
-- Cloud-Backup und Geräteübertragung gemäß Konfiguration ausgeschlossen.
-- Datenbankdatei verschlüsselt, wenn SQLCipher freigegeben wurde.
-- Medien sind verschlüsselt, falls die Sicherheitsarchitektur dies vorsieht.
-- falsches Passwort/Manipulation am Export wird erkannt.
-- ZIP-Pfadmanipulation und übergroße Archive werden abgewiesen.
+### Native Android- & Zwei-Geräte-Pflichtests *(im Linux-Container nicht ausführbar – auf echter Hardware erforderlich)*
+- **UI-/Gerätetests:** Navigation, Fotoauswahl/Live-QR-Kamera, Drei-Tage-Fenster und Wischbewegung, Shuffle, Vorrat, Import/Export-Dialoge, Schriftvergrößerung und Querformat.
+- **Echte Netzwerk- & Hardware-Sicherheitstests:**
+  - Zwei physische Android-Smartphones im selben Heim-WLAN (Router-mDNS/`NsdManager`, `TRANSPORT_WIFI`-Socketbindung bei aktivem Mobilfunk, Verhalten bei Router-AP-Isolation).
+  - Natives `LanIdentityKeyStore` / mTLS-Handshake (`TLS 1.3` ab API 29 bzw. `TLS 1.2` PFS auf API 24–28), SQLCipher-DB-Verschlüsselung am Gerät sowie `MediaVaultPlugin` (`noBackupFilesDir`).
+  - Doze-/Hintergrund-Prüfung für `TimerForegroundService` und `SharedTimerAlarmReceiver` (`AlarmManager` + `BOOT_COMPLETED`) sowie Update-APK-Installation (`allowBackup="false"`).
+- **Bereits statisch am Code verifiziert:** Zusammengeführtes `AndroidManifest.xml` (nur freigegebene lokale WLAN-/NSD-, Kamera- und Timer-/Benachrichtigungsrechte), keine externen Internet-URLs in App-Code/HTML, `allowBackup="false"` und `dataExtractionRules` (`android:enabled="false"` bzw. vollständiger Ausschluss).
 
 ## 2. Fachliche Akzeptanztests
 
@@ -61,6 +43,11 @@
 18. Vollbackup erstellen und auf Testinstallation wiederherstellen.
 19. Fehlerhaftes Backup darf existierende Daten nicht ersetzen.
 20. APK-Update über bestehende Installation durchführen; sämtliche Daten bleiben erhalten.
+21. QR-Beitritt Variante A (Bestandsgerät zeigt QR) und Variante B (neues Gerät zeigt QR) im lokalen WLAN testen.
+22. Synchronisierung zwischen zwei später hinzugefügten Geräten testen, während das ursprüngliche erste Gerät ausgeschaltet ist.
+23. Parallele Offline-Änderungen auf zwei Geräten und anschließenden Konfliktabgleich im WLAN testen.
+24. Gerätewiderruf testen: widerrufenes Gerät erhält keinen Zugang und keine neuen Daten mehr.
+25. Gemeinsamen Essens-Timer starten, WLAN trennen und verifizieren, dass Countdown und Fertig-Benachrichtigung auf jedem teilnehmenden Gerät lokal auslösen.
 
 ## 3. Display- und Bedienbarkeitstests
 
@@ -79,6 +66,6 @@ Eine Version darf nur freigegeben werden, wenn:
 - Typprüfung und Linter erfolgreich.
 - relevante Unit- und Integrationstests erfolgreich.
 - kritische UI-Abläufe auf echtem Android-Gerät getestet.
-- Offline-/Manifestprüfung erfolgreich.
+- Offline-first-, WLAN-Only- und Manifestprüfung erfolgreich.
 - Backup/Restore und Update-Test erfolgreich.
 - keine offenen kritischen Datenverlust- oder Sicherheitsfehler.

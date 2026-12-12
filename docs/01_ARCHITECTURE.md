@@ -17,11 +17,11 @@
 | UI-Framework | Vue `3.5.47` + TypeScript `6.0.3` + Vite `8.4.2` | Implementiert |
 | Navigation | Reaktives `currentView`-Routing in `App.vue` (`vue-router` als Paket ungenutzt) | Implementiert |
 | Zustandsverwaltung | Reaktiver Zustand in `App.vue` + spezialisierte Views | Implementiert |
-| Datenbank | `@capacitor-community/sqlite` `8.1.1` (Android, Schema v13) / `sql.js` `1.16.0` (Web-Preview & Tests) über `DatabaseService` | Implementiert |
+| Datenbank | `@capacitor-community/sqlite` `8.1.1` (Android, Schema v14) / `sql.js` `1.16.0` (Web-Preview & Tests) über `DatabaseService` | Implementiert |
 | DB-Verschlüsselung | SQLCipher aktiviert (`androidIsEncryption: true`); automatische 256-Bit-Schlüsselerzeugung (`setEncryptionSecret`) bei Neuanlage umgesetzt | Implementiert (Gerätetest offen) |
 | Lokale Medien | `MediaVaultPlugin` (`AES/GCM/NoPadding`, `AndroidKeyStore`, `noBackupFilesDir`) + `WebPhotoVaultService` | Implementiert |
 | Erinnerungen | `MealReminderPlugin` (`AlarmManager.setAndAllowWhileIdle` + `MealReminderBootReceiver`) | Implementiert |
-| Tests | Vitest `5.1.2` (25 Testdateien inkl. Sync-, Medien-, Timer- und Sicherheits-Tests) + `vue-tsc` | Implementiert |
+| Tests | Vitest `5.1.2` (26 Testdateien inkl. Einkaufslisten-, Sync-, Medien-, Timer- und Sicherheits-Tests) + `vue-tsc` | Implementiert |
 | LAN-Discovery & mTLS | `LanSyncPlugin` (`NsdManager` `_famkochbuch._tcp.`, `TRANSPORT_WIFI`-Socketbindung, TLS 1.3 ab API 29 / TLS 1.2 ECDHE-ECDSA PFS auf API 24–28, SPKI-Pinning, `LanIdentityKeyStore`) + offline QR (`qrcode` + `jsqr`) | Implementiert (Zwei-Geräte-Android-Test offen) |
 | Sync & Timer | `SyncEngineService`, `SyncTrackingService`, `SyncConflictResolver`, `MediaSyncService`, `SharedTimerService` + `SharedTimerPlugin` / `TimerForegroundService` / `SharedTimerAlarmReceiver` | Implementiert (Gerätetest offen) |
 
@@ -39,6 +39,7 @@
 - Kochhistorie
 - Familienvorlieben
 - Vorratsverwaltung
+- Gemeinsame Einkaufsliste & Rezept-/Wochenplan-Bedarfsplanung (`shopping-planner-service.ts`)
 - Import/Export
 - Backup/Wiederherstellung
 - PDF-Erstellung
@@ -52,6 +53,7 @@ Diese Schicht enthält nachvollziehbare Geschäftsregeln und soll möglichst ohn
 - `WeeklyTemplateRepository`
 - `CookingHistoryRepository`
 - `PantryRepository`
+- `ShoppingRepository`
 - `MediaRepository`
 - `BackupService` / `PdfExportService` / `ShuffleService`
 - `SyncTrackingService` / `SyncDeviceService` / `SyncConflictResolver` / `SyncEngineService` / `MediaSyncService` / `PairingService` / `SharedTimerService`

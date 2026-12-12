@@ -89,6 +89,14 @@
     >
       <button
         type="button"
+        class="btn btn-primary btn-sm"
+        :disabled="weeklyBusy || weeklyShuffleBusy || weeklyTemplateBusy"
+        @click="emit('create-shopping-list')"
+      >
+        Einkauf für diese Woche erstellen
+      </button>
+      <button
+        type="button"
         class="btn btn-secondary btn-sm"
         :disabled="weeklyBusy || weeklyShuffleBusy || weeklyTemplateBusy"
         @click="openTemplatesModal('save')"
@@ -102,6 +110,14 @@
         @click="openTemplatesModal('templates')"
       >
         Vorlagen &amp; Woche kopieren
+      </button>
+      <button
+        type="button"
+        class="btn btn-secondary btn-sm"
+        :disabled="weeklyBusy || weeklyShuffleBusy"
+        @click="emit('open-meal-config')"
+      >
+        Mahlzeiten
       </button>
     </div>
 
@@ -117,12 +133,15 @@
             weeklyBusy ||
             weeklyShuffleBusy ||
             !selectedWeeklyDay ||
-            !canShufflePlanDate(selectedWeeklyDay.plan_date)
+            !canShufflePlanDay(selectedWeeklyDay)
           "
           @click="emit('start-shuffle-day')"
         >
           <template v-if="!selectedWeeklyDay || !canShufflePlanDate(selectedWeeklyDay.plan_date)">
             Vergangener Tag
+          </template>
+          <template v-else-if="!canShufflePlanDay(selectedWeeklyDay)">
+            Keine aktiven Mahlzeiten
           </template>
           <template v-else-if="countActivePlannedForDay(selectedWeeklyDay) > 0">
             🎲 Neu mischen ({{ isTodayDate(selectedWeeklyDay.plan_date) ? 'Heute' : formatWeeklyDayShort(selectedWeeklyDay.plan_date) }})
@@ -434,23 +453,23 @@
 
               <div class="weekly-shuffle-slots">
                 <section
-                  v-for="slot in weeklySlots"
-                  :key="slot.value"
+                  v-for="slotSpec in proposal.slots"
+                  :key="slotSpec.mealSlotId"
                   class="weekly-shuffle-slot"
                 >
                   <div class="weekly-shuffle-slot-content">
                     <img
                       v-if="
-                        getWeeklyShuffleSlotRecipe(proposal, slot.value) &&
+                        getWeeklyShuffleSlotRecipe(proposal, slotSpec.mealSlotId) &&
                         recipePhotoPreviews[
-                          getWeeklyShuffleSlotRecipe(proposal, slot.value)?.id ?? ''
+                          getWeeklyShuffleSlotRecipe(proposal, slotSpec.mealSlotId)?.id ?? ''
                         ]
                       "
                       :src="recipePhotoPreviews[
-                        getWeeklyShuffleSlotRecipe(proposal, slot.value)?.id ?? ''
+                        getWeeklyShuffleSlotRecipe(proposal, slotSpec.mealSlotId)?.id ?? ''
                       ]"
                       :alt="'Foto von ' + (
-                        getWeeklyShuffleSlotRecipe(proposal, slot.value)?.name ?? ''
+                        getWeeklyShuffleSlotRecipe(proposal, slotSpec.mealSlotId)?.name ?? ''
                       )"
                       loading="lazy"
                       decoding="async"
@@ -460,22 +479,24 @@
                       class="weekly-shuffle-photo-placeholder"
                       aria-hidden="true"
                     >
-                      {{ slot.value === 'soup' ? '🍲' : slot.value === 'main' ? '🍽' : '🥗' }}
+                      {{ slotEmojiForSpec(slotSpec) }}
                     </div>
 
                     <div class="weekly-shuffle-slot-text">
-                      <strong>{{ slot.label }}</strong>
+                      <strong>
+                        {{ activeMealStructure.length > 1 ? `${slotSpec.mealTypeName} · ${slotSpec.slotName}` : slotSpec.slotName }}
+                      </strong>
                       <span
-                        v-if="getWeeklyShuffleSlotRecipe(proposal, slot.value)"
+                        v-if="getWeeklyShuffleSlotRecipe(proposal, slotSpec.mealSlotId)"
                       >
-                        {{ getWeeklyShuffleSlotRecipe(proposal, slot.value)?.name }}
+                        {{ getWeeklyShuffleSlotRecipe(proposal, slotSpec.mealSlotId)?.name }}
                       </span>
                       <small
-                        v-if="proposal.unavailableReasons[slot.value]"
+                        v-if="proposal.unavailableReasons[slotSpec.mealSlotId]"
                       >
                         {{
                           getWeeklyShuffleUnavailableMessage(
-                            proposal.unavailableReasons[slot.value]
+                            proposal.unavailableReasons[slotSpec.mealSlotId]
                           )
                         }}
                       </small>
@@ -491,7 +512,7 @@
                         'reshuffle-slot',
                         weeklyShuffleModalDay.plan_date,
                         proposal.key,
-                        slot.value
+                        slotSpec.mealSlotId
                       )
                     "
                   >
@@ -551,110 +572,156 @@
           <span class="weekly-day-date-sub">{{ day.plan_date.split('-').reverse().join('.') }}</span>
         </header>
 
-        <section class="weekly-meals">
-          <article
-            v-for="slot in weeklySlots"
-            :key="slot.value"
-            class="weekly-meal-slot"
-            :class="{
-              'is-empty': !getWeeklyDisplayedPlanItem(day, slot.value),
-              'is-cooked': getWeeklyDisplayedPlanItem(day, slot.value)?.status === 'cooked'
-            }"
+        <div v-if="activeMealStructure.length === 0" class="weekly-empty-config">
+          <p>Aktuell ist keine Mahlzeit aktiv. Aktiviere mindestens eine Mahlzeit, um den Tag zu planen.</p>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            @click="emit('open-meal-config')"
           >
-            <button
-              type="button"
-              class="weekly-slot-summary"
-              :disabled="weeklyBusy"
-              @click="emit('open-recipe-picker', day, slot.value)"
-            >
-              <template v-if="getWeeklyDisplayedPlanItem(day, slot.value)">
-                <img
-                  v-if="recipePhotoPreviews[getWeeklyDisplayedPlanItem(day, slot.value)?.recipe_id ?? '']"
-                  class="weekly-slot-photo"
-                  :src="recipePhotoPreviews[getWeeklyDisplayedPlanItem(day, slot.value)?.recipe_id ?? '']"
-                  :alt="'Foto von ' + recipeNameForId(getWeeklyDisplayedPlanItem(day, slot.value)?.recipe_id ?? '')"
-                  loading="lazy"
-                  decoding="async"
-                />
-                <div v-else class="weekly-slot-photo-placeholder" aria-hidden="true">
-                  {{ slot.value === 'soup' ? '🍲' : slot.value === 'main' ? '🍽' : '🥗' }}
-                </div>
+            Mahlzeiten konfigurieren
+          </button>
+        </div>
 
-                <span class="weekly-slot-summary-content">
-                  <span class="weekly-slot-course">{{ slot.label }}</span>
-                  <strong>
-                    {{ recipeNameForId(getWeeklyDisplayedPlanItem(day, slot.value)?.recipe_id ?? '') }}
-                  </strong>
-                  <small class="tabular-nums">
-                    {{ getWeeklyDisplayedPlanItem(day, slot.value)?.servings }} Portionen
-                  </small>
-                </span>
-              </template>
-
-              <template v-else>
-                <span class="weekly-empty-slot-icon" aria-hidden="true">
-                  {{ slot.value === 'soup' ? '🍲' : slot.value === 'main' ? '🍽️' : '🥗' }}
-                </span>
-                <span class="weekly-slot-summary-content">
-                  <span class="weekly-slot-course">{{ slot.label }}</span>
-                  <strong>Noch nichts geplant</strong>
-                  <small>Antippen und Gericht auswählen</small>
-                </span>
-                <span class="weekly-slot-add-icon" aria-hidden="true">+</span>
-              </template>
-            </button>
-
-            <div
-              v-if="getWeeklyDisplayedPlanItem(day, slot.value)"
-              class="weekly-slot-actions weekly-cooked-actions"
-            >
-              <template
-                v-if="getWeeklyDisplayedPlanItem(day, slot.value)?.status === 'cooked'"
-              >
-                <span
-                  class="weekly-cooked-status"
-                  :class="{
-                    'is-auto': getWeeklyDisplayedPlanItem(day, slot.value)?.completion_type === 'auto_archived'
-                  }"
-                  role="status"
-                >
-                  {{
-                    getWeeklyDisplayedPlanItem(day, slot.value)?.completion_type === 'auto_archived'
-                      ? 'Automatisch abgeschlossen'
-                      : '✓ Gekocht'
-                  }}
-                </span>
-
-                <small
-                  v-if="getWeeklyDisplayedPlanItem(day, slot.value)?.completion_type === 'auto_archived'"
-                  class="weekly-cooked-auto-hint"
-                >
-                  Nicht als tatsächlich gekocht bestätigt
-                </small>
-
-                <button
-                  v-if="getWeeklyDisplayedPlanItem(day, slot.value)?.completion_type !== 'auto_archived'"
-                  type="button"
-                  class="weekly-cooked-undo-button"
-                  :disabled="weeklyBusy"
-                  @click="emit('undo-cooked', day, slot.value)"
-                >
-                  Rückgängig
-                </button>
-              </template>
-
+        <div v-else class="weekly-meal-groups">
+          <section
+            v-for="meal in activeMealStructure"
+            :key="meal.id"
+            class="weekly-meal-group"
+            :class="{ 'is-skipped': isMealSkippedOnDate(day.plan_date, meal.id) }"
+          >
+            <header class="weekly-meal-group-header">
+              <h4>{{ meal.name }}</h4>
               <button
-                v-else
                 type="button"
-                class="weekly-save-button"
+                class="weekly-meal-skip-btn"
                 :disabled="weeklyBusy"
-                @click="emit('mark-cooked', day, slot.value)"
+                @click="
+                  emit(
+                    'toggle-meal-day-skip',
+                    day.plan_date,
+                    meal.id,
+                    !isMealSkippedOnDate(day.plan_date, meal.id),
+                  )
+                "
               >
-                Als gekocht markieren
+                {{ isMealSkippedOnDate(day.plan_date, meal.id) ? 'Wieder aktivieren' : 'Auslassen' }}
               </button>
-            </div>
-          </article>
-        </section>
+            </header>
+
+            <p
+              v-if="isMealSkippedOnDate(day.plan_date, meal.id)"
+              class="weekly-meal-skipped-banner"
+            >
+              {{ meal.name }} für diesen Tag ausgelassen. Vorhandene Einträge bleiben gespeichert.
+            </p>
+
+            <section v-else class="weekly-meals">
+              <article
+                v-for="slot in meal.slots"
+                :key="slot.id"
+                class="weekly-meal-slot"
+                :class="{
+                  'is-empty': !getWeeklyDisplayedPlanItem(day, slot.id),
+                  'is-cooked': getWeeklyDisplayedPlanItem(day, slot.id)?.status === 'cooked'
+                }"
+              >
+                <button
+                  type="button"
+                  class="weekly-slot-summary"
+                  :disabled="weeklyBusy"
+                  @click="emit('open-recipe-picker', day, meal, slot)"
+                >
+                  <template v-if="getWeeklyDisplayedPlanItem(day, slot.id)">
+                    <img
+                      v-if="recipePhotoPreviews[getWeeklyDisplayedPlanItem(day, slot.id)?.recipe_id ?? '']"
+                      class="weekly-slot-photo"
+                      :src="recipePhotoPreviews[getWeeklyDisplayedPlanItem(day, slot.id)?.recipe_id ?? '']"
+                      :alt="'Foto von ' + recipeNameForId(getWeeklyDisplayedPlanItem(day, slot.id)?.recipe_id ?? '')"
+                      loading="lazy"
+                      decoding="async"
+                    />
+                    <div v-else class="weekly-slot-photo-placeholder" aria-hidden="true">
+                      {{ slotEmoji(slot) }}
+                    </div>
+
+                    <span class="weekly-slot-summary-content">
+                      <span class="weekly-slot-course">{{ slot.name }}</span>
+                      <strong>
+                        {{ recipeNameForId(getWeeklyDisplayedPlanItem(day, slot.id)?.recipe_id ?? '') }}
+                      </strong>
+                      <small class="tabular-nums">
+                        {{ getWeeklyDisplayedPlanItem(day, slot.id)?.servings }} Portionen
+                      </small>
+                    </span>
+                  </template>
+
+                  <template v-else>
+                    <span class="weekly-empty-slot-icon" aria-hidden="true">
+                      {{ slotEmoji(slot) }}
+                    </span>
+                    <span class="weekly-slot-summary-content">
+                      <span class="weekly-slot-course">{{ slot.name }}</span>
+                      <strong>Noch nichts geplant</strong>
+                      <small>Antippen und Gericht auswählen</small>
+                    </span>
+                    <span class="weekly-slot-add-icon" aria-hidden="true">+</span>
+                  </template>
+                </button>
+
+                <div
+                  v-if="getWeeklyDisplayedPlanItem(day, slot.id)"
+                  class="weekly-slot-actions weekly-cooked-actions"
+                >
+                  <template
+                    v-if="getWeeklyDisplayedPlanItem(day, slot.id)?.status === 'cooked'"
+                  >
+                    <span
+                      class="weekly-cooked-status"
+                      :class="{
+                        'is-auto': getWeeklyDisplayedPlanItem(day, slot.id)?.completion_type === 'auto_archived'
+                      }"
+                      role="status"
+                    >
+                      {{
+                        getWeeklyDisplayedPlanItem(day, slot.id)?.completion_type === 'auto_archived'
+                          ? 'Automatisch abgeschlossen'
+                          : '✓ Gekocht'
+                      }}
+                    </span>
+
+                    <small
+                      v-if="getWeeklyDisplayedPlanItem(day, slot.id)?.completion_type === 'auto_archived'"
+                      class="weekly-cooked-auto-hint"
+                    >
+                      Nicht als tatsächlich gekocht bestätigt
+                    </small>
+
+                    <button
+                      v-if="getWeeklyDisplayedPlanItem(day, slot.id)?.completion_type !== 'auto_archived'"
+                      type="button"
+                      class="weekly-cooked-undo-button"
+                      :disabled="weeklyBusy"
+                      @click="emit('undo-cooked', day, slot.id)"
+                    >
+                      Rückgängig
+                    </button>
+                  </template>
+
+                  <button
+                    v-else
+                    type="button"
+                    class="weekly-save-button"
+                    :disabled="weeklyBusy"
+                    @click="emit('mark-cooked', day, slot.id)"
+                  >
+                    Als gekocht markieren
+                  </button>
+                </div>
+              </article>
+            </section>
+          </section>
+        </div>
       </article>
     </div>
 
@@ -739,6 +806,9 @@
             <span v-if="weeklyApplyPreview.skippedMissingRecipeCount > 0" class="weekly-template-warn">
               Hinweis: {{ weeklyApplyPreview.skippedMissingRecipeCount }} Rezept(e) aus dieser Vorlage existieren nicht mehr und werden übersprungen.
             </span>
+            <span v-if="(weeklyApplyPreview.skippedInactiveMealCount ?? 0) > 0" class="weekly-template-warn">
+              Hinweis: {{ weeklyApplyPreview.skippedInactiveMealCount }} Eintrag/Einträge für deaktivierte oder ausgelassene Mahlzeiten werden übersprungen.
+            </span>
           </div>
 
           <div
@@ -775,10 +845,10 @@
             <ul class="weekly-template-conflict-list">
               <li
                 v-for="conflict in weeklyApplyPreview.conflicts"
-                :key="`${conflict.targetDate}_${conflict.slot}`"
+                :key="`${conflict.targetDate}_${conflict.mealSlotId}`"
               >
                 <div class="weekly-conflict-slot-head">
-                  <strong>{{ formatWeeklyDay(conflict.targetDate) }} · {{ slotLabelFor(conflict.slot) }}</strong>
+                  <strong>{{ formatWeeklyDay(conflict.targetDate) }} · {{ conflictLabelFor(conflict) }}</strong>
                   <span
                     class="weekly-conflict-badge"
                     :class="conflict.existingStatus === 'cooked' ? 'is-cooked' : 'is-planned'"
@@ -1215,7 +1285,7 @@
               type="button"
               class="weekly-view-recipe-button"
               :disabled="weeklyBusy"
-              @click="emit('open-recipe', weeklyPickerSelectedRecipe, weeklyServingsValue(weeklyPickerDay, weeklyRecipePicker.slot))"
+              @click="emit('open-recipe', weeklyPickerSelectedRecipe, weeklyServingsValue(weeklyPickerDay, weeklyRecipePicker.mealSlotId))"
             >
               Rezept ansehen
             </button>
@@ -1223,20 +1293,20 @@
 
           <label
             class="weekly-field-label"
-            :for="'weekly-servings-' + weeklyPickerDay.plan_date + '-' + weeklyRecipePicker.slot"
+            :for="'weekly-servings-' + weeklyPickerDay.plan_date + '-' + weeklyRecipePicker.mealSlotId"
           >
             Portionen
           </label>
 
           <input
-            :id="'weekly-servings-' + weeklyPickerDay.plan_date + '-' + weeklyRecipePicker.slot"
+            :id="'weekly-servings-' + weeklyPickerDay.plan_date + '-' + weeklyRecipePicker.mealSlotId"
             type="number"
             min="1"
             max="100"
             step="1"
-            :value="weeklyServingsValue(weeklyPickerDay, weeklyRecipePicker.slot)"
+            :value="weeklyServingsValue(weeklyPickerDay, weeklyRecipePicker.mealSlotId)"
             :disabled="weeklyBusy"
-            @input="emit('set-servings', weeklyPickerDay.plan_date, weeklyRecipePicker.slot, $event)"
+            @input="emit('set-servings', weeklyPickerDay.plan_date, weeklyRecipePicker.mealSlotId, $event)"
           />
 
           <p class="weekly-serving-hint">
@@ -1252,17 +1322,17 @@
               type="button"
               class="weekly-save-button"
               :disabled="weeklyBusy"
-              @click="emit('save-plan-item', weeklyPickerDay, weeklyRecipePicker.slot)"
+              @click="emit('save-plan-item', weeklyPickerDay, weeklyRecipePicker.mealSlotId)"
             >
               Speichern
             </button>
 
             <button
-              v-if="getWeeklyPlanItem(weeklyPickerDay, weeklyRecipePicker.slot)"
+              v-if="getWeeklyPlanItem(weeklyPickerDay, weeklyRecipePicker.mealSlotId)"
               type="button"
               class="weekly-remove-button"
               :disabled="weeklyBusy"
-              @click="emit('remove-plan-item', weeklyPickerDay, weeklyRecipePicker.slot)"
+              @click="emit('remove-plan-item', weeklyPickerDay, weeklyRecipePicker.mealSlotId)"
             >
               Entfernen
             </button>
@@ -1286,26 +1356,32 @@
 import { ref, watch } from 'vue';
 import type { Recipe } from '../services/recipe-repository';
 import type { FamilyMember, MemberRecipePreference } from '../services/family-repository';
+import {
+  resolveLegacySlotLabel,
+  type MealDaySkipRecord,
+  type MealSlotRecord,
+  type MealTypeWithSlots,
+} from '../services/meal-config-types';
 import type {
   PlannedItem,
-  PlanSlot,
   WeeklyPlan,
   WeeklyPlanDay,
 } from '../services/weekly-plan-repository';
 import type {
-  ShuffleCategory,
-  ShuffleProposal,
+  FlexibleShuffleProposal,
+  FlexibleShuffleSlotSpec,
   ShuffleProposalKey,
   ShuffleUnavailableReason,
 } from '../services/shuffle-service';
 import type {
   WeekApplyPreview,
   WeekConflictStrategy,
+  WeekPlanConflict,
   WeekTemplate,
 } from '../services/weekly-template-repository';
 
 export interface WeeklyViewShuffleSession {
-  proposals: ShuffleProposal<Recipe>[];
+  proposals: FlexibleShuffleProposal<Recipe>[];
   familyMemberIds: string[];
   preferences: MemberRecipePreference[];
   recentlyCookedRecipeIds: string[];
@@ -1329,7 +1405,9 @@ const props = defineProps<{
   todayWeeklyDay: WeeklyPlanDay | null;
   isCurrentWeeklyWeek: boolean;
   hasShuffleableWeeklyDays: boolean;
-  weeklySlots: ReadonlyArray<{ value: PlanSlot; label: string }>;
+  activeMealStructure: ReadonlyArray<MealTypeWithSlots>;
+  allMealTypes?: ReadonlyArray<MealTypeWithSlots>;
+  weeklyDaySkips: ReadonlyArray<MealDaySkipRecord>;
   familyMembers: ReadonlyArray<FamilyMember>;
   shuffleIgnoreFamilyPreferences: boolean;
   activeShuffleMemberIds: ReadonlyArray<string>;
@@ -1343,13 +1421,15 @@ const props = defineProps<{
   weeklyShuffleWeekDays: ReadonlyArray<WeeklyPlanDay>;
   pendingShuffleOverwrite: {
     planDate: string;
-    proposal: ShuffleProposal<Recipe>;
+    proposal: FlexibleShuffleProposal<Recipe>;
     existingItems: { slotLabel: string; recipeName: string }[];
     hasCookedItems: boolean;
   } | null;
   weeklyRecipePicker: {
     planDate: string;
-    slot: PlanSlot;
+    mealTypeId: string;
+    mealSlotId: string;
+    slotKey: string;
     recipeId: string | null;
   } | null;
   weeklyPickerSearch: string;
@@ -1367,6 +1447,7 @@ const props = defineProps<{
   weeklyApplyPreview: WeekApplyPreview | null;
   isTodayDate: (isoDate: string) => boolean;
   canShufflePlanDate: (isoDate: string) => boolean;
+  canShufflePlanDay: (day: WeeklyPlanDay) => boolean;
   hasPlannedWeeklyDay: (day: WeeklyPlanDay) => boolean;
   hasCookedWeeklyDay: (day: WeeklyPlanDay) => boolean;
   countActivePlannedForDay: (day: WeeklyPlanDay) => number;
@@ -1375,12 +1456,12 @@ const props = defineProps<{
   formatWeeklyDayShort: (isoDate: string) => string;
   recipeNameForId: (recipeId: string) => string;
   categoryLabelForCard: (category: string | null | undefined) => string | null;
-  getWeeklyPlanItem: (day: WeeklyPlanDay, slot: PlanSlot) => PlannedItem | null;
-  getWeeklyDisplayedPlanItem: (day: WeeklyPlanDay, slot: PlanSlot) => PlannedItem | null;
-  weeklyServingsValue: (day: WeeklyPlanDay, slot: PlanSlot) => number;
-  getWeeklyShuffleSlotRecipe: (proposal: ShuffleProposal<Recipe>, slot: ShuffleCategory) => Recipe | null;
+  getWeeklyPlanItem: (day: WeeklyPlanDay, mealSlotId: string) => PlannedItem | null;
+  getWeeklyDisplayedPlanItem: (day: WeeklyPlanDay, mealSlotId: string) => PlannedItem | null;
+  weeklyServingsValue: (day: WeeklyPlanDay, mealSlotId: string) => number;
+  getWeeklyShuffleSlotRecipe: (proposal: FlexibleShuffleProposal<Recipe>, mealSlotId: string) => Recipe | null;
   getWeeklyShuffleUnavailableMessage: (reason?: ShuffleUnavailableReason) => string;
-  hasWeeklyShuffleCandidates: (proposal: ShuffleProposal<Recipe>) => boolean;
+  hasWeeklyShuffleCandidates: (proposal: FlexibleShuffleProposal<Recipe>) => boolean;
 }>();
 
 const emit = defineEmits<{
@@ -1390,6 +1471,8 @@ const emit = defineEmits<{
   (e: 'go-today'): void;
   (e: 'select-strip-day', index: number): void;
   (e: 'shift-window', amount: number): void;
+  (e: 'open-meal-config'): void;
+  (e: 'toggle-meal-day-skip', planDate: string, mealTypeId: string, skipped: boolean): void;
   (e: 'start-shuffle-day'): void;
   (e: 'start-shuffle-week'): void;
   (e: 'select-all-shuffle-members'): void;
@@ -1401,20 +1484,20 @@ const emit = defineEmits<{
   (e: 'select-shuffle-modal-day', planDate: string): void;
   (e: 'reroll-shuffle-day', planDate: string): void;
   (e: 'cancel-shuffle-overwrite'): void;
-  (e: 'reshuffle-slot', planDate: string, key: ShuffleProposalKey, category: ShuffleCategory): void;
-  (e: 'accept-shuffle-proposal', day: WeeklyPlanDay, proposal: ShuffleProposal<Recipe>, confirmedOverwrite?: boolean): void;
-  (e: 'open-recipe-picker', day: WeeklyPlanDay, slot: PlanSlot): void;
+  (e: 'reshuffle-slot', planDate: string, key: ShuffleProposalKey, mealSlotId: string): void;
+  (e: 'accept-shuffle-proposal', day: WeeklyPlanDay, proposal: FlexibleShuffleProposal<Recipe>, confirmedOverwrite?: boolean): void;
+  (e: 'open-recipe-picker', day: WeeklyPlanDay, meal: MealTypeWithSlots, slot: MealSlotRecord): void;
   (e: 'close-recipe-picker'): void;
   (e: 'update:weeklyPickerSearch', value: string): void;
   (e: 'update:weeklyPickerCategoryFilter', value: 'slot' | 'none' | 'other' | 'all'): void;
   (e: 'choose-picker-recipe', recipe: Recipe): void;
   (e: 'show-picker-choices'): void;
   (e: 'open-recipe', recipe: Recipe, initialServings?: number): void;
-  (e: 'set-servings', date: string, slot: PlanSlot, event: Event): void;
-  (e: 'save-plan-item', day: WeeklyPlanDay, slot: PlanSlot): void;
-  (e: 'remove-plan-item', day: WeeklyPlanDay, slot: PlanSlot): void;
-  (e: 'mark-cooked', day: WeeklyPlanDay, slot: PlanSlot): void;
-  (e: 'undo-cooked', day: WeeklyPlanDay, slot: PlanSlot): void;
+  (e: 'set-servings', date: string, mealSlotId: string, event: Event): void;
+  (e: 'save-plan-item', day: WeeklyPlanDay, mealSlotId: string): void;
+  (e: 'remove-plan-item', day: WeeklyPlanDay, mealSlotId: string): void;
+  (e: 'mark-cooked', day: WeeklyPlanDay, mealSlotId: string): void;
+  (e: 'undo-cooked', day: WeeklyPlanDay, mealSlotId: string): void;
   (e: 'open-template-modal', mode: 'templates' | 'save'): void;
   (e: 'close-template-modal'): void;
   (e: 'update:templateModalMode', mode: 'templates' | 'save'): void;
@@ -1425,6 +1508,7 @@ const emit = defineEmits<{
   (e: 'analyze-template-apply', templateId: string): void;
   (e: 'clear-apply-preview'): void;
   (e: 'confirm-apply-preview', strategy: WeekConflictStrategy): void;
+  (e: 'create-shopping-list'): void;
 }>();
 
 const newTemplateName = ref('');
@@ -1512,8 +1596,58 @@ function analyzeCustomWeekCopy(): void {
   emit('analyze-week-copy', toMondayIsoFromDate(customSourceDate.value));
 }
 
-function slotLabelFor(slot: PlanSlot): string {
-  return props.weeklySlots.find(s => s.value === slot)?.label ?? slot;
+function isMealSkippedOnDate(planDate: string, mealTypeId: string): boolean {
+  return props.weeklyDaySkips.some(
+    s => s.plan_date === planDate && s.meal_type_id === mealTypeId && s.is_skipped,
+  );
+}
+
+function slotEmoji(slot: MealSlotRecord): string {
+  const key = slot.slot_key.toLowerCase();
+  if (slot.preferred_category_key === 'soup' || key.includes('suppe') || key === 'soup') {
+    return '🍲';
+  }
+  if (slot.preferred_category_key === 'side' || key.includes('beilage') || key.includes('salat') || key === 'side') {
+    return '🥗';
+  }
+  if (key.includes('dessert') || key.includes('nachtisch')) {
+    return '🍨';
+  }
+  if (key.includes('frueh') || key.includes('früh')) {
+    return '🥐';
+  }
+  if (slot.preferred_category_key === 'main' || key === 'main') {
+    return '🍽️';
+  }
+  return '🍴';
+}
+
+function slotEmojiForSpec(spec: FlexibleShuffleSlotSpec): string {
+  const key = spec.slotKey.toLowerCase();
+  if (spec.preferredCategoryKey === 'soup' || key.includes('suppe') || key === 'soup') {
+    return '🍲';
+  }
+  if (spec.preferredCategoryKey === 'side' || key.includes('beilage') || key.includes('salat') || key === 'side') {
+    return '🥗';
+  }
+  if (key.includes('dessert') || key.includes('nachtisch')) {
+    return '🍨';
+  }
+  if (spec.preferredCategoryKey === 'main' || key === 'main') {
+    return '🍽';
+  }
+  return '🍴';
+}
+
+function conflictLabelFor(conflict: WeekPlanConflict): string {
+  const pool = props.allMealTypes ?? props.activeMealStructure;
+  const meal = pool.find(m => m.id === conflict.mealTypeId);
+  const slot = meal?.slots.find(s => s.id === conflict.mealSlotId);
+  if (meal && slot) {
+    return `${meal.name} · ${slot.name}`;
+  }
+  if (slot) return slot.name;
+  return resolveLegacySlotLabel(conflict.slot);
 }
 </script>
 
@@ -2175,12 +2309,74 @@ function slotLabelFor(slot: PlanSlot): string {
   cursor: not-allowed;
 }
 
+.weekly-empty-config {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  padding: var(--space-4);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.weekly-meal-groups {
+  display: grid;
+  gap: 0;
+}
+
+.weekly-meal-group {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.weekly-meal-group:last-child {
+  border-bottom: 0;
+}
+
+.weekly-meal-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) 0;
+}
+
+.weekly-meal-group-header h4 {
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.weekly-meal-skip-btn {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-elevated);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.weekly-meal-skip-btn:hover:not(:disabled) {
+  color: var(--color-text-primary);
+  border-color: var(--color-primary-border);
+}
+
+.weekly-meal-skipped-banner {
+  margin: var(--space-2) var(--space-4) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-elevated);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+}
+
 .weekly-meals {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: stretch;
   gap: var(--space-4);
-  padding: var(--space-4);
+  padding: var(--space-3) var(--space-4) var(--space-4);
 }
 
 .weekly-meal-slot {

@@ -70,6 +70,10 @@ import javax.net.ssl.X509TrustManager;
         @Permission(
             strings = { Manifest.permission.CAMERA },
             alias = "camera"
+        ),
+        @Permission(
+            strings = { "android.permission.ACCESS_LOCAL_NETWORK" },
+            alias = "localNetwork"
         )
     }
 )
@@ -119,7 +123,7 @@ public class LanSyncPlugin extends Plugin {
             return;
         }
         if (Build.VERSION.SDK_INT >= 36 && !hasPermissionString(ACCESS_LOCAL_NETWORK_PERM)) {
-            requestPermissionStrings(new String[] { ACCESS_LOCAL_NETWORK_PERM }, call, "localNetPermissionCallback");
+            requestPermissionForAlias("localNetwork", call, "localNetPermissionCallback");
             return;
         }
         call.resolve(buildWifiStatus());
@@ -128,7 +132,7 @@ public class LanSyncPlugin extends Plugin {
     @PermissionCallback
     private void cameraPermissionCallback(PluginCall call) {
         if (Build.VERSION.SDK_INT >= 36 && !hasPermissionString(ACCESS_LOCAL_NETWORK_PERM)) {
-            requestPermissionStrings(new String[] { ACCESS_LOCAL_NETWORK_PERM }, call, "localNetPermissionCallback");
+            requestPermissionForAlias("localNetwork", call, "localNetPermissionCallback");
             return;
         }
         call.resolve(buildWifiStatus());

@@ -8,6 +8,20 @@ import type { FamilyMember, MemberRecipePreference } from './family-repository';
 import type { Recipe, RecipeIngredient } from './recipe-repository';
 import type { PantryItem, StorageLocation } from './pantry-repository';
 import type { CookingEvent } from './cooking-history-repository';
+import type {
+  PantryStockMovementRecord,
+  ShoppingItem,
+  ShoppingPurchaseRecord,
+} from './shopping-types';
+import {
+  DEFAULT_SEEDED_MEAL_SLOTS,
+  DEFAULT_SEEDED_MEAL_TYPES,
+  MEAL_TYPE_IDS,
+  resolveLegacyDinnerSlotId,
+  type MealDaySkipRecord,
+  type MealSlotRecord,
+  type MealTypeRecord,
+} from './meal-config-types';
 
 export const BACKUP_FORMAT = 'familienkochbuch-archive';
 export const BACKUP_FORMAT_VERSION = 1;
@@ -78,7 +92,9 @@ export interface BackupPlannedItemRow {
   id: string;
   plan_id: string;
   plan_date: string;
-  slot: 'soup' | 'main' | 'side';
+  meal_type_id?: string;
+  meal_slot_id?: string;
+  slot: string;
   recipe_id: string;
   servings: number;
   status: 'planned' | 'cooked';
@@ -109,7 +125,9 @@ export interface BackupWeekTemplateItemRow {
   id: string;
   template_id: string;
   day_offset: number;
-  slot: 'soup' | 'main' | 'side';
+  meal_type_id?: string;
+  meal_slot_id?: string;
+  slot: string;
   recipe_id: string;
   servings: number;
 }
@@ -136,6 +154,9 @@ export interface BackupDataBundle {
   ingredientCatalog: BackupIngredientCatalogRow[];
   familyMembers: FamilyMember[];
   memberRecipePreferences: MemberRecipePreference[];
+  mealTypes?: MealTypeRecord[];
+  mealSlots?: MealSlotRecord[];
+  mealDaySkips?: MealDaySkipRecord[];
   weeklyPlans: BackupWeeklyPlanRow[];
   weeklyPlanDays: BackupWeeklyPlanDayRow[];
   weeklyPlanAttendees: BackupWeeklyPlanAttendeeRow[];
@@ -147,6 +168,10 @@ export interface BackupDataBundle {
   cookingEvents: CookingEvent[];
   storageLocations: StorageLocation[];
   pantryItems: PantryItem[];
+  shoppingItems?: ShoppingItem[];
+  shoppingCategoryOrder?: string[];
+  shoppingPurchases?: ShoppingPurchaseRecord[];
+  pantryStockMovements?: PantryStockMovementRecord[];
   mediaAssets: BackupMediaAssetMeta[];
 }
 
@@ -161,6 +186,9 @@ export interface BackupCounts {
   cookingEvents: number;
   storageLocations: number;
   pantryItems: number;
+  shoppingItems?: number;
+  shoppingPurchases?: number;
+  pantryStockMovements?: number;
   mediaFiles: number;
 }
 
@@ -175,6 +203,7 @@ export interface BackupManifest {
     weeklyPlans: boolean;
     cookingHistory: boolean;
     pantry: boolean;
+    shoppingList?: boolean;
     media: boolean;
   };
   counts: BackupCounts;
@@ -222,6 +251,7 @@ export interface ApplyImportOptions {
     weeklyPlans?: boolean;
     cookingHistory?: boolean;
     pantry?: boolean;
+    shoppingList?: boolean;
   };
   safetyBackupPassword?: string;
 }
@@ -237,6 +267,9 @@ export interface ImportResultReport {
   importedCookingEvents: number;
   importedStorageLocations: number;
   importedPantryItems: number;
+  importedShoppingItems?: number;
+  importedShoppingPurchases?: number;
+  importedPantryStockMovements?: number;
   restoredMedia: number;
   preRestoreSnapshotBytes?: Uint8Array;
 }
@@ -624,6 +657,7 @@ function buildRecipeFingerprint(
     name: string;
     description: string;
     category: string;
+    suitable_meal_type_ids?: string[];
     default_servings: number;
     preparation_minutes: number;
     cooking_minutes: number;
@@ -648,6 +682,7 @@ function buildRecipeFingerprint(
     name: recipe.name.trim(),
     description: (recipe.description ?? '').trim(),
     category: (recipe.category ?? '').trim(),
+    suitable_meal_type_ids: [...(recipe.suitable_meal_type_ids ?? [])].sort(),
     default_servings: Number(recipe.default_servings ?? 4),
     preparation_minutes: Number(recipe.preparation_minutes ?? 0),
     cooking_minutes: Number(recipe.cooking_minutes ?? 0),
@@ -762,6 +797,21 @@ export class BackupService {
     return { mediaAssets, mediaFiles, mediaChecksums };
   }
 
+  private parseSuitableMealTypeIds(row: Record<string, unknown>): string[] {
+    if (Array.isArray(row.suitable_meal_type_ids)) {
+      return [...new Set(row.suitable_meal_type_ids.map(v => String(v).trim()).filter(Boolean))];
+    }
+    const raw = row.suitable_meal_type_ids_json;
+    if (typeof raw !== 'string' || !raw.trim()) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return [...new Set(parsed.map(v => String(v).trim()).filter(Boolean))];
+    } catch {
+      return [];
+    }
+  }
+
   private mapRecipeRows(rows: Record<string, unknown>[]): Recipe[] {
     return rows.map(row => ({
       id: String(row.id),
@@ -769,6 +819,7 @@ export class BackupService {
       name: String(row.name ?? ''),
       description: String(row.description ?? ''),
       category: String(row.category ?? ''),
+      suitable_meal_type_ids: this.parseSuitableMealTypeIds(row),
       default_servings: Number(row.default_servings ?? 4),
       preparation_minutes: Number(row.preparation_minutes ?? 0),
       cooking_minutes: Number(row.cooking_minutes ?? 0),
@@ -865,6 +916,7 @@ export class BackupService {
       cookingEvents: [],
       storageLocations: [],
       pantryItems: [],
+      shoppingItems: [],
       mediaAssets,
     };
 
@@ -879,6 +931,7 @@ export class BackupService {
         weeklyPlans: false,
         cookingHistory: false,
         pantry: false,
+        shoppingList: false,
         media: mediaFiles.length > 0,
       },
       options.appVersion ?? '1.1.0-beta.1',
@@ -909,6 +962,9 @@ export class BackupService {
       catalogRes,
       familyRes,
       prefRes,
+      mealTypesRes,
+      mealSlotsRes,
+      mealDaySkipsRes,
       weeklyPlansRes,
       weeklyDaysRes,
       weeklyAttendeesRes,
@@ -920,6 +976,10 @@ export class BackupService {
       pantryRes,
       weekTemplatesRes,
       weekTemplateItemsRes,
+      shoppingItemsRes,
+      shoppingCategoryOrderRes,
+      shoppingPurchasesRes,
+      pantryStockMovementsRes,
     ] = await Promise.all([
       db.query('SELECT * FROM recipes ORDER BY created_at ASC, id ASC'),
       db.query('SELECT * FROM recipe_ingredients ORDER BY recipe_id ASC, position ASC'),
@@ -927,6 +987,9 @@ export class BackupService {
       db.query('SELECT * FROM ingredient_catalog ORDER BY name ASC'),
       db.query('SELECT * FROM family_members ORDER BY created_at ASC, id ASC'),
       db.query('SELECT * FROM member_recipe_preferences ORDER BY id ASC'),
+      Promise.resolve(db.query('SELECT * FROM meal_types ORDER BY sort_order ASC, id ASC')).catch(() => ({ values: [] })),
+      Promise.resolve(db.query('SELECT * FROM meal_slots ORDER BY meal_type_id ASC, sort_order ASC, id ASC')).catch(() => ({ values: [] })),
+      Promise.resolve(db.query('SELECT * FROM meal_day_skips ORDER BY plan_date ASC, meal_type_id ASC')).catch(() => ({ values: [] })),
       db.query('SELECT * FROM weekly_plans ORDER BY week_start_date ASC'),
       db.query('SELECT * FROM weekly_plan_days ORDER BY plan_date ASC'),
       db.query('SELECT * FROM weekly_plan_attendees ORDER BY id ASC'),
@@ -936,20 +999,116 @@ export class BackupService {
       db.query('SELECT * FROM cooking_events ORDER BY cooked_at ASC, id ASC'),
       db.query('SELECT * FROM storage_locations ORDER BY sort_order ASC, created_at ASC'),
       db.query('SELECT * FROM pantry_items ORDER BY created_at ASC, id ASC'),
-      db.query('SELECT * FROM week_templates ORDER BY created_at ASC, id ASC').catch(() => ({ values: [] })),
-      db.query('SELECT * FROM week_template_items ORDER BY template_id ASC, day_offset ASC').catch(() => ({ values: [] })),
+      Promise.resolve(db.query('SELECT * FROM week_templates ORDER BY created_at ASC, id ASC')).catch(() => ({ values: [] })),
+      Promise.resolve(db.query('SELECT * FROM week_template_items ORDER BY template_id ASC, day_offset ASC')).catch(() => ({ values: [] })),
+      Promise.resolve(db.query('SELECT * FROM shopping_items ORDER BY created_at ASC, id ASC')).catch(() => ({ values: [] })),
+      Promise.resolve(db.query("SELECT order_json FROM shopping_category_orders WHERE id = 'default'")).catch(() => ({ values: [] })),
+      Promise.resolve(db.query('SELECT * FROM shopping_purchases ORDER BY purchased_at ASC, id ASC')).catch(() => ({ values: [] })),
+      Promise.resolve(db.query('SELECT * FROM pantry_stock_movements ORDER BY occurred_at ASC, id ASC')).catch(() => ({ values: [] })),
     ]);
 
     const recipes = this.mapRecipeRows((recipesRes.values ?? []) as Record<string, unknown>[]);
+    const mealTypes: MealTypeRecord[] = ((mealTypesRes?.values ?? []) as Array<Record<string, unknown>>).map(row => ({
+      id: String(row.id),
+      name: String(row.name ?? ''),
+      sort_order: Number(row.sort_order ?? 0),
+      is_active: Number(row.is_active ?? 1) === 1 || row.is_active === true,
+      is_system: Number(row.is_system ?? 0) === 1 || row.is_system === true,
+      archived_at: (row.archived_at as string | null) ?? null,
+      created_at: String(row.created_at ?? ''),
+      updated_at: String(row.updated_at ?? ''),
+    }));
+    const mealSlots: MealSlotRecord[] = ((mealSlotsRes?.values ?? []) as Array<Record<string, unknown>>).map(row => ({
+      id: String(row.id),
+      meal_type_id: String(row.meal_type_id),
+      name: String(row.name ?? ''),
+      slot_key: String(row.slot_key ?? 'custom'),
+      preferred_category_key:
+        row.preferred_category_key === 'soup' ||
+        row.preferred_category_key === 'main' ||
+        row.preferred_category_key === 'side' ||
+        row.preferred_category_key === 'any'
+          ? row.preferred_category_key
+          : 'any',
+      sort_order: Number(row.sort_order ?? 0),
+      is_active: Number(row.is_active ?? 1) === 1 || row.is_active === true,
+      is_system: Number(row.is_system ?? 0) === 1 || row.is_system === true,
+      archived_at: (row.archived_at as string | null) ?? null,
+      created_at: String(row.created_at ?? ''),
+      updated_at: String(row.updated_at ?? ''),
+    }));
+    const mealDaySkips: MealDaySkipRecord[] = ((mealDaySkipsRes?.values ?? []) as Array<Record<string, unknown>>).map(row => ({
+      id: String(row.id),
+      plan_date: String(row.plan_date),
+      meal_type_id: String(row.meal_type_id),
+      is_skipped: Number(row.is_skipped ?? 1) === 1 || row.is_skipped === true,
+      updated_by_device_id: String(row.updated_by_device_id ?? ''),
+      created_at: String(row.created_at ?? ''),
+      updated_at: String(row.updated_at ?? ''),
+    }));
     const cookingEvents = (cookingEventsRes.values ?? []) as CookingEvent[];
     const storageLocations = (locationsRes.values ?? []) as StorageLocation[];
-    const pantryItems = (pantryRes.values ?? []) as PantryItem[];
+    const pantryItems: PantryItem[] = ((pantryRes.values ?? []) as Array<Record<string, unknown>>).map(row => {
+      let appliedMovementIds: string[] = [];
+      if (Array.isArray(row.applied_movement_ids)) {
+        appliedMovementIds = row.applied_movement_ids.map(String).filter(Boolean);
+      } else if (typeof row.applied_movement_ids_json === 'string' && row.applied_movement_ids_json.trim()) {
+        try {
+          const parsed = JSON.parse(row.applied_movement_ids_json) as unknown;
+          if (Array.isArray(parsed)) {
+            appliedMovementIds = parsed.map(String).filter(Boolean);
+          }
+        } catch {
+          appliedMovementIds = [];
+        }
+      }
+      return {
+        id: String(row.id),
+        name: String(row.name ?? ''),
+        normalized_name: String(row.normalized_name ?? ''),
+        quantity:
+          row.quantity === null || row.quantity === undefined
+            ? null
+            : Number(row.quantity),
+        unit: String(row.unit ?? ''),
+        storage_location_id: row.storage_location_id ? String(row.storage_location_id) : null,
+        product_photo_id: row.product_photo_id ? String(row.product_photo_id) : null,
+        best_before_date: row.best_before_date ? String(row.best_before_date) : null,
+        brand: String(row.brand ?? ''),
+        barcode: String(row.barcode ?? ''),
+        purchase_price:
+          row.purchase_price === null || row.purchase_price === undefined
+            ? null
+            : Number(row.purchase_price),
+        last_purchased_at: row.last_purchased_at ? String(row.last_purchased_at) : null,
+        applied_movement_ids: appliedMovementIds,
+        created_at: String(row.created_at ?? ''),
+        updated_at: String(row.updated_at ?? ''),
+      };
+    });
+    const shoppingItems = (shoppingItemsRes?.values ?? []) as ShoppingItem[];
+    const shoppingPurchases = (shoppingPurchasesRes?.values ?? []) as ShoppingPurchaseRecord[];
+    const pantryStockMovements = (pantryStockMovementsRes?.values ?? []) as PantryStockMovementRecord[];
+    const rawOrderRow = ((shoppingCategoryOrderRes?.values ?? [])[0] as { order_json?: string } | undefined)?.order_json;
+    let shoppingCategoryOrder: string[] | undefined;
+    if (rawOrderRow) {
+      try {
+        const parsedOrder = JSON.parse(rawOrderRow) as unknown;
+        if (Array.isArray(parsedOrder)) {
+          shoppingCategoryOrder = parsedOrder.map(String);
+        }
+      } catch {
+        shoppingCategoryOrder = undefined;
+      }
+    }
 
     const referencedMediaIds = [
       ...recipes.map(r => r.main_photo_id),
       ...cookingEvents.map(e => e.photo_id),
       ...storageLocations.map(l => l.photo_id),
       ...pantryItems.map(p => p.product_photo_id),
+      ...shoppingItems.map(s => s.product_photo_id),
+      ...shoppingPurchases.map(p => p.product_photo_id),
     ];
 
     const { mediaAssets, mediaFiles, mediaChecksums } =
@@ -962,6 +1121,9 @@ export class BackupService {
       ingredientCatalog: (catalogRes.values ?? []) as BackupIngredientCatalogRow[],
       familyMembers: (familyRes.values ?? []) as FamilyMember[],
       memberRecipePreferences: (prefRes.values ?? []) as MemberRecipePreference[],
+      mealTypes,
+      mealSlots,
+      mealDaySkips,
       weeklyPlans: (weeklyPlansRes.values ?? []) as BackupWeeklyPlanRow[],
       weeklyPlanDays: (weeklyDaysRes.values ?? []) as BackupWeeklyPlanDayRow[],
       weeklyPlanAttendees: (weeklyAttendeesRes.values ?? []) as BackupWeeklyPlanAttendeeRow[],
@@ -973,6 +1135,10 @@ export class BackupService {
       cookingEvents,
       storageLocations,
       pantryItems,
+      shoppingItems,
+      shoppingCategoryOrder,
+      shoppingPurchases,
+      pantryStockMovements,
       mediaAssets,
     };
 
@@ -987,6 +1153,7 @@ export class BackupService {
         weeklyPlans: true,
         cookingHistory: true,
         pantry: true,
+        shoppingList: true,
         media: true,
       },
       options.appVersion ?? '1.1.0-beta.1',
@@ -1029,6 +1196,9 @@ export class BackupService {
         cookingEvents: data.cookingEvents.length,
         storageLocations: data.storageLocations.length,
         pantryItems: data.pantryItems.length,
+        shoppingItems: (data.shoppingItems ?? []).length,
+        shoppingPurchases: (data.shoppingPurchases ?? []).length,
+        pantryStockMovements: (data.pantryStockMovements ?? []).length,
         mediaFiles: mediaFiles.length,
       },
       dataSha256,
@@ -1247,6 +1417,11 @@ export class BackupService {
     try {
 
       // Bestehende Daten in korrekter Fremdschlüssel-Reihenfolge leeren.
+      await db.run('DELETE FROM pantry_stock_movements', [], false).catch(() => {});
+      await db.run('DELETE FROM shopping_purchases', [], false).catch(() => {});
+      await db.run('DELETE FROM shopping_items', [], false).catch(() => {});
+      await db.run('DELETE FROM shopping_category_orders', [], false).catch(() => {});
+      await db.run('DELETE FROM meal_day_skips', [], false).catch(() => {});
       await db.run('DELETE FROM week_template_items', [], false).catch(() => {});
       await db.run('DELETE FROM week_templates', [], false).catch(() => {});
       await db.run('DELETE FROM weekly_shuffle_confirmations', [], false);
@@ -1256,6 +1431,8 @@ export class BackupService {
       await db.run('DELETE FROM weekly_plan_attendees', [], false);
       await db.run('DELETE FROM weekly_plan_days', [], false);
       await db.run('DELETE FROM weekly_plans', [], false);
+      await db.run('DELETE FROM meal_slots', [], false).catch(() => {});
+      await db.run('DELETE FROM meal_types', [], false).catch(() => {});
       await db.run('DELETE FROM member_recipe_preferences', [], false);
       await db.run('DELETE FROM family_members', [], false);
       await db.run('DELETE FROM pantry_items', [], false);
@@ -1265,6 +1442,78 @@ export class BackupService {
       await db.run('DELETE FROM recipes', [], false);
       await db.run('DELETE FROM ingredient_catalog', [], false);
       await db.run('DELETE FROM media_assets', [], false);
+
+      const mealTypesToRestore =
+        Array.isArray(payload.data.mealTypes) && payload.data.mealTypes.length > 0
+          ? payload.data.mealTypes
+          : DEFAULT_SEEDED_MEAL_TYPES.map(mt => ({
+              id: mt.id,
+              name: mt.name,
+              sort_order: mt.sort_order,
+              is_active: mt.is_active,
+              is_system: mt.is_system,
+              archived_at: null,
+              created_at: now,
+              updated_at: now,
+            }));
+
+      for (const mt of mealTypesToRestore) {
+        await db.run(
+          `INSERT INTO meal_types
+           (id, name, sort_order, is_active, is_system, archived_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            mt.id,
+            mt.name,
+            mt.sort_order ?? 0,
+            mt.is_active ? 1 : 0,
+            mt.is_system ? 1 : 0,
+            mt.archived_at ?? null,
+            mt.created_at || now,
+            mt.updated_at || now,
+          ],
+          false,
+        );
+      }
+
+      const mealSlotsToRestore =
+        Array.isArray(payload.data.mealSlots) && payload.data.mealSlots.length > 0
+          ? payload.data.mealSlots
+          : DEFAULT_SEEDED_MEAL_SLOTS.map(ms => ({
+              id: ms.id,
+              meal_type_id: ms.meal_type_id,
+              name: ms.name,
+              slot_key: ms.slot_key,
+              preferred_category_key: ms.preferred_category_key,
+              sort_order: ms.sort_order,
+              is_active: ms.is_active,
+              is_system: ms.is_system,
+              archived_at: null,
+              created_at: now,
+              updated_at: now,
+            }));
+
+      for (const ms of mealSlotsToRestore) {
+        await db.run(
+          `INSERT INTO meal_slots
+           (id, meal_type_id, name, slot_key, preferred_category_key, sort_order, is_active, is_system, archived_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            ms.id,
+            ms.meal_type_id,
+            ms.name,
+            ms.slot_key || 'custom',
+            ms.preferred_category_key || 'any',
+            ms.sort_order ?? 0,
+            ms.is_active ? 1 : 0,
+            ms.is_system ? 1 : 0,
+            ms.archived_at ?? null,
+            ms.created_at || now,
+            ms.updated_at || now,
+          ],
+          false,
+        );
+      }
 
       for (const asset of mappedAssets.values()) {
         await db.run(
@@ -1293,17 +1542,21 @@ export class BackupService {
       }
 
       for (const recipe of payload.data.recipes) {
+        const suitableIds = Array.isArray(recipe.suitable_meal_type_ids)
+          ? recipe.suitable_meal_type_ids
+          : [];
         await db.run(
           `INSERT INTO recipes
-           (id, name, description, category, main_photo_id,
+           (id, name, description, category, suitable_meal_type_ids_json, main_photo_id,
             default_servings, preparation_minutes, cooking_minutes,
             is_favorite, created_at, updated_at, archived_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             recipe.id,
             recipe.name,
             recipe.description ?? '',
             recipe.category ?? '',
+            JSON.stringify(suitableIds),
             mapMediaId(recipe.main_photo_id),
             recipe.default_servings,
             recipe.preparation_minutes,
@@ -1389,15 +1642,35 @@ export class BackupService {
         );
       }
 
+      for (const skip of payload.data.mealDaySkips ?? []) {
+        await db.run(
+          `INSERT OR IGNORE INTO meal_day_skips
+           (id, plan_date, meal_type_id, is_skipped, updated_by_device_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [
+            skip.id,
+            skip.plan_date,
+            skip.meal_type_id,
+            skip.is_skipped ? 1 : 0,
+            skip.updated_by_device_id ?? '',
+            skip.created_at || now,
+            skip.updated_at || now,
+          ],
+          false,
+        );
+      }
+
       for (const item of payload.data.plannedItems) {
         await db.run(
           `INSERT INTO planned_items
-           (id, plan_id, plan_date, slot, recipe_id, servings, status, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, plan_id, plan_date, meal_type_id, meal_slot_id, slot, recipe_id, servings, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             item.id,
             item.plan_id,
             item.plan_date,
+            item.meal_type_id || MEAL_TYPE_IDS.dinner,
+            item.meal_slot_id || resolveLegacyDinnerSlotId(item.slot),
             item.slot,
             item.recipe_id,
             item.servings,
@@ -1438,9 +1711,19 @@ export class BackupService {
 
       for (const tplItem of payload.data.weekTemplateItems ?? []) {
         await db.run(
-          `INSERT INTO week_template_items (id, template_id, day_offset, slot, recipe_id, servings)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-          [tplItem.id, tplItem.template_id, tplItem.day_offset, tplItem.slot, tplItem.recipe_id, tplItem.servings],
+          `INSERT INTO week_template_items
+           (id, template_id, day_offset, meal_type_id, meal_slot_id, slot, recipe_id, servings)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            tplItem.id,
+            tplItem.template_id,
+            tplItem.day_offset,
+            tplItem.meal_type_id || MEAL_TYPE_IDS.dinner,
+            tplItem.meal_slot_id || resolveLegacyDinnerSlotId(tplItem.slot),
+            tplItem.slot,
+            tplItem.recipe_id,
+            tplItem.servings,
+          ],
           false,
         );
       }
@@ -1448,13 +1731,18 @@ export class BackupService {
       for (const event of payload.data.cookingEvents) {
         await db.run(
           `INSERT INTO cooking_events
-           (id, recipe_id, planned_item_id, cooked_at, servings,
+           (id, recipe_id, planned_item_id, meal_type_id, meal_slot_id,
+            meal_type_name, meal_slot_name, cooked_at, servings,
             cooked_by_member_id, photo_id, completion_type, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             event.id,
             event.recipe_id,
             event.planned_item_id ?? null,
+            event.meal_type_id ?? null,
+            event.meal_slot_id ?? null,
+            event.meal_type_name ?? '',
+            event.meal_slot_name ?? '',
             event.cooked_at,
             event.servings ?? null,
             event.cooked_by_member_id ?? null,
@@ -1489,11 +1777,21 @@ export class BackupService {
       }
 
       for (const pantry of payload.data.pantryItems) {
+        const rawPantry = pantry as unknown as Record<string, unknown>;
+        const appliedMovementIdsJson =
+          typeof rawPantry.applied_movement_ids_json === 'string'
+            ? rawPantry.applied_movement_ids_json
+            : JSON.stringify(
+                Array.isArray(pantry.applied_movement_ids)
+                  ? pantry.applied_movement_ids
+                  : [],
+              );
         await db.run(
           `INSERT INTO pantry_items
            (id, name, normalized_name, quantity, unit, storage_location_id,
-            product_photo_id, best_before_date, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            product_photo_id, best_before_date, brand, barcode, purchase_price,
+            last_purchased_at, applied_movement_ids_json, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             pantry.id,
             pantry.name,
@@ -1503,8 +1801,131 @@ export class BackupService {
             pantry.storage_location_id ?? null,
             mapMediaId(pantry.product_photo_id),
             pantry.best_before_date ?? null,
+            pantry.brand ?? '',
+            pantry.barcode ?? '',
+            pantry.purchase_price ?? null,
+            pantry.last_purchased_at ?? null,
+            appliedMovementIdsJson,
             pantry.created_at || now,
             pantry.updated_at || now,
+          ],
+          false,
+        );
+      }
+
+      for (const sItem of payload.data.shoppingItems ?? []) {
+        await db.run(
+          `INSERT INTO shopping_items
+           (id, name, normalized_name, quantity, unit, category, note,
+            preferred_store, recipe_id, recipe_name, status, checked_at,
+            archived_at, bought_quantity, bought_at, bought_by_device_id,
+            purchase_id, pantry_item_id, brand, barcode, purchase_price,
+            best_before_date, storage_location_id, product_photo_id,
+            created_by_device_id, updated_by_device_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            sItem.id,
+            sItem.name,
+            sItem.normalized_name || sItem.name.trim().toLowerCase(),
+            sItem.quantity ?? null,
+            sItem.unit ?? '',
+            sItem.category || 'Sonstiges',
+            sItem.note ?? '',
+            sItem.preferred_store ?? '',
+            sItem.recipe_id ?? null,
+            sItem.recipe_name ?? '',
+            sItem.status || 'open',
+            sItem.checked_at ?? null,
+            sItem.archived_at ?? null,
+            sItem.bought_quantity ?? null,
+            sItem.bought_at ?? null,
+            sItem.bought_by_device_id ?? '',
+            sItem.purchase_id ?? null,
+            sItem.pantry_item_id ?? null,
+            sItem.brand ?? '',
+            sItem.barcode ?? '',
+            sItem.purchase_price ?? null,
+            sItem.best_before_date ?? null,
+            sItem.storage_location_id ?? null,
+            mapMediaId(sItem.product_photo_id),
+            sItem.created_by_device_id ?? '',
+            sItem.updated_by_device_id ?? '',
+            sItem.created_at || now,
+            sItem.updated_at || now,
+          ],
+          false,
+        );
+      }
+
+      if (
+        Array.isArray(payload.data.shoppingCategoryOrder) &&
+        payload.data.shoppingCategoryOrder.length > 0
+      ) {
+        await db.run(
+          `INSERT INTO shopping_category_orders
+           (id, order_json, updated_by_device_id, created_at, updated_at)
+           VALUES ('default', ?, '', ?, ?)`,
+          [JSON.stringify(payload.data.shoppingCategoryOrder), now, now],
+          false,
+        );
+      }
+
+      for (const purchase of payload.data.shoppingPurchases ?? []) {
+        await db.run(
+          `INSERT INTO shopping_purchases
+           (id, shopping_item_id, pantry_item_id, item_name, bought_quantity,
+            unit, purchased_at, device_id, stock_movement_id, status,
+            reverted_at, reverted_by_device_id, correction_note,
+            best_before_date, purchase_price, brand, barcode,
+            storage_location_id, product_photo_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            purchase.id,
+            purchase.shopping_item_id ?? null,
+            purchase.pantry_item_id ?? null,
+            purchase.item_name,
+            purchase.bought_quantity,
+            purchase.unit ?? '',
+            purchase.purchased_at,
+            purchase.device_id ?? '',
+            purchase.stock_movement_id ?? '',
+            purchase.status === 'reverted' ? 'reverted' : 'active',
+            purchase.reverted_at ?? null,
+            purchase.reverted_by_device_id ?? '',
+            purchase.correction_note ?? '',
+            purchase.best_before_date ?? null,
+            purchase.purchase_price ?? null,
+            purchase.brand ?? '',
+            purchase.barcode ?? '',
+            purchase.storage_location_id ?? null,
+            mapMediaId(purchase.product_photo_id),
+            purchase.created_at || now,
+            purchase.updated_at || now,
+          ],
+          false,
+        );
+      }
+
+      for (const movement of payload.data.pantryStockMovements ?? []) {
+        await db.run(
+          `INSERT INTO pantry_stock_movements
+           (id, pantry_item_id, purchase_id, movement_type, delta_quantity,
+            applied_delta, unit, occurred_at, device_id, note,
+            created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            movement.id,
+            movement.pantry_item_id,
+            movement.purchase_id ?? null,
+            movement.movement_type,
+            movement.delta_quantity,
+            movement.applied_delta,
+            movement.unit ?? '',
+            movement.occurred_at,
+            movement.device_id ?? '',
+            movement.note ?? '',
+            movement.created_at || now,
+            movement.updated_at || now,
           ],
           false,
         );
@@ -1546,6 +1967,9 @@ export class BackupService {
       importedCookingEvents: payload.data.cookingEvents.length,
       importedStorageLocations: payload.data.storageLocations.length,
       importedPantryItems: payload.data.pantryItems.length,
+      importedShoppingItems: (payload.data.shoppingItems ?? []).length,
+      importedShoppingPurchases: (payload.data.shoppingPurchases ?? []).length,
+      importedPantryStockMovements: (payload.data.pantryStockMovements ?? []).length,
       restoredMedia: mappedAssets.size,
       preRestoreSnapshotBytes,
     };
@@ -1568,6 +1992,9 @@ export class BackupService {
       pantry:
         options.includeSections?.pantry ??
         payload.manifest.includedSections.pantry,
+      shoppingList:
+        options.includeSections?.shoppingList ??
+        Boolean(payload.manifest.includedSections.shoppingList),
     };
     const conflictResolutions = options.conflictResolutions ?? {};
     const selectedSet = options.selectedRecipeIds
@@ -1615,6 +2042,17 @@ export class BackupService {
       for (const item of payload.data.pantryItems) {
         if (item.product_photo_id) neededMediaIds.add(item.product_photo_id);
       }
+      for (const purchase of payload.data.shoppingPurchases ?? []) {
+        if (purchase.product_photo_id) neededMediaIds.add(purchase.product_photo_id);
+      }
+    }
+    if (includeSections.shoppingList) {
+      for (const sItem of payload.data.shoppingItems ?? []) {
+        if (sItem.product_photo_id) neededMediaIds.add(sItem.product_photo_id);
+      }
+      for (const purchase of payload.data.shoppingPurchases ?? []) {
+        if (purchase.product_photo_id) neededMediaIds.add(purchase.product_photo_id);
+      }
     }
 
     const { mappedAssets, newlyCreatedMediaIds } = await this.stageMediaForImport(
@@ -1635,6 +2073,9 @@ export class BackupService {
     let importedCookingEvents = 0;
     let importedStorageLocations = 0;
     let importedPantryItems = 0;
+    let importedShoppingItems = 0;
+    let importedShoppingPurchases = 0;
+    let importedPantryStockMovements = 0;
 
     await db.execute('PRAGMA foreign_keys = ON;');
     await db.beginTransaction();
@@ -1672,17 +2113,21 @@ export class BackupService {
       }
 
       for (const recipe of recipesToInsert) {
+        const suitableIds = Array.isArray(recipe.suitable_meal_type_ids)
+          ? recipe.suitable_meal_type_ids
+          : [];
         await db.run(
           `INSERT INTO recipes
-           (id, name, description, category, main_photo_id,
+           (id, name, description, category, suitable_meal_type_ids_json, main_photo_id,
             default_servings, preparation_minutes, cooking_minutes,
             is_favorite, created_at, updated_at, archived_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             recipe.id,
             recipe.name,
             recipe.description ?? '',
             recipe.category ?? '',
+            JSON.stringify(suitableIds),
             mapMediaId(recipe.main_photo_id),
             recipe.default_servings,
             recipe.preparation_minutes,
@@ -1725,9 +2170,13 @@ export class BackupService {
 
       for (const recipe of recipesToUpdate) {
         const mappedPhoto = mapMediaId(recipe.main_photo_id);
+        const suitableIds = Array.isArray(recipe.suitable_meal_type_ids)
+          ? recipe.suitable_meal_type_ids
+          : [];
         await db.run(
           `UPDATE recipes
            SET name = ?, description = ?, category = ?,
+               suitable_meal_type_ids_json = ?,
                main_photo_id = COALESCE(?, main_photo_id),
                default_servings = ?, preparation_minutes = ?,
                cooking_minutes = ?, is_favorite = ?,
@@ -1737,6 +2186,7 @@ export class BackupService {
             recipe.name,
             recipe.description ?? '',
             recipe.category ?? '',
+            JSON.stringify(suitableIds),
             mappedPhoto,
             recipe.default_servings,
             recipe.preparation_minutes,
@@ -1823,6 +2273,65 @@ export class BackupService {
       }
 
       if (includeSections.weeklyPlans) {
+        for (const mt of payload.data.mealTypes ?? []) {
+          await db.run(
+            `INSERT OR IGNORE INTO meal_types
+             (id, name, sort_order, is_active, is_system, archived_at, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              mt.id,
+              mt.name,
+              mt.sort_order ?? 0,
+              mt.is_active ? 1 : 0,
+              mt.is_system ? 1 : 0,
+              mt.archived_at ?? null,
+              mt.created_at || now,
+              mt.updated_at || now,
+            ],
+            false,
+          );
+        }
+
+        for (const ms of payload.data.mealSlots ?? []) {
+          await db.run(
+            `INSERT OR IGNORE INTO meal_slots
+             (id, meal_type_id, name, slot_key, preferred_category_key, sort_order, is_active, is_system, archived_at, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              ms.id,
+              ms.meal_type_id,
+              ms.name,
+              ms.slot_key || 'custom',
+              ms.preferred_category_key || 'any',
+              ms.sort_order ?? 0,
+              ms.is_active ? 1 : 0,
+              ms.is_system ? 1 : 0,
+              ms.archived_at ?? null,
+              ms.created_at || now,
+              ms.updated_at || now,
+            ],
+            false,
+          );
+        }
+
+        for (const skip of payload.data.mealDaySkips ?? []) {
+          await db.run(
+            `INSERT OR IGNORE INTO meal_day_skips
+             (id, plan_date, meal_type_id, is_skipped, updated_by_device_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [
+              skip.id,
+              skip.plan_date,
+              skip.meal_type_id,
+              skip.is_skipped ? 1 : 0,
+              skip.updated_by_device_id ?? '',
+              skip.created_at || now,
+              skip.updated_at || now,
+            ],
+            false,
+          );
+        }
+
         const knownRecipeIdsRes = await db.query('SELECT id FROM recipes');
         const knownRecipeIds = new Set(
           ((knownRecipeIdsRes.values ?? []) as Array<{ id: string }>).map(r => r.id),
@@ -1869,12 +2378,14 @@ export class BackupService {
             : item.plan_id;
           await db.run(
             `INSERT OR IGNORE INTO planned_items
-             (id, plan_id, plan_date, slot, recipe_id, servings, status, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             (id, plan_id, plan_date, meal_type_id, meal_slot_id, slot, recipe_id, servings, status, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               item.id,
               targetPlanId,
               item.plan_date,
+              item.meal_type_id || MEAL_TYPE_IDS.dinner,
+              item.meal_slot_id || resolveLegacyDinnerSlotId(item.slot),
               item.slot,
               item.recipe_id,
               item.servings,
@@ -1905,15 +2416,20 @@ export class BackupService {
           if (!knownRecipeIds.has(event.recipe_id)) continue;
           const res = await db.run(
             `INSERT OR IGNORE INTO cooking_events
-             (id, recipe_id, planned_item_id, cooked_at, servings,
+             (id, recipe_id, planned_item_id, meal_type_id, meal_slot_id,
+              meal_type_name, meal_slot_name, cooked_at, servings,
               cooked_by_member_id, photo_id, completion_type, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               event.id,
               event.recipe_id,
               event.planned_item_id && knownPlannedIds.has(event.planned_item_id)
                 ? event.planned_item_id
                 : null,
+              event.meal_type_id ?? null,
+              event.meal_slot_id ?? null,
+              event.meal_type_name ?? '',
+              event.meal_slot_name ?? '',
               event.cooked_at,
               event.servings ?? null,
               event.cooked_by_member_id && knownMemberIds.has(event.cooked_by_member_id)
@@ -1959,11 +2475,21 @@ export class BackupService {
         );
 
         for (const pantry of payload.data.pantryItems) {
+          const rawPantry = pantry as unknown as Record<string, unknown>;
+          const appliedMovementIdsJson =
+            typeof rawPantry.applied_movement_ids_json === 'string'
+              ? rawPantry.applied_movement_ids_json
+              : JSON.stringify(
+                  Array.isArray(pantry.applied_movement_ids)
+                    ? pantry.applied_movement_ids
+                    : [],
+                );
           const res = await db.run(
             `INSERT OR IGNORE INTO pantry_items
              (id, name, normalized_name, quantity, unit, storage_location_id,
-              product_photo_id, best_before_date, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              product_photo_id, best_before_date, brand, barcode, purchase_price,
+              last_purchased_at, applied_movement_ids_json, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               pantry.id,
               pantry.name,
@@ -1975,12 +2501,155 @@ export class BackupService {
                 : null,
               mapMediaId(pantry.product_photo_id),
               pantry.best_before_date ?? null,
+              pantry.brand ?? '',
+              pantry.barcode ?? '',
+              pantry.purchase_price ?? null,
+              pantry.last_purchased_at ?? null,
+              appliedMovementIdsJson,
               pantry.created_at || now,
               pantry.updated_at || now,
             ],
             false,
           );
           importedPantryItems += res.changes?.changes ?? 0;
+        }
+
+        const knownPantryIdsRes = await db.query('SELECT id FROM pantry_items');
+        const knownPantryIds = new Set(
+          ((knownPantryIdsRes.values ?? []) as Array<{ id: string }>).map(p => p.id),
+        );
+
+        for (const movement of payload.data.pantryStockMovements ?? []) {
+          if (!knownPantryIds.has(movement.pantry_item_id)) continue;
+          const res = await db.run(
+            `INSERT OR IGNORE INTO pantry_stock_movements
+             (id, pantry_item_id, purchase_id, movement_type, delta_quantity,
+              applied_delta, unit, occurred_at, device_id, note,
+              created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              movement.id,
+              movement.pantry_item_id,
+              movement.purchase_id ?? null,
+              movement.movement_type,
+              movement.delta_quantity,
+              movement.applied_delta,
+              movement.unit ?? '',
+              movement.occurred_at,
+              movement.device_id ?? '',
+              movement.note ?? '',
+              movement.created_at || now,
+              movement.updated_at || now,
+            ],
+            false,
+          );
+          importedPantryStockMovements += res.changes?.changes ?? 0;
+        }
+      }
+
+      if (includeSections.shoppingList) {
+        const knownLocIdsRes = await db.query('SELECT id FROM storage_locations');
+        const knownLocIds = new Set(
+          ((knownLocIdsRes.values ?? []) as Array<{ id: string }>).map(l => l.id),
+        );
+
+        for (const sItem of payload.data.shoppingItems ?? []) {
+          const res = await db.run(
+            `INSERT OR IGNORE INTO shopping_items
+             (id, name, normalized_name, quantity, unit, category, note,
+              preferred_store, recipe_id, recipe_name, status, checked_at,
+              archived_at, bought_quantity, bought_at, bought_by_device_id,
+              purchase_id, pantry_item_id, brand, barcode, purchase_price,
+              best_before_date, storage_location_id, product_photo_id,
+              created_by_device_id, updated_by_device_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              sItem.id,
+              sItem.name,
+              sItem.normalized_name || sItem.name.trim().toLowerCase(),
+              sItem.quantity ?? null,
+              sItem.unit ?? '',
+              sItem.category || 'Sonstiges',
+              sItem.note ?? '',
+              sItem.preferred_store ?? '',
+              sItem.recipe_id ?? null,
+              sItem.recipe_name ?? '',
+              sItem.status || 'open',
+              sItem.checked_at ?? null,
+              sItem.archived_at ?? null,
+              sItem.bought_quantity ?? null,
+              sItem.bought_at ?? null,
+              sItem.bought_by_device_id ?? '',
+              sItem.purchase_id ?? null,
+              sItem.pantry_item_id ?? null,
+              sItem.brand ?? '',
+              sItem.barcode ?? '',
+              sItem.purchase_price ?? null,
+              sItem.best_before_date ?? null,
+              sItem.storage_location_id && knownLocIds.has(sItem.storage_location_id)
+                ? sItem.storage_location_id
+                : null,
+              mapMediaId(sItem.product_photo_id),
+              sItem.created_by_device_id ?? '',
+              sItem.updated_by_device_id ?? '',
+              sItem.created_at || now,
+              sItem.updated_at || now,
+            ],
+            false,
+          );
+          importedShoppingItems += res.changes?.changes ?? 0;
+        }
+
+        for (const purchase of payload.data.shoppingPurchases ?? []) {
+          const res = await db.run(
+            `INSERT OR IGNORE INTO shopping_purchases
+             (id, shopping_item_id, pantry_item_id, item_name, bought_quantity,
+              unit, purchased_at, device_id, stock_movement_id, status,
+              reverted_at, reverted_by_device_id, correction_note,
+              best_before_date, purchase_price, brand, barcode,
+              storage_location_id, product_photo_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              purchase.id,
+              purchase.shopping_item_id ?? null,
+              purchase.pantry_item_id ?? null,
+              purchase.item_name,
+              purchase.bought_quantity,
+              purchase.unit ?? '',
+              purchase.purchased_at,
+              purchase.device_id ?? '',
+              purchase.stock_movement_id ?? '',
+              purchase.status === 'reverted' ? 'reverted' : 'active',
+              purchase.reverted_at ?? null,
+              purchase.reverted_by_device_id ?? '',
+              purchase.correction_note ?? '',
+              purchase.best_before_date ?? null,
+              purchase.purchase_price ?? null,
+              purchase.brand ?? '',
+              purchase.barcode ?? '',
+              purchase.storage_location_id && knownLocIds.has(purchase.storage_location_id)
+                ? purchase.storage_location_id
+                : null,
+              mapMediaId(purchase.product_photo_id),
+              purchase.created_at || now,
+              purchase.updated_at || now,
+            ],
+            false,
+          );
+          importedShoppingPurchases += res.changes?.changes ?? 0;
+        }
+
+        if (
+          Array.isArray(payload.data.shoppingCategoryOrder) &&
+          payload.data.shoppingCategoryOrder.length > 0
+        ) {
+          await db.run(
+            `INSERT OR IGNORE INTO shopping_category_orders
+             (id, order_json, updated_by_device_id, created_at, updated_at)
+             VALUES ('default', ?, '', ?, ?)`,
+            [JSON.stringify(payload.data.shoppingCategoryOrder), now, now],
+            false,
+          );
         }
       }
 
@@ -2002,6 +2671,9 @@ export class BackupService {
       importedCookingEvents,
       importedStorageLocations,
       importedPantryItems,
+      importedShoppingItems,
+      importedShoppingPurchases,
+      importedPantryStockMovements,
       restoredMedia: mappedAssets.size,
     };
   }

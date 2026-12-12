@@ -9,23 +9,24 @@
 - Ende-zu-Ende-verschlüsselte direkte Gerätekommunikation inkl. Gerätewiderruf und Schlüsselrotation.
 - Gemeinsame Essens-Timer mit unabhängigem lokalem Countdown und lokalen Fertig-Benachrichtigungen auf jedem teilnehmenden Gerät.
 - Manuelles `.kochbuch`-Teilen/Import/Export sowie PDF-Export bleiben vollständig erhalten.
-- Hauptmodule: Rezepte, Familie/Vorlieben, Wochenplan, Shuffle, Wochenvorlagen, Kochhistorie/Statistiken, Vorrat, Backup/Import/Export, Einstellungen, (geplant) WLAN-Synchronisierung & gemeinsame Essens-Timer.
-- **Ausdrücklich zurückgestellt:** gemeinsame Einkaufsliste, KI-Funktionen, automatischer Rezeptimport, Barcode-Scanner, Kochmodus (als Schritt-für-Schritt-Ansicht), Mealie-/Tandoor-Integration.
-- **Vorgemerkte spätere Erweiterung (nicht Teil der aktuellen Sync-/Timer-Implementierung):** Manuelles Teilen einer Einkaufsliste über das Android-Teilen-Menü (WhatsApp, E-Mail, formatierter Text, optionaler Dateiaustausch mit Artikel-IDs/Version sowie späterer Import-Merge mit Vorschau). Verbindlich untersagt bleiben direkte WhatsApp-/E-Mail-APIs, automatische Nachrichtenüberwachung, eigene Server und Cloud-Synchronisierung; Versand erfolgt nur nach manueller Auswahl und Bestätigung durch den Benutzer, vollständig unabhängig vom lokalen WLAN-Sync (`docs/00_SCOPE.md`).
+- Hauptmodule: Rezepte, Familie/Vorlieben, Wochenplan, Shuffle, Wochenvorlagen, Kochhistorie/Statistiken, Vorrat, gemeinsame Einkaufsliste, Backup/Import/Export, Einstellungen, WLAN-Synchronisierung & gemeinsame Essens-Timer.
+- **Ausdrücklich zurückgestellt:** native Android-Share-Sheet-Übergabe der Einkaufsliste an Dritt-Apps, KI-Funktionen, automatischer Rezeptimport, Barcode-Scanner, Kochmodus (als Schritt-für-Schritt-Ansicht), Mealie-/Tandoor-Integration.
+- **Lokale Vorbereitung & Grenzen für externes Teilen der Einkaufsliste:** Formatierte Klartext-Kopie/-Exportdatei sowie JSON-Export mit Artikel-IDs und Versionsinformationen samt Vorschau-basiertem Import-Merge sind lokal in `ShoppingListView.vue` umgesetzt; eine spätere Übergabe über das native Android-Teilen-Menü bleibt optional vorgemerkt. Verbindlich untersagt bleiben direkte WhatsApp-/E-Mail-APIs, automatische Nachrichtenüberwachung, eigene Server und Cloud-Synchronisierung; Versand erfolgt nur nach manueller Auswahl und Bestätigung durch den Benutzer, vollständig unabhängig vom lokalen WLAN-Sync (`docs/00_SCOPE.md`).
 - **Dauerhaft ausgeschlossen:** Allergie-/Unverträglichkeitsverwaltung, Bewertungen/Notizen, Resteplanung, automatischer Vorratsverbrauch, Werbung/Tracking/Telemetrie.
 
-## 2. Bestätigter Implementierungsstand (`v1.1.0-beta.1` + Sync/Timer-Ausbau)
+## 2. Bestätigter Implementierungsstand (`v1.1.0-beta.1` + Sync/Timer/Einkaufsliste)
 
 | Entscheidung | Aktueller Stand | Status |
 |---|---|---|
 | UI | Vue `3.5.47` + TypeScript `6.0.3` + Vite `8.4.2` | Umgesetzt |
-| Navigation & State | Reaktive Ansichtswahl in `App.vue` + Views | Umgesetzt |
+| Navigation & State | Reaktive Ansichtswahl in `App.vue` + Views (inkl. 6. Haupttab **Einkaufsliste**) | Umgesetzt |
 | App-Hülle | Capacitor `8.6.3` (`minSdkVersion 24`, `targetSdkVersion 36`) | Umgesetzt |
-| Datenbank | `@capacitor-community/sqlite` `8.1.1` (Android, Schema v13) / `sql.js` `1.16.0` (Web) | Umgesetzt |
+| Datenbank | `@capacitor-community/sqlite` `8.1.1` (Android, Schema v14) / `sql.js` `1.16.0` (Web) | Umgesetzt |
 | DB-Verschlüsselung | SQLCipher aktiviert (`androidIsEncryption: true`) + automatische 256-Bit-Schlüsselerzeugung in `DatabaseService` (`setEncryptionSecret`) | Umgesetzt (Gerätetest offen) |
 | Mediendateien | `MediaVaultPlugin` (`AndroidKeyStore` + AES-256-GCM in `noBackupFilesDir`) + `MediaSyncService` | Umgesetzt (Gerätetest offen) |
 | Erinnerungen | `MealReminderPlugin` (`AlarmManager.setAndAllowWhileIdle` + `MealReminderBootReceiver`) | Umgesetzt |
 | PDF | Lokaler A4-PDF-Export (`pdf-export-service.ts`) | Umgesetzt |
+| Einkaufsliste | `ShoppingRepository`, `shopping-planner-service.ts`, `ShoppingListView.vue`, `ShoppingPreviewModal.vue` (inkl. LAN-Sync, Backup & Share-Export/Import-Merge) | Umgesetzt (Android-UI-/Gerätetest offen) |
 | LAN-Transport & Discovery | `LanSyncPlugin` (`NsdManager` `_famkochbuch._tcp.`, `TRANSPORT_WIFI`-Bindung, Port `41891`, `LanIdentityKeyStore`) + offline QR (`qrcode` + `jsqr`) | Umgesetzt (Zwei-Geräte-Android-Test offen) |
 | Sync & Konflikte | Dezentrales HLC-/Delta-Mesh über aktive Peers inkl. Tombstones, Konfliktprotokoll, Widerruf & Epochen-Upgrade | Umgesetzt (Gerätetest offen) |
 | Essens-Timer | Synchronisierte Timer-Zustände + `SharedTimerPlugin` / `TimerForegroundService` / `SharedTimerAlarmReceiver` / `SharedTimerBootReceiver` | Umgesetzt (Gerätetest offen) |

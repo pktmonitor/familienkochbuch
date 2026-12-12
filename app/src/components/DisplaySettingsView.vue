@@ -158,6 +158,25 @@
         {{ reminderStatusMessage }}
       </p>
     </div>
+
+    <div class="settings-card">
+      <div class="settings-intro">
+        <h2>Mahlzeiten &amp; Gerichtsfelder</h2>
+        <p>
+          Aktiviere oder deaktiviere ganze Mahlzeiten (z. B. Frühstück, Mittagessen, Abendessen, Snack) und passe ihre Gerichtsfelder flexibel an euren Familienalltag an.
+        </p>
+      </div>
+
+      <div class="settings-footer">
+        <button
+          type="button"
+          class="btn btn-primary"
+          @click="emit('open-meal-config')"
+        >
+          Mahlzeiten konfigurieren
+        </button>
+      </div>
+    </div>
   </section>
 </template>
 
@@ -184,6 +203,10 @@ import {
   type MealReminderSettings,
   type NotificationPermissionState,
 } from '../services/meal-reminder-service';
+
+const emit = defineEmits<{
+  (e: 'open-meal-config'): void;
+}>();
 
 const settings = ref<DisplaySettings>(loadDisplaySettings());
 const savedNotice = ref(false);

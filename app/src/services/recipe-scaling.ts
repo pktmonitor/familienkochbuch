@@ -49,6 +49,7 @@ export interface ScalableRecipeDraft {
   name: string;
   description: string;
   category: string;
+  suitable_meal_type_ids?: string[];
   default_servings: number;
   preparation_minutes: number;
   cooking_minutes: number;
@@ -85,6 +86,9 @@ export function createScaledRecipeDraft(
 
   return {
     ...recipe,
+    ...(recipe.suitable_meal_type_ids
+      ? { suitable_meal_type_ids: [...recipe.suitable_meal_type_ids] }
+      : {}),
     default_servings: targetServings,
     ingredients: recipe.ingredients.map(ingredient => ({
       ...ingredient,

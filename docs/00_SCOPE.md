@@ -66,7 +66,7 @@ Funktionen: anlegen, ansehen, bearbeiten, löschen, suchen, nach Kategorie/Zutat
 - Optional Mindesthaltbarkeitsdatum.
 - Einträge hinzufügen, bearbeiten, löschen, suchen und nach Lagerort filtern.
 - Beim Öffnen eines Vorrats sofort den genauen Lagerort anzeigen.
-- Keine Einkaufslistenfunktion, keine Resteverwaltung.
+- Keine Resteverwaltung; Vorräte werden beim Übernehmen von Rezept- oder Wochenplanzutaten auf Wunsch nur nach ausdrücklicher Vorschau mit der Einkaufsliste abgeglichen (kein stiller automatischer Vorratsabzug beim Kochen).
 
 ### 2.7 Import und Export (manuelles Archiv)
 - Einzelne oder mehrere Rezepte einschließlich Fotos teilen.
@@ -93,32 +93,32 @@ Funktionen: anlegen, ansehen, bearbeiten, löschen, suchen, nach Kategorie/Zutat
   - **Variante B:** Das neue Gerät zeigt einen temporären Beitritts-QR-Code; ein bereits autorisiertes Gerät scannt ihn, bestätigt die Aufnahme und autorisiert das neue Gerät.
   - Ein QR-Code darf niemals dauerhaft gültige private Schlüssel oder Datenbankschlüssel enthalten.
 - Ende-zu-Ende-verschlüsselte direkte Gerätekommunikation inkl. Gerätewiderruf.
-- Dezentrale Synchronisierung sämtlicher gemeinsamer Familiendaten (Rezepte, Fotos, Familienmitglieder und Vorlieben, Wochenpläne, Wochenvorlagen, Kochhistorie, Vorräte/Lagerorte, gemeinsame Timer) mit Konflikterkennung und zuverlässigem Datenabgleich.
+- Dezentrale Synchronisierung sämtlicher gemeinsamer Familiendaten (Rezepte, Fotos, Familienmitglieder und Vorlieben, Wochenpläne, Wochenvorlagen, Kochhistorie, Vorräte/Lagerorte, gemeinsame Einkaufsliste, gemeinsame Timer) mit Konflikterkennung und zuverlässigem Datenabgleich.
 
 ### 2.10 Gemeinsame Essens-Timer
 - Gemeinsame Essens-Timer innerhalb der Familiengruppe mit Synchronisierung von Timer-Zuständen (Start, Pause, Verlängerung/Anpassung, Abbruch/Abschluss).
 - Unabhängiger, verlässlicher lokaler Countdown auf jedem teilnehmenden Gerät (auch wenn die WLAN-Verbindung während des Countdowns abreißt).
 - Lokale Fertig-Benachrichtigungen auf jedem teilnehmenden Gerät.
 
+### 2.11 Gemeinsame Einkaufsliste
+- Eigener Hauptmenüpunkt **Einkaufsliste** mit Zähler für noch offene Artikel (`Einkaufsliste (N)`).
+- Manuelles Hinzufügen von Artikeln (Produktname genügt; optional Menge, Einheit, Kategorie, Notiz, bevorzugter Laden und Rezeptzuordnung).
+- Artikel bearbeiten, Menge schnell anpassen (`−`/`+`), abhaken (`done`), reaktivieren (`open`), mit Rückgängig-Möglichkeit löschen (`Tombstone`), erledigte Artikel archivieren (`archived`) und nach Supermarkt-Kategorien gruppieren/sortieren (9 Standardkategorien mit konfigurierbarer Reihenfolge).
+- Verbindung zu Rezepten („Zutaten zur Einkaufsliste hinzufügen“) und Wochenplan („Einkauf für diese Woche erstellen“) stets über eine explizite Vorschau mit Mengen-/Portionsanpassung, optionalem Vorratsabzug (nur bei kompatiblen Einheiten), Duplikatzusammenführung und manueller Bestätigung.
+- Dezentrale WLAN-Synchronisierung der Einkaufsartikel und Kategoriereihenfolge auf alle aktiven Familiengeräte inkl. Konfliktbehandlung sowie vollständige Sicherung im verschlüsselten `.kochbuch`-Backup.
+- Vorbereitung zum Offline-Teilen über formatierte Textkopie/-export und strukturierten JSON-Export (inkl. Artikel-IDs und Versionsinformationen) sowie Vorschau-basierten Import-Merge ohne externe APIs oder Cloud.
+
 ## 3. Ausdrücklich zurückgestellt bzw. nicht Teil der App
 
 ### Ausdrücklich zurückgestellt
-- Gemeinsame Einkaufsliste *(vorgemerkt für einen späteren Ausbau – nicht Teil des aktuellen Entwicklungsumfangs der Synchronisierungs- und Timer-Implementierung; siehe nachfolgenden Abschnitt)*.
+- Direkte Übergabe aus der App heraus über das native Android-Teilen-Menü (`Share Sheet` / `ACTION_SEND`) an WhatsApp oder E-Mail-Apps *(Text-/JSON-Export und Import-Merge mit Vorschau sind lokal bereits vorbereitet; die native Android-Share-Sheet-Einbindung bleibt ohne WhatsApp-/E-Mail-APIs optional vorgemerkt)*.
 - KI-Funktionen.
 - Automatischer Rezeptimport.
 - Barcode-Scanner.
 - Kochmodus als zusätzliche Schritt-für-Schritt-Funktion (gemeinsame Essens-Timer sind zulässig und ausdrücklich Teil des Umfangs).
 - Integration von Mealie oder Tandoor.
 
-### Vorgemerkte spätere Erweiterung: Einkaufsliste über externe Kommunikationswege teilen *(nicht im aktuellen Umfang)*
-Zu einem späteren Zeitpunkt soll eine Einkaufsliste zusätzlich manuell über externe Kommunikations-Apps geteilt werden können:
-- Übergabe der Einkaufsliste über das native Android-Teilen-Menü (`Share Sheet` / `ACTION_SEND`) an WhatsApp.
-- Versand der Einkaufsliste per E-Mail über das Android-Teilen-/Mail-Menü.
-- Teilen als übersichtlich formatierter Klartext.
-- Optionaler Datei-Export mit eindeutigen Artikel-IDs und Versionsinformationen.
-- Späterer Import einer bearbeiteten Einkaufslisten-Datei mit Vorschau, Änderungserkennung und Zusammenführung (ohne stilles Überschreiben).
-
-**Verbindliche Abgrenzungen:**
+### Verbindliche Abgrenzungen beim externen Teilen der Einkaufsliste
 - Keine direkte Integration von WhatsApp- oder E-Mail-APIs.
 - Keine automatische Nachrichtenüberwachung oder Hintergrundabrufe.
 - Kein eigener Server und keine Cloud-Synchronisierung.

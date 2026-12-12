@@ -90,7 +90,7 @@ describe('Phase 4: Datenbankmigration v12, UUIDs, Outbox, Tombstones & Konflikts
     await DatabaseService.getInstance().runSchemaMigration(db);
 
     const ver = await db.getVersion();
-    expect(ver.version).toBe(13);
+    expect(ver.version).toBe(16);
 
     const mediaCols = await db.query('PRAGMA table_info(media_assets);');
     expect((mediaCols.values ?? []).some(c => c.name === 'plain_sha256')).toBe(true);

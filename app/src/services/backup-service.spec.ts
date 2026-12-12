@@ -231,6 +231,9 @@ describe('BackupService – Export, Konfliktvorschau & Wiederherstellung', () =>
       .mockResolvedValueOnce({ values: [] }) // ingredient_catalog
       .mockResolvedValueOnce({ values: [{ id: 'm1', name: 'Oma', created_at: '2026', updated_at: '2026' }] }) // family
       .mockResolvedValueOnce({ values: [] }) // preferences
+      .mockResolvedValueOnce({ values: [] }) // meal_types
+      .mockResolvedValueOnce({ values: [] }) // meal_slots
+      .mockResolvedValueOnce({ values: [] }) // meal_day_skips
       .mockResolvedValueOnce({ values: [] }) // weekly_plans
       .mockResolvedValueOnce({ values: [] }) // weekly_plan_days
       .mockResolvedValueOnce({ values: [] }) // weekly_plan_attendees
@@ -241,7 +244,31 @@ describe('BackupService – Export, Konfliktvorschau & Wiederherstellung', () =>
       .mockResolvedValueOnce({ values: [{ id: 'loc-1', name: 'Küche', parent_id: null, sort_order: 0, photo_id: null, created_at: '2026', updated_at: '2026' }] })
       .mockResolvedValueOnce({ values: [{ id: 'pan-1', name: 'Mehl', normalized_name: 'mehl', quantity: 1, unit: 'kg', storage_location_id: 'loc-1', product_photo_id: null, best_before_date: null, created_at: '2026', updated_at: '2026' }] })
       .mockResolvedValueOnce({ values: [] }) // week_templates
-      .mockResolvedValueOnce({ values: [] }); // week_template_items
+      .mockResolvedValueOnce({ values: [] }) // week_template_items
+      .mockResolvedValueOnce({
+        values: [
+          {
+            id: 'shop-1',
+            name: 'Milch',
+            normalized_name: 'milch',
+            quantity: 2,
+            unit: 'l',
+            category: 'Milchprodukte',
+            note: '',
+            preferred_store: '',
+            recipe_id: null,
+            recipe_name: '',
+            status: 'open',
+            checked_at: null,
+            archived_at: null,
+            created_by_device_id: 'dev-1',
+            updated_by_device_id: 'dev-1',
+            created_at: '2026',
+            updated_at: '2026',
+          },
+        ],
+      }) // shopping_items
+      .mockResolvedValueOnce({ values: [] }); // shopping_category_orders
 
     const { bytes, payload } = await service.exportFullBackup('Sicher123!', {
       iterations: 100_000,
@@ -250,6 +277,7 @@ describe('BackupService – Export, Konfliktvorschau & Wiederherstellung', () =>
     expect(payload.manifest.counts.recipes).toBe(2);
     expect(payload.manifest.counts.mediaFiles).toBe(1);
     expect(payload.manifest.counts.pantryItems).toBe(1);
+    expect(payload.manifest.counts.shoppingItems).toBe(1);
 
     // analyzeBackup gegen veränderte lokale Datenbank:
     // rec-1 hat gleichen Inhalt -> unchanged? Machen wir lokale Beschreibung anders -> conflict!
@@ -343,6 +371,7 @@ describe('BackupService – Export, Konfliktvorschau & Wiederherstellung', () =>
             name: 'Testrezept',
             description: '',
             category: 'Hauptgericht',
+            suitable_meal_type_ids: [],
             default_servings: 4,
             preparation_minutes: 10,
             cooking_minutes: 20,

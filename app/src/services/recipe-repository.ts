@@ -13,6 +13,7 @@ export interface RecipeDraft {
   name: string;
   description: string;
   category: string;
+  suitable_meal_type_ids?: string[];
   default_servings: number;
   preparation_minutes: number;
   cooking_minutes: number;
@@ -33,6 +34,7 @@ export interface RecipeStep {
 
 export interface Recipe extends RecipeDraft {
   id: string;
+  suitable_meal_type_ids: string[];
   main_photo_id: string | null;
   is_favorite: boolean;
   created_at: string;
@@ -45,6 +47,7 @@ interface RecipeRow {
   name: string;
   description: string;
   category: string;
+  suitable_meal_type_ids_json?: string | null;
   default_servings: number;
   preparation_minutes: number;
   cooking_minutes: number;
@@ -53,6 +56,17 @@ interface RecipeRow {
   created_at: string;
   updated_at: string;
   archived_at?: string | null;
+}
+
+function parseSuitableMealTypeIds(raw: string | null | undefined): string[] {
+  if (!raw || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return [...new Set(parsed.map(v => String(v).trim()).filter(Boolean))];
+  } catch {
+    return [];
+  }
 }
 
 export class RecipeRepository {
@@ -70,6 +84,7 @@ export class RecipeRepository {
       name: row.name,
       description: row.description ?? '',
       category: row.category ?? '',
+      suitable_meal_type_ids: parseSuitableMealTypeIds(row.suitable_meal_type_ids_json),
       default_servings: Number(row.default_servings ?? 4),
       preparation_minutes: Number(row.preparation_minutes ?? 0),
       cooking_minutes: Number(row.cooking_minutes ?? 0),
@@ -202,20 +217,25 @@ export class RecipeRepository {
     const id = makeUuid();
     const now = new Date().toISOString();
 
+    const suitableMealIds = [...new Set(
+      (recipe.suitable_meal_type_ids ?? []).map(v => v.trim()).filter(Boolean),
+    )];
+
     await db.beginTransaction();
 
     try {
       await db.run(
         `INSERT INTO recipes (
-          id, name, description, category,
+          id, name, description, category, suitable_meal_type_ids_json,
           default_servings, preparation_minutes,
           cooking_minutes, is_favorite, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
           recipe.name.trim(),
           recipe.description,
           recipe.category,
+          JSON.stringify(suitableMealIds),
           recipe.default_servings,
           recipe.preparation_minutes,
           recipe.cooking_minutes,
@@ -283,23 +303,48 @@ export class RecipeRepository {
         );
       }
 
-      await db.run(
-        `UPDATE recipes SET
-          name = ?, description = ?, category = ?,
-          default_servings = ?, preparation_minutes = ?,
-          cooking_minutes = ?, updated_at = ?
-         WHERE id = ?`,
-        [
-          recipe.name.trim(),
-          recipe.description,
-          recipe.category,
-          recipe.default_servings,
-          recipe.preparation_minutes,
-          recipe.cooking_minutes,
-          new Date().toISOString(),
-          id,
-        ], false
-      );
+      const suitableMealIds = recipe.suitable_meal_type_ids !== undefined
+        ? [...new Set(recipe.suitable_meal_type_ids.map(v => v.trim()).filter(Boolean))]
+        : undefined;
+
+      if (suitableMealIds !== undefined) {
+        await db.run(
+          `UPDATE recipes SET
+            name = ?, description = ?, category = ?, suitable_meal_type_ids_json = ?,
+            default_servings = ?, preparation_minutes = ?,
+            cooking_minutes = ?, updated_at = ?
+           WHERE id = ?`,
+          [
+            recipe.name.trim(),
+            recipe.description,
+            recipe.category,
+            JSON.stringify(suitableMealIds),
+            recipe.default_servings,
+            recipe.preparation_minutes,
+            recipe.cooking_minutes,
+            new Date().toISOString(),
+            id,
+          ], false
+        );
+      } else {
+        await db.run(
+          `UPDATE recipes SET
+            name = ?, description = ?, category = ?,
+            default_servings = ?, preparation_minutes = ?,
+            cooking_minutes = ?, updated_at = ?
+           WHERE id = ?`,
+          [
+            recipe.name.trim(),
+            recipe.description,
+            recipe.category,
+            recipe.default_servings,
+            recipe.preparation_minutes,
+            recipe.cooking_minutes,
+            new Date().toISOString(),
+            id,
+          ], false
+        );
+      }
 
       await db.run(
         'DELETE FROM recipe_ingredients WHERE recipe_id = ?',

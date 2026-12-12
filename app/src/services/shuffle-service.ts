@@ -3,6 +3,7 @@ import {
   type FamilyRecipePreferenceRow,
 } from './recipe-filtering';
 
+import type { MealSlotCategoryKey, MealTypeWithSlots } from './meal-config-types';
 import { getShuffleCategory } from './recipe-categories';
 export { getShuffleCategory } from './recipe-categories';
 
@@ -12,6 +13,7 @@ export type ShuffleProposalKey = 'A' | 'B' | 'C';
 export interface ShuffleRecipe {
   id: string;
   category: string | null | undefined;
+  suitable_meal_type_ids?: readonly string[];
 }
 
 export type ShuffleUnavailableReason =
@@ -399,3 +401,245 @@ export function getShuffleUnavailableMessage(
       return 'Es gibt kein anderes passendes Rezept für diese Kategorie.';
   }
 }
+
+export interface FlexibleShuffleSlotSpec {
+  mealTypeId: string;
+  mealTypeName: string;
+  mealSlotId: string;
+  slotKey: string;
+  slotName: string;
+  preferredCategoryKey: MealSlotCategoryKey;
+}
+
+export interface FlexibleShuffleProposal<T extends ShuffleRecipe> {
+  key: ShuffleProposalKey;
+  slots: FlexibleShuffleSlotSpec[];
+  recipesBySlotId: Record<string, T | null>;
+  unavailableReasons: Record<string, ShuffleUnavailableReason | undefined>;
+}
+
+/**
+ * Prüft, ob ein Rezept zur gewünschten Mahlzeit passt.
+ * Eine leere Zuordnung (`[]`) bedeutet universell passend für jede Mahlzeit.
+ */
+export function isRecipeSuitableForMealType(
+  recipe: Pick<ShuffleRecipe, 'suitable_meal_type_ids'>,
+  mealTypeId: string,
+): boolean {
+  const assigned = recipe.suitable_meal_type_ids ?? [];
+  if (assigned.length === 0) return true;
+  return assigned.includes(mealTypeId);
+}
+
+/**
+ * Ermittelt ausschließlich aktive, nicht tagesweise ausgelassene Mahlzeiten-Gerichtsfelder.
+ */
+export function buildActiveShuffleSlotsForDate(
+  activeMealStructure: readonly MealTypeWithSlots[],
+  skippedMealTypeIds: ReadonlySet<string> = new Set(),
+): FlexibleShuffleSlotSpec[] {
+  const specs: FlexibleShuffleSlotSpec[] = [];
+
+  for (const meal of activeMealStructure) {
+    if (!meal.is_active || meal.archived_at !== null) continue;
+    if (skippedMealTypeIds.has(meal.id)) continue;
+
+    for (const slot of meal.slots) {
+      if (!slot.is_active || slot.archived_at !== null) continue;
+      specs.push({
+        mealTypeId: meal.id,
+        mealTypeName: meal.name,
+        mealSlotId: slot.id,
+        slotKey: slot.slot_key,
+        slotName: slot.name,
+        preferredCategoryKey: slot.preferred_category_key,
+      });
+    }
+  }
+
+  return specs;
+}
+
+function buildFlexibleSlotPool<T extends ShuffleRecipe>(
+  spec: FlexibleShuffleSlotSpec,
+  recipes: readonly T[],
+  familyMemberIds: readonly string[],
+  preferences: readonly FamilyRecipePreferenceRow[],
+  recentlyCookedIds: ReadonlySet<string>,
+  ignoreFamilyPreferences: boolean,
+): CandidatePool<T> {
+  const uniqueRecipes: T[] = [];
+  const seenIds = new Set<string>();
+
+  for (const recipe of recipes) {
+    if (!recipe.id || seenIds.has(recipe.id)) continue;
+    seenIds.add(recipe.id);
+
+    if (!isRecipeSuitableForMealType(recipe, spec.mealTypeId)) {
+      continue;
+    }
+
+    if (spec.preferredCategoryKey !== 'any') {
+      const cat = getShuffleCategory(recipe.category);
+      if (cat !== spec.preferredCategoryKey) {
+        continue;
+      }
+    }
+
+    uniqueRecipes.push(recipe);
+  }
+
+  const preferenceCounts = getFamilyPreferenceMatchCounts(
+    uniqueRecipes,
+    ignoreFamilyPreferences ? [] : familyMemberIds,
+    ignoreFamilyPreferences ? [] : preferences,
+  );
+
+  const familyCandidates: Candidate<T>[] = uniqueRecipes
+    .map(recipe => {
+      const counts = preferenceCounts.get(recipe.id);
+      return {
+        recipe,
+        likes: counts?.likes ?? 0,
+        dislikes: counts?.dislikes ?? 0,
+      };
+    })
+    .filter(c => c.dislikes === 0);
+
+  const eligible = familyCandidates.filter(
+    c => !recentlyCookedIds.has(c.recipe.id),
+  );
+
+  let emptyReason: ShuffleUnavailableReason | undefined;
+  if (eligible.length === 0) {
+    if (uniqueRecipes.length === 0) {
+      emptyReason = 'no-recipes-in-category';
+    } else if (familyCandidates.length === 0) {
+      emptyReason = 'excluded-by-family-preferences';
+    } else {
+      emptyReason = 'excluded-recently-cooked';
+    }
+  }
+
+  return { recipes: uniqueRecipes, eligible, emptyReason };
+}
+
+export function createFlexibleShuffleProposals<T extends ShuffleRecipe>(
+  slotSpecs: readonly FlexibleShuffleSlotSpec[],
+  recipes: readonly T[],
+  familyMemberIds: readonly string[],
+  preferences: readonly FamilyRecipePreferenceRow[],
+  options: ShuffleOptions = {},
+): FlexibleShuffleProposal<T>[] {
+  const recentlyCookedIds = new Set(options.recentlyCookedRecipeIds ?? []);
+  const ignoreFamily = options.ignoreFamilyPreferences ?? false;
+  const poolsBySlotId = new Map<string, CandidatePool<T>>();
+
+  for (const spec of slotSpecs) {
+    poolsBySlotId.set(
+      spec.mealSlotId,
+      buildFlexibleSlotPool(
+        spec,
+        recipes,
+        familyMemberIds,
+        preferences,
+        recentlyCookedIds,
+        ignoreFamily,
+      ),
+    );
+  }
+
+  const random = getRandomSource(options.seed);
+
+  return PROPOSAL_KEYS.map(key => {
+    const recipesBySlotId: Record<string, T | null> = {};
+    const unavailableReasons: Record<string, ShuffleUnavailableReason | undefined> = {};
+    const usedIds = new Set<string>();
+
+    for (const spec of slotSpecs) {
+      const pool = poolsBySlotId.get(spec.mealSlotId)!;
+      const selection = selectCandidate(pool, random, usedIds);
+      recipesBySlotId[spec.mealSlotId] = selection.recipe;
+      if (selection.recipe) {
+        usedIds.add(selection.recipe.id);
+      } else if (selection.reason) {
+        unavailableReasons[spec.mealSlotId] = selection.reason;
+      }
+    }
+
+    return {
+      key,
+      slots: [...slotSpecs],
+      recipesBySlotId,
+      unavailableReasons,
+    };
+  });
+}
+
+export function reshuffleFlexibleProposalSlot<T extends ShuffleRecipe>(
+  proposal: FlexibleShuffleProposal<T>,
+  mealSlotId: string,
+  recipes: readonly T[],
+  familyMemberIds: readonly string[],
+  preferences: readonly FamilyRecipePreferenceRow[],
+  options: ShuffleOptions = {},
+): FlexibleShuffleProposal<T> {
+  const spec = proposal.slots.find(s => s.mealSlotId === mealSlotId);
+  if (!spec) return proposal;
+
+  const recentlyCookedIds = new Set(options.recentlyCookedRecipeIds ?? []);
+  const ignoreFamily = options.ignoreFamilyPreferences ?? false;
+  const pool = buildFlexibleSlotPool(
+    spec,
+    recipes,
+    familyMemberIds,
+    preferences,
+    recentlyCookedIds,
+    ignoreFamily,
+  );
+
+  const currentRecipe = proposal.recipesBySlotId[mealSlotId] ?? null;
+  const excludedIds = new Set<string>();
+
+  for (const otherSpec of proposal.slots) {
+    if (otherSpec.mealSlotId === mealSlotId) continue;
+    const otherRecipe = proposal.recipesBySlotId[otherSpec.mealSlotId];
+    if (otherRecipe) excludedIds.add(otherRecipe.id);
+  }
+  if (currentRecipe) excludedIds.add(currentRecipe.id);
+
+  const selection = selectCandidate(pool, getRandomSource(options.seed), excludedIds);
+
+  if (
+    !selection.recipe &&
+    selection.reason === 'no-distinct-recipe-available' &&
+    currentRecipe &&
+    pool.eligible.some(c => c.recipe.id === currentRecipe.id)
+  ) {
+    return {
+      ...proposal,
+      recipesBySlotId: { ...proposal.recipesBySlotId },
+      unavailableReasons: {
+        ...proposal.unavailableReasons,
+        [mealSlotId]: 'no-alternative-recipe',
+      },
+    };
+  }
+
+  const nextReasons = { ...proposal.unavailableReasons };
+  if (selection.reason) {
+    nextReasons[mealSlotId] = selection.reason;
+  } else {
+    delete nextReasons[mealSlotId];
+  }
+
+  return {
+    ...proposal,
+    recipesBySlotId: {
+      ...proposal.recipesBySlotId,
+      [mealSlotId]: selection.recipe,
+    },
+    unavailableReasons: nextReasons,
+  };
+}
+

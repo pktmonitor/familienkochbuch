@@ -707,6 +707,10 @@ export class SyncTrackingService {
       recipeId,
       {
         ...row,
+        suitable_meal_type_ids_json:
+          typeof row.suitable_meal_type_ids_json === 'string' && row.suitable_meal_type_ids_json.trim()
+            ? row.suitable_meal_type_ids_json
+            : '[]',
         is_favorite: Number(row.is_favorite ?? 0),
         default_servings: Number(row.default_servings ?? 4),
         preparation_minutes: Number(row.preparation_minutes ?? 0),
@@ -876,7 +880,8 @@ export class SyncTrackingService {
   ): Promise<void> {
     if (this.suppressDepth > 0 || !itemId.trim()) return;
     const res = await db.query(
-      `SELECT i.id, i.plan_id, p.week_start_date, i.plan_date, i.slot,
+      `SELECT i.id, i.plan_id, p.week_start_date, i.plan_date,
+              i.meal_type_id, i.meal_slot_id, i.slot,
               i.recipe_id, i.servings, i.status, i.created_at, i.updated_at
        FROM planned_items i
        INNER JOIN weekly_plans p ON p.id = i.plan_id
@@ -932,7 +937,7 @@ export class SyncTrackingService {
     if (!row) return;
 
     const itemsRes = await db.query(
-      `SELECT id, day_offset, slot, recipe_id, servings
+      `SELECT id, day_offset, meal_type_id, meal_slot_id, slot, recipe_id, servings
        FROM week_template_items WHERE template_id = ? ORDER BY day_offset ASC`,
       [templateId],
     );
@@ -962,7 +967,8 @@ export class SyncTrackingService {
   ): Promise<void> {
     if (this.suppressDepth > 0 || !eventId.trim()) return;
     const res = await db.query(
-      `SELECT id, recipe_id, planned_item_id, cooked_at, servings,
+      `SELECT id, recipe_id, planned_item_id, meal_type_id, meal_slot_id,
+              meal_type_name, meal_slot_name, cooked_at, servings,
               cooked_by_member_id, photo_id, completion_type, created_at, updated_at
        FROM cooking_events WHERE id = ?`,
       [eventId],
@@ -973,6 +979,92 @@ export class SyncTrackingService {
       createdAt: String(row.created_at),
       updatedAt: String(row.updated_at),
     });
+  }
+
+  public async recordMealTypeUpsert(
+    db: ISQLiteDBConnection,
+    mealTypeId: string,
+  ): Promise<void> {
+    if (this.suppressDepth > 0 || !mealTypeId.trim()) return;
+    const res = await db.query(
+      `SELECT id, name, sort_order, is_active, is_system, archived_at, created_at, updated_at
+       FROM meal_types WHERE id = ?`,
+      [mealTypeId],
+    );
+    const row = (res.values ?? [])[0] as Record<string, unknown> | undefined;
+    if (!row) return;
+    await this.recordUpsert(
+      db,
+      'meal_type',
+      mealTypeId,
+      {
+        ...row,
+        sort_order: Number(row.sort_order ?? 0),
+        is_active: Number(row.is_active ?? 1) === 1 ? 1 : 0,
+        is_system: Number(row.is_system ?? 0) === 1 ? 1 : 0,
+      },
+      {
+        createdAt: String(row.created_at),
+        updatedAt: String(row.updated_at),
+      },
+    );
+  }
+
+  public async recordMealSlotUpsert(
+    db: ISQLiteDBConnection,
+    mealSlotId: string,
+  ): Promise<void> {
+    if (this.suppressDepth > 0 || !mealSlotId.trim()) return;
+    const res = await db.query(
+      `SELECT id, meal_type_id, name, slot_key, preferred_category_key,
+              sort_order, is_active, is_system, archived_at, created_at, updated_at
+       FROM meal_slots WHERE id = ?`,
+      [mealSlotId],
+    );
+    const row = (res.values ?? [])[0] as Record<string, unknown> | undefined;
+    if (!row) return;
+    await this.recordUpsert(
+      db,
+      'meal_slot',
+      mealSlotId,
+      {
+        ...row,
+        sort_order: Number(row.sort_order ?? 0),
+        is_active: Number(row.is_active ?? 1) === 1 ? 1 : 0,
+        is_system: Number(row.is_system ?? 0) === 1 ? 1 : 0,
+      },
+      {
+        createdAt: String(row.created_at),
+        updatedAt: String(row.updated_at),
+      },
+    );
+  }
+
+  public async recordMealDaySkipUpsert(
+    db: ISQLiteDBConnection,
+    skipId: string,
+  ): Promise<void> {
+    if (this.suppressDepth > 0 || !skipId.trim()) return;
+    const res = await db.query(
+      `SELECT id, plan_date, meal_type_id, is_skipped, updated_by_device_id, created_at, updated_at
+       FROM meal_day_skips WHERE id = ?`,
+      [skipId],
+    );
+    const row = (res.values ?? [])[0] as Record<string, unknown> | undefined;
+    if (!row) return;
+    await this.recordUpsert(
+      db,
+      'meal_day_skip',
+      skipId,
+      {
+        ...row,
+        is_skipped: Number(row.is_skipped ?? 1) === 1 ? 1 : 0,
+      },
+      {
+        createdAt: String(row.created_at),
+        updatedAt: String(row.updated_at),
+      },
+    );
   }
 
   public async recordCookingEventDelete(
@@ -1038,7 +1130,8 @@ export class SyncTrackingService {
     const res = await db.query(
       `SELECT id, name, normalized_name, quantity, unit,
               storage_location_id, product_photo_id, best_before_date,
-              created_at, updated_at
+              brand, barcode, purchase_price, last_purchased_at,
+              applied_movement_ids_json, created_at, updated_at
        FROM pantry_items WHERE id = ?`,
       [itemId],
     );
@@ -1078,6 +1171,97 @@ export class SyncTrackingService {
   ): Promise<void> {
     if (this.suppressDepth > 0 || !timerId.trim()) return;
     await this.recordDelete(db, 'shared_timer', timerId, { id: timerId });
+  }
+
+  public async recordShoppingItemSnapshot(
+    db: ISQLiteDBConnection,
+    itemId: string,
+  ): Promise<void> {
+    if (this.suppressDepth > 0 || !itemId.trim()) return;
+    const res = await db.query(
+      `SELECT id, name, normalized_name, quantity, unit, category, note,
+              preferred_store, recipe_id, recipe_name, status, checked_at,
+              archived_at, bought_quantity, bought_at, bought_by_device_id,
+              purchase_id, pantry_item_id, brand, barcode, purchase_price,
+              best_before_date, storage_location_id, product_photo_id,
+              created_by_device_id, updated_by_device_id, created_at, updated_at
+       FROM shopping_items WHERE id = ?`,
+      [itemId],
+    );
+    const row = (res.values ?? [])[0] as Record<string, unknown> | undefined;
+    if (!row) return;
+    await this.recordUpsert(db, 'shopping_item', itemId, row, {
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    });
+  }
+
+  public async recordShoppingItemDelete(
+    db: ISQLiteDBConnection,
+    itemId: string,
+  ): Promise<void> {
+    if (this.suppressDepth > 0 || !itemId.trim()) return;
+    await this.recordDelete(db, 'shopping_item', itemId, { id: itemId });
+  }
+
+  public async recordShoppingCategoryOrderSnapshot(
+    db: ISQLiteDBConnection,
+    orderId = 'default',
+  ): Promise<void> {
+    if (this.suppressDepth > 0 || !orderId.trim()) return;
+    const res = await db.query(
+      `SELECT id, order_json, updated_by_device_id, created_at, updated_at
+       FROM shopping_category_orders WHERE id = ?`,
+      [orderId],
+    );
+    const row = (res.values ?? [])[0] as Record<string, unknown> | undefined;
+    if (!row) return;
+    await this.recordUpsert(db, 'shopping_category_order', orderId, row, {
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    });
+  }
+
+  public async recordShoppingPurchaseSnapshot(
+    db: ISQLiteDBConnection,
+    purchaseId: string,
+  ): Promise<void> {
+    if (this.suppressDepth > 0 || !purchaseId.trim()) return;
+    const res = await db.query(
+      `SELECT * FROM shopping_purchases WHERE id = ?`,
+      [purchaseId],
+    );
+    const row = (res.values ?? [])[0] as Record<string, unknown> | undefined;
+    if (!row) return;
+    await this.recordUpsert(db, 'shopping_purchase', purchaseId, row, {
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    });
+  }
+
+  public async recordShoppingPurchaseDelete(
+    db: ISQLiteDBConnection,
+    purchaseId: string,
+  ): Promise<void> {
+    if (this.suppressDepth > 0 || !purchaseId.trim()) return;
+    await this.recordDelete(db, 'shopping_purchase', purchaseId, { id: purchaseId });
+  }
+
+  public async recordPantryStockMovementSnapshot(
+    db: ISQLiteDBConnection,
+    movementId: string,
+  ): Promise<void> {
+    if (this.suppressDepth > 0 || !movementId.trim()) return;
+    const res = await db.query(
+      `SELECT * FROM pantry_stock_movements WHERE id = ?`,
+      [movementId],
+    );
+    const row = (res.values ?? [])[0] as Record<string, unknown> | undefined;
+    if (!row) return;
+    await this.recordUpsert(db, 'pantry_stock_movement', movementId, row, {
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    });
   }
 
   public async recordSyncDeviceSnapshot(
@@ -1179,6 +1363,15 @@ export class SyncTrackingService {
       await backfillIds('pantry_item', 'pantry_items', 'id', id =>
         this.recordPantryItemSnapshot(db, id),
       );
+      await backfillIds('meal_type', 'meal_types', 'id', id =>
+        this.recordMealTypeUpsert(db, id),
+      );
+      await backfillIds('meal_slot', 'meal_slots', 'id', id =>
+        this.recordMealSlotUpsert(db, id),
+      );
+      await backfillIds('meal_day_skip', 'meal_day_skips', 'id', id =>
+        this.recordMealDaySkipUpsert(db, id),
+      );
       await backfillIds('weekly_plan', 'weekly_plans', 'id', id =>
         this.recordWeeklyPlanSnapshot(db, id),
       );
@@ -1193,6 +1386,18 @@ export class SyncTrackingService {
       );
       await backfillIds('shared_timer', 'shared_timers', 'id', id =>
         this.recordSharedTimerSnapshot(db, id),
+      );
+      await backfillIds('shopping_item', 'shopping_items', 'id', id =>
+        this.recordShoppingItemSnapshot(db, id),
+      );
+      await backfillIds('shopping_category_order', 'shopping_category_orders', 'id', id =>
+        this.recordShoppingCategoryOrderSnapshot(db, id),
+      );
+      await backfillIds('shopping_purchase', 'shopping_purchases', 'id', id =>
+        this.recordShoppingPurchaseSnapshot(db, id),
+      );
+      await backfillIds('pantry_stock_movement', 'pantry_stock_movements', 'id', id =>
+        this.recordPantryStockMovementSnapshot(db, id),
       );
       await backfillIds('sync_device', 'sync_devices', 'device_id', id =>
         this.recordSyncDeviceSnapshot(db, id),

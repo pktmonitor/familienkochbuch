@@ -107,9 +107,18 @@ Diese Roadmap beschreibt die Reihenfolge. Ziel bleibt der gesamte definierte Umf
 
 **Ergebnis:** Implementiert in TypeScript/Vue + nativem Android-Java; durch automatisierte Vitest-/Sicherheitstests geprüft, reale Zwei-Geräte-Hardwareprüfung steht noch aus.
 
-## Vorgemerkte spätere Erweiterung *(nicht Teil des aktuellen Sync-/Timer-Umfangs)*
+## Phase 10 – Gemeinsame Einkaufsliste *(im Quellcode umgesetzt, Android-Gerätetests offen)*
 
-- **Einkaufsliste manuell teilen (`docs/00_SCOPE.md`):** Spätere Übergabe über das Android-Teilen-Menü (WhatsApp, E-Mail, formatierter Text) sowie optionaler Export/Re-Import mit eindeutigen Artikel-IDs, Versionsinformationen und Änderungszusammenführung.
+- Schema-Migration (`v14`) für `shopping_items` und `shopping_category_orders` inkl. Erhalt bestehender Nutzerdaten.
+- Eigener Navigationspunkt **Einkaufsliste** mit Zähler für offene Artikel, Schnelleingabe, 9 konfigurierbaren Supermarkt-Kategorien, Abhaken/Rückgängig/Archivierung und Mengen-Steppern (`ShoppingListView.vue`).
+- Rezept- und Wochenplan-Vorschau (`ShoppingPreviewModal.vue`, `shopping-planner-service.ts`) mit Portionsskalierung, optionalem Vorratsabgleich, strikter Einheitenprüfung und Duplikatzusammenführung.
+- Vollständige WLAN-P2P-Synchronisierung, `.kochbuch`-Backup-/Restore-Integration sowie lokale Share-Vorbereitung (formatierter Text + JSON-Export mit IDs/Versionen + Vorschau-Import-Merge ohne externe APIs).
+
+**Ergebnis:** Implementiert und durch automatisierte Vitest-/Typ-/Build-Prüfungen getestet; Android-Geräte- und Zwei-Geräte-WLAN-Tests stehen noch aus.
+
+## Vorgemerkter Plattform-Ausbau *(optional nach Gerätetest)*
+
+- **Natives Android-Teilen-Menü (`ACTION_SEND`):** Direkte Übergabe der bereits lokal erzeugten formatierten Einkaufsliste an WhatsApp oder E-Mail über das Android-Share-Sheet (Text- & JSON-Export sowie Import-Merge mit Vorschau sind bereits in `ShoppingListView.vue` / `ShoppingRepository` umgesetzt).
 - **Grenzen:** Keine direkte WhatsApp-/E-Mail-API, keine automatische Nachrichtenüberwachung, kein eigener Server, keine Cloud-Synchronisierung, nur manueller Versand nach Nutzerbestätigung, vollständig entkoppelt vom lokalen WLAN-Sync.
 
 ## Regel für jede Phase

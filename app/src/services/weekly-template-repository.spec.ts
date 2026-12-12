@@ -31,6 +31,7 @@ vi.mock('./sync-tracking-service', () => ({
   },
 }));
 
+import { MEAL_SLOT_IDS, MEAL_TYPE_IDS } from './meal-config-types';
 import { WeeklyTemplateRepository } from './weekly-template-repository';
 
 describe('WeeklyTemplateRepository', () => {
@@ -97,6 +98,8 @@ describe('WeeklyTemplateRepository', () => {
         {
           dayOffset: 0,
           targetDate: '2026-05-18',
+          mealTypeId: MEAL_TYPE_IDS.dinner,
+          mealSlotId: MEAL_SLOT_IDS.dinner_main,
           slot: 'main' as const,
           recipeId: 'r-new-1',
           recipeName: 'Curry',
@@ -105,6 +108,8 @@ describe('WeeklyTemplateRepository', () => {
         {
           dayOffset: 1,
           targetDate: '2026-05-19',
+          mealTypeId: MEAL_TYPE_IDS.dinner,
+          mealSlotId: MEAL_SLOT_IDS.dinner_main,
           slot: 'main' as const,
           recipeId: 'r-new-2',
           recipeName: 'Pizza',
@@ -113,6 +118,8 @@ describe('WeeklyTemplateRepository', () => {
         {
           dayOffset: 2,
           targetDate: '2026-05-20',
+          mealTypeId: MEAL_TYPE_IDS.dinner,
+          mealSlotId: MEAL_SLOT_IDS.dinner_main,
           slot: 'main' as const,
           recipeId: 'r-new-3',
           recipeName: 'Risotto',
@@ -123,6 +130,7 @@ describe('WeeklyTemplateRepository', () => {
       plannedConflictCount: 1,
       cookedConflictCount: 1,
       skippedMissingRecipeCount: 0,
+      skippedInactiveMealCount: 0,
     };
 
     // getOrCreateWeek query -> returns existing week plan id
@@ -153,7 +161,15 @@ describe('WeeklyTemplateRepository', () => {
     );
     expect(mocks.db.run).toHaveBeenCalledWith(
       expect.stringContaining('INSERT INTO planned_items'),
-      expect.arrayContaining(['plan-target', '2026-05-20', 'main', 'r-new-3', 3]),
+      expect.arrayContaining([
+        'plan-target',
+        '2026-05-20',
+        MEAL_TYPE_IDS.dinner,
+        MEAL_SLOT_IDS.dinner_main,
+        'main',
+        'r-new-3',
+        3,
+      ]),
       false,
     );
   });

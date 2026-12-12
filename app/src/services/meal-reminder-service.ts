@@ -20,6 +20,8 @@ export interface ScheduledMealReminder {
 export interface PlannedMealReminderSource {
   plan_date: string;
   slot: PlanSlot;
+  meal_type_id?: string;
+  meal_slot_id?: string;
   recipe_id: string;
   status?: PlannedItemStatus;
 }
@@ -176,12 +178,18 @@ export function formatReminderBody(recipeNames: string[]): string {
   return `Heute geplant: ${clean[0]}, ${clean[1]} und ${rest} ${rest === 1 ? 'weiteres Gericht' : 'weitere Gerichte'}.`;
 }
 
+export interface MealReminderFilterContext {
+  activeSlotIds?: ReadonlySet<string>;
+  skippedByDate?: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
 export function buildUpcomingMealReminders(
   entries: PlannedMealReminderSource[],
   recipeNamesById: ReadonlyMap<string, string>,
   settings: MealReminderSettings,
   now: Date = new Date(),
   horizonDays: number = DEFAULT_MEAL_REMINDER_HORIZON_DAYS,
+  filterContext?: MealReminderFilterContext,
 ): ScheduledMealReminder[] {
   const normalized = normalizeMealReminderSettings(settings);
   if (!normalized.enabled) {
@@ -195,6 +203,20 @@ export function buildUpcomingMealReminders(
   for (const entry of entries) {
     if (entry.status === 'cooked') continue;
     if (entry.plan_date < startIso || entry.plan_date > endIso) continue;
+    if (
+      filterContext?.activeSlotIds &&
+      entry.meal_slot_id &&
+      !filterContext.activeSlotIds.has(entry.meal_slot_id)
+    ) {
+      continue;
+    }
+    if (
+      filterContext?.skippedByDate &&
+      entry.meal_type_id &&
+      filterContext.skippedByDate.get(entry.plan_date)?.has(entry.meal_type_id)
+    ) {
+      continue;
+    }
 
     const bucket = groupedByDate.get(entry.plan_date) ?? [];
     bucket.push(entry);
@@ -282,6 +304,7 @@ export async function syncMealReminders(
   recipeNamesById: ReadonlyMap<string, string>,
   settingsOverride?: MealReminderSettings,
   now: Date = new Date(),
+  filterContext?: MealReminderFilterContext,
 ): Promise<MealReminderSyncResult> {
   const settings = normalizeMealReminderSettings(
     settingsOverride ?? loadMealReminderSettings(),
@@ -292,6 +315,8 @@ export async function syncMealReminders(
     recipeNamesById,
     settings,
     now,
+    DEFAULT_MEAL_REMINDER_HORIZON_DAYS,
+    filterContext,
   );
 
   if (!isNativeAndroid()) {
@@ -350,7 +375,7 @@ export async function syncMealRemindersFromDatabase(
     const endIso = addLocalDaysIso(now, DEFAULT_MEAL_REMINDER_HORIZON_DAYS);
 
     const plannedRes = await db.query(
-      `SELECT plan_date, slot, recipe_id, status
+      `SELECT plan_date, meal_type_id, meal_slot_id, slot, recipe_id, status
        FROM planned_items
        WHERE status = 'planned'
          AND plan_date >= ?
@@ -358,6 +383,34 @@ export async function syncMealRemindersFromDatabase(
        ORDER BY plan_date ASC`,
       [startIso, endIso],
     );
+
+    const activeSlotsRes = await db.query(
+      `SELECT ms.id
+       FROM meal_slots ms
+       INNER JOIN meal_types mt ON mt.id = ms.meal_type_id
+       WHERE mt.archived_at IS NULL
+         AND mt.is_active = 1
+         AND ms.archived_at IS NULL
+         AND ms.is_active = 1`,
+    );
+    const activeSlotRows = (activeSlotsRes.values ?? []) as Array<{ id: string }>;
+    const activeSlotIds =
+      activeSlotRows.length > 0 ? new Set(activeSlotRows.map(r => r.id)) : undefined;
+
+    const skipsRes = await db.query(
+      `SELECT plan_date, meal_type_id
+       FROM meal_day_skips
+       WHERE is_skipped = 1
+         AND plan_date >= ?
+         AND plan_date <= ?`,
+      [startIso, endIso],
+    );
+    const skippedByDate = new Map<string, Set<string>>();
+    for (const row of (skipsRes.values ?? []) as Array<{ plan_date: string; meal_type_id: string }>) {
+      const set = skippedByDate.get(row.plan_date) ?? new Set<string>();
+      set.add(row.meal_type_id);
+      skippedByDate.set(row.plan_date, set);
+    }
 
     const entries = (plannedRes.values ?? []) as PlannedMealReminderSource[];
     const recipeIds = [...new Set(entries.map(item => item.recipe_id))];
@@ -375,7 +428,10 @@ export async function syncMealRemindersFromDatabase(
       }
     }
 
-    return await syncMealReminders(entries, recipeNamesById, settings, now);
+    return await syncMealReminders(entries, recipeNamesById, settings, now, {
+      activeSlotIds,
+      skippedByDate,
+    });
   } catch {
     return { scheduledCount: 0, reminders: [] };
   }

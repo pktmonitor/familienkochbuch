@@ -10,6 +10,13 @@ export type SyncableEntityType =
   | 'pantry_item'
   | 'media_asset'
   | 'shared_timer'
+  | 'shopping_item'
+  | 'shopping_category_order'
+  | 'shopping_purchase'
+  | 'pantry_stock_movement'
+  | 'meal_type'
+  | 'meal_slot'
+  | 'meal_day_skip'
   | 'sync_device';
 
 export type SyncOperation = 'upsert' | 'delete';

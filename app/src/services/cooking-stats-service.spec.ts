@@ -8,6 +8,7 @@ function makeRecipe(overrides: Partial<Recipe> & { id: string; name: string }): 
     main_photo_id: null,
     description: '',
     category: 'Hauptgericht',
+    suitable_meal_type_ids: [],
     default_servings: 4,
     preparation_minutes: 10,
     cooking_minutes: 20,

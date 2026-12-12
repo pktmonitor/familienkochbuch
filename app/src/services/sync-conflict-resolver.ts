@@ -1,12 +1,39 @@
 import type { ISQLiteDBConnection } from '@capacitor-community/sqlite';
 import { DatabaseService } from './database-service';
 import { wouldCreateLocationCycle, type StorageLocation } from './pantry-repository';
+import {
+  areUnitsCompatible,
+  combineQuantities,
+  subtractQuantities,
+} from './shopping-planner-service';
 import { SyncTrackingService, compareHlc, parseHlc } from './sync-tracking-service';
 import type {
   SyncOperation,
   SyncableEntityType,
 } from './sync-types';
 import { makeUuid } from './uuid';
+import {
+  MEAL_TYPE_IDS,
+  normalizeMealSlotKey,
+  resolveLegacyDinnerSlotId,
+} from './meal-config-types';
+
+function parseAppliedMovementIds(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map(v => String(v)).filter(Boolean);
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) {
+        return parsed.map(v => String(v)).filter(Boolean);
+      }
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
 
 export interface IncomingSyncEvent {
   event_id: string;
@@ -52,14 +79,21 @@ const ENTITY_APPLY_PRIORITY: Record<SyncableEntityType, number> = {
   media_asset: 1,
   family_member: 2,
   storage_location: 3,
-  recipe: 4,
-  member_recipe_preference: 5,
-  pantry_item: 6,
-  weekly_plan: 7,
-  planned_item: 8,
-  week_template: 9,
-  cooking_event: 10,
-  shared_timer: 11,
+  meal_type: 4,
+  meal_slot: 5,
+  recipe: 6,
+  member_recipe_preference: 7,
+  pantry_item: 8,
+  weekly_plan: 9,
+  meal_day_skip: 10,
+  planned_item: 11,
+  week_template: 12,
+  cooking_event: 13,
+  shared_timer: 14,
+  shopping_category_order: 15,
+  shopping_item: 16,
+  shopping_purchase: 17,
+  pantry_stock_movement: 18,
 };
 
 function computeMondayIso(dateIso: string): string {
@@ -686,6 +720,9 @@ export class SyncConflictResolver {
       recipe: { table: 'recipes', col: 'id' },
       family_member: { table: 'family_members', col: 'id' },
       member_recipe_preference: { table: 'member_recipe_preferences', col: 'id' },
+      meal_type: { table: 'meal_types', col: 'id' },
+      meal_slot: { table: 'meal_slots', col: 'id' },
+      meal_day_skip: { table: 'meal_day_skips', col: 'id' },
       weekly_plan: { table: 'weekly_plans', col: 'id' },
       planned_item: { table: 'planned_items', col: 'id' },
       week_template: { table: 'week_templates', col: 'id' },
@@ -694,6 +731,10 @@ export class SyncConflictResolver {
       pantry_item: { table: 'pantry_items', col: 'id' },
       media_asset: { table: 'media_assets', col: 'id' },
       shared_timer: { table: 'shared_timers', col: 'id' },
+      shopping_item: { table: 'shopping_items', col: 'id' },
+      shopping_category_order: { table: 'shopping_category_orders', col: 'id' },
+      shopping_purchase: { table: 'shopping_purchases', col: 'id' },
+      pantry_stock_movement: { table: 'pantry_stock_movements', col: 'id' },
       sync_device: { table: 'sync_devices', col: 'device_id' },
     };
     const spec = tableMap[entityType];
@@ -771,13 +812,36 @@ export class SyncConflictResolver {
              AND NOT EXISTS (SELECT 1 FROM recipes WHERE main_photo_id = ?)
              AND NOT EXISTS (SELECT 1 FROM cooking_events WHERE photo_id = ?)
              AND NOT EXISTS (SELECT 1 FROM storage_locations WHERE photo_id = ?)
-             AND NOT EXISTS (SELECT 1 FROM pantry_items WHERE product_photo_id = ?)`,
-          [entityId, entityId, entityId, entityId, entityId],
+             AND NOT EXISTS (SELECT 1 FROM pantry_items WHERE product_photo_id = ?)
+             AND NOT EXISTS (SELECT 1 FROM shopping_items WHERE product_photo_id = ?)
+             AND NOT EXISTS (SELECT 1 FROM shopping_purchases WHERE product_photo_id = ?)`,
+          [entityId, entityId, entityId, entityId, entityId, entityId, entityId],
           false,
         );
         return;
       case 'shared_timer':
         await db.run(`DELETE FROM shared_timers WHERE id = ?`, [entityId], false);
+        return;
+      case 'shopping_item':
+        await db.run(`DELETE FROM shopping_items WHERE id = ?`, [entityId], false);
+        return;
+      case 'shopping_category_order':
+        await db.run(`DELETE FROM shopping_category_orders WHERE id = ?`, [entityId], false);
+        return;
+      case 'shopping_purchase':
+        await db.run(`DELETE FROM shopping_purchases WHERE id = ?`, [entityId], false);
+        return;
+      case 'pantry_stock_movement':
+        await db.run(`DELETE FROM pantry_stock_movements WHERE id = ?`, [entityId], false);
+        return;
+      case 'meal_type':
+        await db.run(`DELETE FROM meal_types WHERE id = ?`, [entityId], false);
+        return;
+      case 'meal_slot':
+        await db.run(`DELETE FROM meal_slots WHERE id = ?`, [entityId], false);
+        return;
+      case 'meal_day_skip':
+        await db.run(`DELETE FROM meal_day_skips WHERE id = ?`, [entityId], false);
         return;
       default:
         return;
@@ -903,18 +967,187 @@ export class SyncConflictResolver {
         return 'ok';
       }
 
+      case 'meal_type': {
+        const mealTypeId = String(p.id ?? event.entity_id);
+        await db.run(
+          `INSERT INTO meal_types (
+            id, name, sort_order, is_active, is_system, archived_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            name = excluded.name,
+            sort_order = excluded.sort_order,
+            is_active = excluded.is_active,
+            is_system = MAX(meal_types.is_system, excluded.is_system),
+            archived_at = excluded.archived_at,
+            updated_at = excluded.updated_at`,
+          [
+            mealTypeId,
+            String(p.name ?? 'Mahlzeit'),
+            Number(p.sort_order ?? 0),
+            p.is_active === false || p.is_active === 0 ? 0 : 1,
+            p.is_system === true || p.is_system === 1 ? 1 : 0,
+            p.archived_at ? String(p.archived_at) : null,
+            String(p.created_at ?? now),
+            String(p.updated_at ?? now),
+          ],
+          false,
+        );
+        return 'ok';
+      }
+
+      case 'meal_slot': {
+        const slotId = String(p.id ?? event.entity_id);
+        const mealTypeId = String(p.meal_type_id ?? '');
+        if (!mealTypeId) return 'ok';
+        const parentRes = await db.query(`SELECT id FROM meal_types WHERE id = ?`, [mealTypeId]);
+        if ((parentRes.values ?? []).length === 0) {
+          return 'missing-parent';
+        }
+        const slotName = String(p.name ?? 'Gericht').trim() || 'Gericht';
+        const rawPref = String(p.preferred_category_key ?? 'any');
+        const preferredCategory =
+          rawPref === 'soup' || rawPref === 'main' || rawPref === 'side' || rawPref === 'any'
+            ? rawPref
+            : 'any';
+        await db.run(
+          `INSERT INTO meal_slots (
+            id, meal_type_id, name, slot_key, preferred_category_key,
+            sort_order, is_active, is_system, archived_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            meal_type_id = excluded.meal_type_id,
+            name = excluded.name,
+            slot_key = excluded.slot_key,
+            preferred_category_key = excluded.preferred_category_key,
+            sort_order = excluded.sort_order,
+            is_active = excluded.is_active,
+            is_system = MAX(meal_slots.is_system, excluded.is_system),
+            archived_at = excluded.archived_at,
+            updated_at = excluded.updated_at`,
+          [
+            slotId,
+            mealTypeId,
+            slotName,
+            String(p.slot_key ?? normalizeMealSlotKey(slotName)),
+            preferredCategory,
+            Number(p.sort_order ?? 0),
+            p.is_active === false || p.is_active === 0 ? 0 : 1,
+            p.is_system === true || p.is_system === 1 ? 1 : 0,
+            p.archived_at ? String(p.archived_at) : null,
+            String(p.created_at ?? now),
+            String(p.updated_at ?? now),
+          ],
+          false,
+        );
+        return 'ok';
+      }
+
+      case 'meal_day_skip': {
+        const skipId = String(p.id ?? event.entity_id);
+        const planDate = String(p.plan_date ?? '');
+        const mealTypeId = String(p.meal_type_id ?? '');
+        if (!planDate || !mealTypeId) return 'ok';
+        const parentRes = await db.query(`SELECT id FROM meal_types WHERE id = ?`, [mealTypeId]);
+        if ((parentRes.values ?? []).length === 0) {
+          return 'missing-parent';
+        }
+
+        const occupantRes = await db.query(
+          `SELECT id, is_skipped FROM meal_day_skips
+           WHERE plan_date = ? AND meal_type_id = ? AND id <> ?
+           LIMIT 1`,
+          [planDate, mealTypeId, skipId],
+        );
+        const occupant = (occupantRes.values ?? [])[0] as
+          | { id: string; is_skipped: number }
+          | undefined;
+        let mergedConflict = false;
+        if (occupant) {
+          const occMetaRes = await db.query(
+            `SELECT hlc_ts, updated_by_device_id FROM sync_entity_meta
+             WHERE entity_type = 'meal_day_skip' AND entity_id = ?`,
+            [occupant.id],
+          );
+          const occMeta = (occMetaRes.values ?? [])[0] as
+            | { hlc_ts: string; updated_by_device_id: string }
+            | undefined;
+          const occHlc = occMeta?.hlc_ts ?? '';
+          const occDev = occMeta?.updated_by_device_id ?? '';
+          if (occHlc && compareHlc(event.hlc_ts, event.origin_device_id, occHlc, occDev) <= 0) {
+            await this.logConflict(db, {
+              entityType: 'meal_day_skip',
+              entityId: skipId,
+              summary: `Tages-Auslassung ${planDate}: Bestehender lokaler Status war neuer`,
+              localSnapshotJson: JSON.stringify(occupant),
+              remoteSnapshotJson: event.payload_json,
+              winner: 'local',
+              localHlc: occHlc,
+              remoteHlc: event.hlc_ts,
+              localDeviceId: occDev,
+              remoteDeviceId: event.origin_device_id,
+              createdAt: now,
+            }, batchConflicts);
+            return 'local-kept-by-rule';
+          }
+          mergedConflict = true;
+          await db.run(`DELETE FROM meal_day_skips WHERE id = ?`, [occupant.id], false);
+        }
+
+        await db.run(
+          `INSERT INTO meal_day_skips (
+            id, plan_date, meal_type_id, is_skipped, updated_by_device_id, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            plan_date = excluded.plan_date,
+            meal_type_id = excluded.meal_type_id,
+            is_skipped = excluded.is_skipped,
+            updated_by_device_id = excluded.updated_by_device_id,
+            updated_at = excluded.updated_at`,
+          [
+            skipId,
+            planDate,
+            mealTypeId,
+            p.is_skipped === false || p.is_skipped === 0 ? 0 : 1,
+            String(p.updated_by_device_id ?? event.origin_device_id),
+            String(p.created_at ?? now),
+            String(p.updated_at ?? now),
+          ],
+          false,
+        );
+        return mergedConflict ? 'merged' : 'ok';
+      }
+
       case 'recipe': {
         const recipeId = String(p.id ?? event.entity_id);
+        let suitableMealTypeIdsJson = '[]';
+        if (typeof p.suitable_meal_type_ids_json === 'string' && p.suitable_meal_type_ids_json.trim()) {
+          try {
+            const parsed = JSON.parse(p.suitable_meal_type_ids_json);
+            if (Array.isArray(parsed)) {
+              suitableMealTypeIdsJson = JSON.stringify(
+                [...new Set(parsed.map(v => String(v).trim()).filter(Boolean))],
+              );
+            }
+          } catch {
+            suitableMealTypeIdsJson = '[]';
+          }
+        } else if (Array.isArray(p.suitable_meal_type_ids)) {
+          suitableMealTypeIdsJson = JSON.stringify(
+            [...new Set(p.suitable_meal_type_ids.map(v => String(v).trim()).filter(Boolean))],
+          );
+        }
+
         await db.run(
           `INSERT INTO recipes (
-            id, name, description, category, main_photo_id,
+            id, name, description, category, suitable_meal_type_ids_json, main_photo_id,
             default_servings, preparation_minutes, cooking_minutes,
             is_favorite, created_at, updated_at, archived_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             name = excluded.name,
             description = excluded.description,
             category = excluded.category,
+            suitable_meal_type_ids_json = excluded.suitable_meal_type_ids_json,
             main_photo_id = excluded.main_photo_id,
             default_servings = excluded.default_servings,
             preparation_minutes = excluded.preparation_minutes,
@@ -927,6 +1160,7 @@ export class SyncConflictResolver {
             String(p.name ?? 'Unbenanntes Rezept'),
             String(p.description ?? ''),
             String(p.category ?? ''),
+            suitableMealTypeIdsJson,
             p.main_photo_id ? String(p.main_photo_id) : null,
             Number(p.default_servings ?? 4),
             Number(p.preparation_minutes ?? 0),
@@ -1062,6 +1296,7 @@ export class SyncConflictResolver {
       }
 
       case 'pantry_item': {
+        const pantryId = String(p.id ?? event.entity_id);
         const locationId = p.storage_location_id ? String(p.storage_location_id) : null;
         if (locationId) {
           const locRes = await db.query(
@@ -1080,12 +1315,85 @@ export class SyncConflictResolver {
           }
         }
 
+        const existingRes = await db.query(
+          `SELECT quantity, unit, applied_movement_ids_json, last_purchased_at
+           FROM pantry_items WHERE id = ?`,
+          [pantryId],
+        );
+        const existingLocal = (existingRes.values ?? [])[0] as
+          | {
+              quantity: number | null;
+              unit: string;
+              applied_movement_ids_json: string;
+              last_purchased_at: string | null;
+            }
+          | undefined;
+
+        let finalQty =
+          p.quantity === null || p.quantity === undefined ? null : Number(p.quantity);
+        let finalUnit = String(p.unit ?? '');
+        const remoteApplied = parseAppliedMovementIds(p.applied_movement_ids_json);
+        const localApplied = existingLocal
+          ? parseAppliedMovementIds(existingLocal.applied_movement_ids_json)
+          : [];
+        const remoteSet = new Set(remoteApplied);
+        const unmergedLocalMovementIds = localApplied.filter(id => !remoteSet.has(id));
+        let mergedLocalMovements = false;
+
+        if (existingLocal && unmergedLocalMovementIds.length > 0 && finalQty !== null) {
+          const placeholders = unmergedLocalMovementIds.map(() => '?').join(', ');
+          const moveRes = await db.query(
+            `SELECT id, movement_type, applied_delta, unit
+             FROM pantry_stock_movements
+             WHERE id IN (${placeholders})
+             ORDER BY occurred_at ASC`,
+            unmergedLocalMovementIds,
+          );
+          for (const mv of (moveRes.values ?? []) as Array<{
+            id: string;
+            movement_type: string;
+            applied_delta: number;
+            unit: string;
+          }>) {
+            const delta = Number(mv.applied_delta ?? 0);
+            if (!Number.isFinite(delta) || delta === 0 || mv.movement_type === 'correction') {
+              continue;
+            }
+            if (!areUnitsCompatible(finalUnit, mv.unit)) continue;
+            if (delta > 0) {
+              const combined = combineQuantities(finalQty, finalUnit, delta, mv.unit);
+              if (combined.compatible && combined.quantity !== null) {
+                finalQty = combined.quantity;
+                finalUnit = combined.unit;
+                mergedLocalMovements = true;
+              }
+            } else {
+              const sub = subtractQuantities(finalQty, finalUnit, Math.abs(delta), mv.unit);
+              if (sub.compatible && sub.remainingQuantity !== null) {
+                finalQty = sub.remainingQuantity;
+                finalUnit = sub.remainingUnit || finalUnit;
+                mergedLocalMovements = true;
+              }
+            }
+          }
+        }
+
+        const unionApplied = Array.from(new Set([...localApplied, ...remoteApplied]));
+        const incomingLastPurchased = p.last_purchased_at ? String(p.last_purchased_at) : null;
+        const mergedLastPurchased =
+          existingLocal?.last_purchased_at && incomingLastPurchased
+            ? existingLocal.last_purchased_at > incomingLastPurchased
+              ? existingLocal.last_purchased_at
+              : incomingLastPurchased
+            : incomingLastPurchased ?? existingLocal?.last_purchased_at ?? null;
+
         await db.run(
           `INSERT INTO pantry_items (
             id, name, normalized_name, quantity, unit,
             storage_location_id, product_photo_id, best_before_date,
-            created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            brand, barcode, purchase_price, last_purchased_at,
+            applied_movement_ids_json, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             name = excluded.name,
             normalized_name = excluded.normalized_name,
@@ -1094,22 +1402,34 @@ export class SyncConflictResolver {
             storage_location_id = excluded.storage_location_id,
             product_photo_id = excluded.product_photo_id,
             best_before_date = excluded.best_before_date,
+            brand = excluded.brand,
+            barcode = excluded.barcode,
+            purchase_price = excluded.purchase_price,
+            last_purchased_at = excluded.last_purchased_at,
+            applied_movement_ids_json = excluded.applied_movement_ids_json,
             updated_at = excluded.updated_at`,
           [
-            String(p.id ?? event.entity_id),
+            pantryId,
             String(p.name ?? 'Vorrat'),
             String(p.normalized_name ?? String(p.name ?? 'vorrat').toLowerCase()),
-            p.quantity === null || p.quantity === undefined ? null : Number(p.quantity),
-            String(p.unit ?? ''),
+            finalQty,
+            finalUnit,
             locationId,
             photoId,
             p.best_before_date ? String(p.best_before_date) : null,
+            String(p.brand ?? ''),
+            String(p.barcode ?? ''),
+            p.purchase_price === null || p.purchase_price === undefined
+              ? null
+              : Number(p.purchase_price),
+            mergedLastPurchased,
+            JSON.stringify(unionApplied),
             String(p.created_at ?? now),
             String(p.updated_at ?? now),
           ],
           false,
         );
-        return 'ok';
+        return mergedLocalMovements ? 'merged' : 'ok';
       }
 
       case 'weekly_plan': {
@@ -1191,6 +1511,10 @@ export class SyncConflictResolver {
         const planDate = String(p.plan_date ?? '');
         const recipeId = String(p.recipe_id ?? '');
         const slot = String(p.slot ?? 'main');
+        const mealTypeId = p.meal_type_id ? String(p.meal_type_id) : MEAL_TYPE_IDS.dinner;
+        const mealSlotId = p.meal_slot_id
+          ? String(p.meal_slot_id)
+          : resolveLegacyDinnerSlotId(slot);
         const status = p.status === 'cooked' ? 'cooked' : 'planned';
         if (!planDate || !recipeId) return 'ok';
 
@@ -1213,9 +1537,9 @@ export class SyncConflictResolver {
         if (status === 'planned') {
           const occupantRes = await db.query(
             `SELECT id, recipe_id FROM planned_items
-             WHERE plan_date = ? AND slot = ? AND status = 'planned' AND id <> ?
+             WHERE plan_date = ? AND meal_slot_id = ? AND status = 'planned' AND id <> ?
              LIMIT 1`,
-            [planDate, slot, itemId],
+            [planDate, mealSlotId, itemId],
           );
           const occupant = (occupantRes.values ?? [])[0] as
             | { id: string; recipe_id: string }
@@ -1270,11 +1594,14 @@ export class SyncConflictResolver {
 
         await db.run(
           `INSERT INTO planned_items (
-            id, plan_id, plan_date, slot, recipe_id, servings, status, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            id, plan_id, plan_date, meal_type_id, meal_slot_id, slot,
+            recipe_id, servings, status, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             plan_id = excluded.plan_id,
             plan_date = excluded.plan_date,
+            meal_type_id = excluded.meal_type_id,
+            meal_slot_id = excluded.meal_slot_id,
             slot = excluded.slot,
             recipe_id = excluded.recipe_id,
             servings = excluded.servings,
@@ -1284,6 +1611,8 @@ export class SyncConflictResolver {
             itemId,
             canonicalPlanId,
             planDate,
+            mealTypeId,
+            mealSlotId,
             slot,
             recipeId,
             Number(p.servings ?? 4),
@@ -1344,14 +1673,22 @@ export class SyncConflictResolver {
           if (!recipeId) continue;
           const rRes = await db.query(`SELECT id FROM recipes WHERE id = ?`, [recipeId]);
           if ((rRes.values ?? []).length === 0) continue;
+          const itemSlot = String(item.slot ?? 'main');
+          const mealTypeId = item.meal_type_id ? String(item.meal_type_id) : MEAL_TYPE_IDS.dinner;
+          const mealSlotId = item.meal_slot_id
+            ? String(item.meal_slot_id)
+            : resolveLegacyDinnerSlotId(itemSlot);
           await db.run(
-            `INSERT INTO week_template_items (id, template_id, day_offset, slot, recipe_id, servings)
-             VALUES (?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO week_template_items (
+              id, template_id, day_offset, meal_type_id, meal_slot_id, slot, recipe_id, servings
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               String(item.id ?? makeUuid()),
               tplId,
               Number(item.day_offset ?? 0),
-              String(item.slot ?? 'main'),
+              mealTypeId,
+              mealSlotId,
+              itemSlot,
               recipeId,
               Number(item.servings ?? 4),
             ],
@@ -1452,11 +1789,22 @@ export class SyncConflictResolver {
 
         await db.run(
           `INSERT INTO cooking_events (
-            id, recipe_id, planned_item_id, cooked_at, servings,
+            id, recipe_id, planned_item_id, meal_type_id, meal_slot_id,
+            meal_type_name, meal_slot_name, cooked_at, servings,
             cooked_by_member_id, photo_id, completion_type, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             planned_item_id = excluded.planned_item_id,
+            meal_type_id = COALESCE(excluded.meal_type_id, cooking_events.meal_type_id),
+            meal_slot_id = COALESCE(excluded.meal_slot_id, cooking_events.meal_slot_id),
+            meal_type_name = CASE
+              WHEN excluded.meal_type_name <> '' THEN excluded.meal_type_name
+              ELSE cooking_events.meal_type_name
+            END,
+            meal_slot_name = CASE
+              WHEN excluded.meal_slot_name <> '' THEN excluded.meal_slot_name
+              ELSE cooking_events.meal_slot_name
+            END,
             cooked_at = excluded.cooked_at,
             servings = excluded.servings,
             cooked_by_member_id = excluded.cooked_by_member_id,
@@ -1470,6 +1818,10 @@ export class SyncConflictResolver {
             eventId,
             recipeId,
             plannedItemId,
+            p.meal_type_id ? String(p.meal_type_id) : null,
+            p.meal_slot_id ? String(p.meal_slot_id) : null,
+            String(p.meal_type_name ?? ''),
+            String(p.meal_slot_name ?? ''),
             String(p.cooked_at ?? now),
             p.servings === null || p.servings === undefined ? null : Number(p.servings),
             cookedById,
@@ -1537,6 +1889,352 @@ export class SyncConflictResolver {
           false,
         );
         return 'ok';
+      }
+
+      case 'shopping_item': {
+        const itemId = String(p.id ?? event.entity_id);
+        const itemName = String(p.name ?? '').trim();
+        if (!itemName) return 'ok';
+        const rawStatus = String(p.status ?? 'open');
+        const status =
+          rawStatus === 'bought' || rawStatus === 'done' || rawStatus === 'archived'
+            ? rawStatus
+            : 'open';
+        const qty =
+          p.quantity === null || p.quantity === undefined || !Number.isFinite(Number(p.quantity))
+            ? null
+            : Math.max(0, Math.round(Number(p.quantity) * 1000) / 1000);
+        const boughtQty =
+          p.bought_quantity === null ||
+          p.bought_quantity === undefined ||
+          !Number.isFinite(Number(p.bought_quantity))
+            ? null
+            : Math.max(0, Math.round(Number(p.bought_quantity) * 1000) / 1000);
+        const normalizedName =
+          String(p.normalized_name ?? '').trim() ||
+          itemName
+            .toLowerCase()
+            .replace(/ä/g, 'ae')
+            .replace(/ö/g, 'oe')
+            .replace(/ü/g, 'ue')
+            .replace(/ß/g, 'ss')
+            .replace(/\s+/g, ' ');
+
+        let productPhotoId = p.product_photo_id ? String(p.product_photo_id) : null;
+        if (productPhotoId) {
+          const mRes = await db.query(`SELECT id FROM media_assets WHERE id = ?`, [productPhotoId]);
+          if ((mRes.values ?? []).length === 0) productPhotoId = null;
+        }
+
+        await db.run(
+          `INSERT INTO shopping_items (
+            id, name, normalized_name, quantity, unit, category, note,
+            preferred_store, recipe_id, recipe_name, status, checked_at,
+            archived_at, bought_quantity, bought_at, bought_by_device_id,
+            purchase_id, pantry_item_id, brand, barcode, purchase_price,
+            best_before_date, storage_location_id, product_photo_id,
+            created_by_device_id, updated_by_device_id, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            name = excluded.name,
+            normalized_name = excluded.normalized_name,
+            quantity = excluded.quantity,
+            unit = excluded.unit,
+            category = excluded.category,
+            note = excluded.note,
+            preferred_store = excluded.preferred_store,
+            recipe_id = excluded.recipe_id,
+            recipe_name = excluded.recipe_name,
+            status = excluded.status,
+            checked_at = excluded.checked_at,
+            archived_at = excluded.archived_at,
+            bought_quantity = excluded.bought_quantity,
+            bought_at = excluded.bought_at,
+            bought_by_device_id = excluded.bought_by_device_id,
+            purchase_id = excluded.purchase_id,
+            pantry_item_id = excluded.pantry_item_id,
+            brand = excluded.brand,
+            barcode = excluded.barcode,
+            purchase_price = excluded.purchase_price,
+            best_before_date = excluded.best_before_date,
+            storage_location_id = excluded.storage_location_id,
+            product_photo_id = excluded.product_photo_id,
+            created_by_device_id = CASE
+              WHEN shopping_items.created_by_device_id <> '' THEN shopping_items.created_by_device_id
+              ELSE excluded.created_by_device_id
+            END,
+            updated_by_device_id = excluded.updated_by_device_id,
+            updated_at = excluded.updated_at`,
+          [
+            itemId,
+            itemName,
+            normalizedName,
+            qty,
+            String(p.unit ?? '').trim(),
+            String(p.category ?? 'Sonstiges').trim() || 'Sonstiges',
+            String(p.note ?? '').trim(),
+            String(p.preferred_store ?? '').trim(),
+            p.recipe_id ? String(p.recipe_id) : null,
+            String(p.recipe_name ?? '').trim(),
+            status,
+            status === 'open' ? null : (p.checked_at ? String(p.checked_at) : now),
+            status === 'archived' ? (p.archived_at ? String(p.archived_at) : now) : null,
+            boughtQty,
+            p.bought_at ? String(p.bought_at) : null,
+            String(p.bought_by_device_id ?? ''),
+            p.purchase_id ? String(p.purchase_id) : null,
+            p.pantry_item_id ? String(p.pantry_item_id) : null,
+            String(p.brand ?? ''),
+            String(p.barcode ?? ''),
+            p.purchase_price === null || p.purchase_price === undefined
+              ? null
+              : Number(p.purchase_price),
+            p.best_before_date ? String(p.best_before_date) : null,
+            p.storage_location_id ? String(p.storage_location_id) : null,
+            productPhotoId,
+            String(p.created_by_device_id ?? event.origin_device_id),
+            String(p.updated_by_device_id ?? event.origin_device_id),
+            String(p.created_at ?? now),
+            String(p.updated_at ?? now),
+          ],
+          false,
+        );
+        return 'ok';
+      }
+
+      case 'shopping_category_order': {
+        const orderId = String(p.id ?? event.entity_id) === 'default' ? 'default' : 'default';
+        const orderJson =
+          typeof p.order_json === 'string' && p.order_json.trim()
+            ? p.order_json
+            : JSON.stringify(Array.isArray(p.order) ? p.order : []);
+        await db.run(
+          `INSERT INTO shopping_category_orders (
+            id, order_json, updated_by_device_id, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            order_json = excluded.order_json,
+            updated_by_device_id = excluded.updated_by_device_id,
+            updated_at = excluded.updated_at`,
+          [
+            orderId,
+            orderJson,
+            String(p.updated_by_device_id ?? event.origin_device_id),
+            String(p.created_at ?? now),
+            String(p.updated_at ?? now),
+          ],
+          false,
+        );
+        return 'ok';
+      }
+
+      case 'shopping_purchase': {
+        const purchaseId = String(p.id ?? event.entity_id);
+        const itemName = String(p.item_name ?? '').trim();
+        if (!itemName) return 'ok';
+        const boughtQty = Math.max(0.001, Number(p.bought_quantity ?? 1));
+        const status = p.status === 'reverted' ? 'reverted' : 'active';
+        let productPhotoId = p.product_photo_id ? String(p.product_photo_id) : null;
+        if (productPhotoId) {
+          const mRes = await db.query(`SELECT id FROM media_assets WHERE id = ?`, [productPhotoId]);
+          if ((mRes.values ?? []).length === 0) productPhotoId = null;
+        }
+
+        await db.run(
+          `INSERT INTO shopping_purchases (
+            id, shopping_item_id, pantry_item_id, item_name, bought_quantity,
+            unit, purchased_at, device_id, stock_movement_id, status,
+            reverted_at, reverted_by_device_id, correction_note, best_before_date,
+            purchase_price, brand, barcode, storage_location_id, product_photo_id,
+            created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            status = excluded.status,
+            reverted_at = excluded.reverted_at,
+            reverted_by_device_id = excluded.reverted_by_device_id,
+            correction_note = excluded.correction_note,
+            updated_at = excluded.updated_at`,
+          [
+            purchaseId,
+            p.shopping_item_id ? String(p.shopping_item_id) : null,
+            p.pantry_item_id ? String(p.pantry_item_id) : null,
+            itemName,
+            boughtQty,
+            String(p.unit ?? ''),
+            String(p.purchased_at ?? now),
+            String(p.device_id ?? event.origin_device_id),
+            String(p.stock_movement_id ?? ''),
+            status,
+            p.reverted_at ? String(p.reverted_at) : null,
+            String(p.reverted_by_device_id ?? ''),
+            String(p.correction_note ?? ''),
+            p.best_before_date ? String(p.best_before_date) : null,
+            p.purchase_price === null || p.purchase_price === undefined
+              ? null
+              : Number(p.purchase_price),
+            String(p.brand ?? ''),
+            String(p.barcode ?? ''),
+            p.storage_location_id ? String(p.storage_location_id) : null,
+            productPhotoId,
+            String(p.created_at ?? now),
+            String(p.updated_at ?? now),
+          ],
+          false,
+        );
+        return 'ok';
+      }
+
+      case 'pantry_stock_movement': {
+        const movementId = String(p.id ?? event.entity_id);
+        const pantryItemId = String(p.pantry_item_id ?? '').trim();
+        if (!pantryItemId) return 'ok';
+        const purchaseId = p.purchase_id ? String(p.purchase_id) : null;
+        const rawType = String(p.movement_type ?? 'purchase');
+        const movementType =
+          rawType === 'purchase_undo' ||
+          rawType === 'manual_adjustment' ||
+          rawType === 'correction'
+            ? rawType
+            : 'purchase';
+        const deltaQty = Number(p.delta_quantity ?? 0);
+        const appliedDelta = Number(p.applied_delta ?? deltaQty);
+        const moveUnit = String(p.unit ?? '');
+        const occurredAt = String(p.occurred_at ?? now);
+
+        const dupMoveRes = purchaseId
+          ? await db.query(
+              `SELECT id FROM pantry_stock_movements
+               WHERE id = ? OR (purchase_id = ? AND movement_type = ?)
+               LIMIT 1`,
+              [movementId, purchaseId, movementType],
+            )
+          : await db.query(
+              `SELECT id FROM pantry_stock_movements WHERE id = ? LIMIT 1`,
+              [movementId],
+            );
+        if ((dupMoveRes.values ?? []).length > 0) {
+          return 'ok';
+        }
+
+        const pantryRes = await db.query(
+          `SELECT id, quantity, unit, applied_movement_ids_json, last_purchased_at
+           FROM pantry_items WHERE id = ?`,
+          [pantryItemId],
+        );
+        const pantryRow = (pantryRes.values ?? [])[0] as
+          | {
+              id: string;
+              quantity: number | null;
+              unit: string;
+              applied_movement_ids_json: string;
+              last_purchased_at: string | null;
+            }
+          | undefined;
+
+        if (!pantryRow) {
+          const tombRes = await db.query(
+            `SELECT entity_id FROM sync_tombstones WHERE entity_type = 'pantry_item' AND entity_id = ?`,
+            [pantryItemId],
+          );
+          if ((tombRes.values ?? []).length === 0) {
+            return 'missing-parent';
+          }
+        }
+
+        await db.run(
+          `INSERT OR IGNORE INTO pantry_stock_movements (
+            id, pantry_item_id, purchase_id, movement_type,
+            delta_quantity, applied_delta, unit, occurred_at,
+            device_id, note, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            movementId,
+            pantryItemId,
+            purchaseId,
+            movementType,
+            deltaQty,
+            appliedDelta,
+            moveUnit,
+            occurredAt,
+            String(p.device_id ?? event.origin_device_id),
+            String(p.note ?? ''),
+            String(p.created_at ?? now),
+            String(p.updated_at ?? now),
+          ],
+          false,
+        );
+
+        if (!pantryRow) {
+          return 'ok';
+        }
+
+        const appliedIds = parseAppliedMovementIds(pantryRow.applied_movement_ids_json);
+        if (appliedIds.includes(movementId)) {
+          return 'ok';
+        }
+
+        let nextQty =
+          pantryRow.quantity === null || pantryRow.quantity === undefined
+            ? null
+            : Number(pantryRow.quantity);
+        let nextUnit = String(pantryRow.unit ?? '');
+        let stockChanged = false;
+
+        if (
+          movementType !== 'correction' &&
+          Number.isFinite(appliedDelta) &&
+          appliedDelta !== 0 &&
+          areUnitsCompatible(nextUnit, moveUnit)
+        ) {
+          if (appliedDelta > 0) {
+            const combined = combineQuantities(nextQty, nextUnit, appliedDelta, moveUnit);
+            if (combined.compatible) {
+              nextQty = combined.quantity;
+              nextUnit = combined.unit;
+              stockChanged = true;
+            }
+          } else {
+            const sub = subtractQuantities(
+              nextQty,
+              nextUnit,
+              Math.abs(appliedDelta),
+              moveUnit,
+            );
+            if (sub.compatible) {
+              nextQty = sub.remainingQuantity;
+              nextUnit = sub.remainingUnit || nextUnit;
+              stockChanged = true;
+            }
+          }
+        }
+
+        const nextAppliedIds = Array.from(new Set([...appliedIds, movementId]));
+        const nextLastPurchased =
+          movementType === 'purchase' &&
+          (!pantryRow.last_purchased_at || occurredAt > pantryRow.last_purchased_at)
+            ? occurredAt
+            : pantryRow.last_purchased_at;
+
+        await db.run(
+          `UPDATE pantry_items
+           SET quantity = ?,
+               unit = ?,
+               last_purchased_at = ?,
+               applied_movement_ids_json = ?,
+               updated_at = ?
+           WHERE id = ?`,
+          [
+            nextQty,
+            nextUnit,
+            nextLastPurchased,
+            JSON.stringify(nextAppliedIds),
+            now,
+            pantryItemId,
+          ],
+          false,
+        );
+
+        return stockChanged ? 'merged' : 'ok';
       }
 
       case 'sync_device': {

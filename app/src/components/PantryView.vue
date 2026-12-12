@@ -60,7 +60,7 @@
           aria-label="Nach Lagerort filtern"
         >
           <option value="all">Alle Lagerorte</option>
-          <option value="unassigned">Ohne Lagerort</option>
+          <option value="unassigned">{{ UNASSIGNED_STORAGE_LOCATION_LABEL }}</option>
           <option
             v-for="loc in sortedLocationOptions"
             :key="loc.id"
@@ -93,7 +93,130 @@
         Vorräte werden geladen...
       </div>
 
-      <div v-else-if="filteredItems.length === 0" class="pantry-empty-card">
+      <!-- Bereich: Noch einzuräumen (ohne Lagerort) -->
+      <section
+        v-if="!loading && unassignedItems.length > 0"
+        class="pantry-unassigned-panel"
+        aria-label="Noch einzuräumen"
+      >
+        <div class="pantry-unassigned-head">
+          <div>
+            <h3>Noch einzuräumen ({{ unassignedItems.length }})</h3>
+            <p class="pantry-unassigned-sub">
+              {{ UNASSIGNED_STORAGE_LOCATION_LABEL }} – weise direkt einen Lagerort zu oder belasse Artikel ohne Lagerort.
+            </p>
+          </div>
+          <button
+            v-if="locations.length > 0"
+            type="button"
+            class="btn btn-secondary btn-sm"
+            :disabled="savingBusy"
+            @click="toggleSelectAllUnassigned"
+          >
+            {{ allUnassignedSelected ? 'Auswahl aufheben' : 'Alle auswählen' }}
+          </button>
+        </div>
+
+        <div
+          v-if="locations.length > 0 && selectedUnassignedIds.length > 0"
+          class="pantry-bulk-assign-bar"
+        >
+          <span class="tabular-nums">{{ selectedUnassignedIds.length }} ausgewählt:</span>
+          <select
+            v-model="bulkAssignLocationId"
+            class="pantry-filter-select"
+            aria-label="Ziel-Lagerort für Auswahl"
+            :disabled="savingBusy"
+          >
+            <option value="">Lagerort wählen ...</option>
+            <option
+              v-for="loc in sortedLocationOptions"
+              :key="loc.id"
+              :value="loc.id"
+            >
+              {{ loc.path }}
+            </option>
+          </select>
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            :disabled="savingBusy || !bulkAssignLocationId"
+            @click="assignSelectedUnassignedLocation"
+          >
+            Lagerort zuweisen
+          </button>
+        </div>
+
+        <p v-else-if="locations.length === 0" class="pantry-unassigned-hint">
+          Noch keine Lagerorte vorhanden. Du kannst im Tab „Lagerorte“ Orte anlegen – Vorräte funktionieren aber auch ohne Lagerort.
+        </p>
+
+        <ul class="pantry-unassigned-list">
+          <li
+            v-for="item in unassignedItems"
+            :key="item.id"
+            class="pantry-unassigned-row"
+          >
+            <label
+              v-if="locations.length > 0"
+              class="pantry-unassigned-check"
+              :aria-label="`${item.name} für Sammelzuweisung auswählen`"
+            >
+              <input
+                type="checkbox"
+                :checked="selectedUnassignedIds.includes(item.id)"
+                :disabled="savingBusy"
+                @change="toggleUnassignedSelection(item.id)"
+              />
+            </label>
+
+            <div class="pantry-unassigned-info">
+              <div class="pantry-unassigned-title-line">
+                <strong>{{ item.name }}</strong>
+                <span v-if="item.quantity !== null || item.unit" class="tabular-nums">
+                  – {{ formatQuantity(item.quantity) }} {{ item.unit }}
+                </span>
+              </div>
+              <p class="pantry-unassigned-meta">
+                <span>{{ UNASSIGNED_STORAGE_LOCATION_LABEL }}</span>
+                <template v-if="item.last_purchased_at">
+                  <span aria-hidden="true"> · </span>
+                  <span>Gekauft {{ formatIsoTimestampDe(item.last_purchased_at) }}</span>
+                </template>
+                <template v-if="item.brand">
+                  <span aria-hidden="true"> · </span>
+                  <span>{{ item.brand }}</span>
+                </template>
+                <template v-if="item.purchase_price !== null">
+                  <span aria-hidden="true"> · </span>
+                  <span class="tabular-nums">{{ formatPriceEuro(item.purchase_price) }}</span>
+                </template>
+              </p>
+            </div>
+
+            <div v-if="locations.length > 0" class="pantry-unassigned-action">
+              <select
+                class="pantry-inline-location-select"
+                :aria-label="`Lagerort für ${item.name} zuweisen`"
+                :disabled="savingBusy"
+                value=""
+                @change="onSingleUnassignedLocationSelect(item.id, $event)"
+              >
+                <option value="">Lagerort zuweisen ...</option>
+                <option
+                  v-for="loc in sortedLocationOptions"
+                  :key="loc.id"
+                  :value="loc.id"
+                >
+                  {{ loc.path }}
+                </option>
+              </select>
+            </div>
+          </li>
+        </ul>
+      </section>
+
+      <div v-if="!loading && filteredItems.length === 0" class="pantry-empty-card">
         <h3>Keine passenden Vorräte gefunden</h3>
         <p>
           {{ items.length === 0
@@ -102,7 +225,7 @@
         </p>
       </div>
 
-      <div v-else class="pantry-items-grid">
+      <div v-else-if="!loading" class="pantry-items-grid">
         <article
           v-for="item in filteredItems"
           :key="item.id"
@@ -131,10 +254,31 @@
             </div>
 
             <p v-if="item.storage_location_id" class="pantry-location-line">
-              📍 {{ getLocationPathLabel(item.storage_location_id) || 'Unbekannter Ort' }}
+              {{ getLocationPathLabel(item.storage_location_id) || 'Unbekannter Ort' }}
             </p>
             <p v-else class="pantry-location-line is-muted">
-              Ohne Lagerort
+              {{ UNASSIGNED_STORAGE_LOCATION_LABEL }}
+            </p>
+
+            <p
+              v-if="item.brand || item.last_purchased_at || item.purchase_price !== null || item.barcode"
+              class="pantry-item-purchase-meta"
+            >
+              <template v-if="item.brand">
+                <span>{{ item.brand }}</span>
+              </template>
+              <template v-if="item.last_purchased_at">
+                <span v-if="item.brand" aria-hidden="true"> · </span>
+                <span>Gekauft {{ formatIsoTimestampDe(item.last_purchased_at) }}</span>
+              </template>
+              <template v-if="item.purchase_price !== null">
+                <span v-if="item.brand || item.last_purchased_at" aria-hidden="true"> · </span>
+                <span class="tabular-nums">{{ formatPriceEuro(item.purchase_price) }}</span>
+              </template>
+              <template v-if="item.barcode">
+                <span v-if="item.brand || item.last_purchased_at || item.purchase_price !== null" aria-hidden="true"> · </span>
+                <span class="tabular-nums">EAN {{ item.barcode }}</span>
+              </template>
             </p>
 
             <div class="pantry-expiry-row">
@@ -300,7 +444,7 @@
           <label class="pantry-field">
             <span>Lagerort (optional)</span>
             <select v-model="itemDraft.storage_location_id">
-              <option value="">Ohne Lagerort</option>
+              <option value="">{{ UNASSIGNED_STORAGE_LOCATION_LABEL }}</option>
               <option
                 v-for="loc in sortedLocationOptions"
                 :key="loc.id"
@@ -318,6 +462,44 @@
               type="date"
             />
           </label>
+
+          <div class="pantry-field-row">
+            <label class="pantry-field">
+              <span>Marke (optional)</span>
+              <input
+                v-model="itemDraft.brand"
+                type="text"
+                maxlength="80"
+                placeholder="z. B. Alnatura"
+              />
+            </label>
+
+            <label class="pantry-field">
+              <span>Kaufpreis in € (optional)</span>
+              <input
+                v-model="itemDraft.purchasePriceText"
+                type="number"
+                min="0"
+                step="0.01"
+                inputmode="decimal"
+                placeholder="z. B. 2,49"
+              />
+            </label>
+          </div>
+
+          <label class="pantry-field">
+            <span>Barcode (optional)</span>
+            <input
+              v-model="itemDraft.barcode"
+              type="text"
+              maxlength="64"
+              placeholder="z. B. 4001234567890"
+            />
+          </label>
+
+          <p v-if="itemDraft.last_purchased_at" class="pantry-modal-meta-note">
+            Letzter Kauf: {{ formatIsoTimestampDe(itemDraft.last_purchased_at) }}
+          </p>
 
           <div class="pantry-field">
             <span>Produktfoto (optional, getrennt vom Ortsfoto)</span>
@@ -613,6 +795,7 @@ import { computed, onMounted, ref } from 'vue';
 import type { StoredMediaAsset } from '../services/media-vault';
 import {
   PantryRepository,
+  UNASSIGNED_STORAGE_LOCATION_LABEL,
   buildLocationPath,
   getDescendantLocationIds,
   getExpiryStatus,
@@ -648,6 +831,8 @@ const photoPreviews = ref<Record<string, string>>({});
 const searchQuery = ref('');
 const locationFilterId = ref('all');
 const expiryFilter = ref<'all' | 'attention' | 'expired'>('all');
+const selectedUnassignedIds = ref<string[]>([]);
+const bulkAssignLocationId = ref('');
 
 // Item Modal state
 const showItemModal = ref(false);
@@ -658,6 +843,10 @@ const itemDraft = ref({
   unit: '',
   storage_location_id: '',
   best_before_date: '',
+  brand: '',
+  barcode: '',
+  purchasePriceText: '',
+  last_purchased_at: null as string | null,
 });
 const stagedItemPhoto = ref<StoredMediaAsset | null | undefined>(undefined);
 const itemPhotoPreviewUrl = ref<string | null>(null);
@@ -769,6 +958,15 @@ const soonCount = computed(
     ).length,
 );
 
+const unassignedItems = computed(() =>
+  items.value.filter(item => item.storage_location_id === null),
+);
+
+const allUnassignedSelected = computed(() =>
+  unassignedItems.value.length > 0 &&
+  unassignedItems.value.every(item => selectedUnassignedIds.value.includes(item.id)),
+);
+
 const filteredItems = computed(() => {
   const query = normalizePantryName(searchQuery.value);
   const allowedLocations =
@@ -781,7 +979,14 @@ const filteredItems = computed(() => {
       const pathNorm = normalizePantryName(
         getLocationPathLabel(item.storage_location_id),
       );
-      if (!item.normalized_name.includes(query) && !pathNorm.includes(query)) {
+      const brandNorm = normalizePantryName(item.brand ?? '');
+      const barcodeLower = (item.barcode ?? '').toLowerCase();
+      if (
+        !item.normalized_name.includes(query) &&
+        !pathNorm.includes(query) &&
+        !brandNorm.includes(query) &&
+        !barcodeLower.includes(query)
+      ) {
         return false;
       }
     }
@@ -823,6 +1028,24 @@ function formatDateDe(isoDate: string): string {
   return `${d}.${m}.${y}`;
 }
 
+function formatIsoTimestampDe(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('de-DE', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+}
+
+function formatPriceEuro(price: number | null): string {
+  if (price === null || !Number.isFinite(price)) return '';
+  return `${price.toLocaleString('de-DE', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} €`;
+}
+
 async function loadPhotoPreviewsForCurrentData(): Promise<void> {
   const mediaIds = new Set<string>();
   for (const item of items.value) {
@@ -854,6 +1077,12 @@ async function refreshData(): Promise<void> {
     ]);
     locations.value = loadedLocations;
     items.value = loadedItems;
+    const unassignedIdSet = new Set(
+      loadedItems.filter(i => i.storage_location_id === null).map(i => i.id),
+    );
+    selectedUnassignedIds.value = selectedUnassignedIds.value.filter(id =>
+      unassignedIdSet.has(id),
+    );
     await loadPhotoPreviewsForCurrentData();
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : String(err);
@@ -868,6 +1097,76 @@ onMounted(() => {
 
 defineExpose({ refreshData });
 
+function toggleUnassignedSelection(itemId: string): void {
+  if (selectedUnassignedIds.value.includes(itemId)) {
+    selectedUnassignedIds.value = selectedUnassignedIds.value.filter(id => id !== itemId);
+  } else {
+    selectedUnassignedIds.value = [...selectedUnassignedIds.value, itemId];
+  }
+}
+
+function toggleSelectAllUnassigned(): void {
+  if (allUnassignedSelected.value) {
+    selectedUnassignedIds.value = [];
+  } else {
+    selectedUnassignedIds.value = unassignedItems.value.map(i => i.id);
+  }
+}
+
+async function onSingleUnassignedLocationSelect(
+  itemId: string,
+  event: Event,
+): Promise<void> {
+  const select = event.target as HTMLSelectElement;
+  const targetLocationId = select.value;
+  if (!targetLocationId || savingBusy.value) return;
+  savingBusy.value = true;
+  errorMessage.value = null;
+  statusMessage.value = null;
+  try {
+    await pantryRepository.assignStorageLocation([itemId], targetLocationId);
+    const label = getLocationPathLabel(targetLocationId) || 'Lagerort';
+    statusMessage.value = `Artikel wurde „${label}“ zugeordnet.`;
+    await refreshData();
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : String(err);
+    select.value = '';
+  } finally {
+    savingBusy.value = false;
+  }
+}
+
+async function assignSelectedUnassignedLocation(): Promise<void> {
+  if (
+    savingBusy.value ||
+    selectedUnassignedIds.value.length === 0 ||
+    !bulkAssignLocationId.value
+  ) {
+    return;
+  }
+  savingBusy.value = true;
+  errorMessage.value = null;
+  statusMessage.value = null;
+  try {
+    const count = await pantryRepository.assignStorageLocation(
+      selectedUnassignedIds.value,
+      bulkAssignLocationId.value,
+    );
+    const label = getLocationPathLabel(bulkAssignLocationId.value) || 'Lagerort';
+    selectedUnassignedIds.value = [];
+    bulkAssignLocationId.value = '';
+    statusMessage.value =
+      count === 1
+        ? `1 Vorrat wurde „${label}“ zugeordnet.`
+        : `${count} Vorräte wurden „${label}“ zugeordnet.`;
+    await refreshData();
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    savingBusy.value = false;
+  }
+}
+
 function openItemCreate(): void {
   editingItemId.value = null;
   itemDraft.value = {
@@ -879,6 +1178,10 @@ function openItemCreate(): void {
         ? locationFilterId.value
         : '',
     best_before_date: '',
+    brand: '',
+    barcode: '',
+    purchasePriceText: '',
+    last_purchased_at: null,
   };
   stagedItemPhoto.value = undefined;
   itemPhotoPreviewUrl.value = null;
@@ -894,6 +1197,13 @@ function openItemEdit(item: PantryItem): void {
     unit: item.unit,
     storage_location_id: item.storage_location_id ?? '',
     best_before_date: item.best_before_date ?? '',
+    brand: item.brand ?? '',
+    barcode: item.barcode ?? '',
+    purchasePriceText:
+      item.purchase_price === null || item.purchase_price === undefined
+        ? ''
+        : String(item.purchase_price),
+    last_purchased_at: item.last_purchased_at ?? null,
   };
   stagedItemPhoto.value = undefined;
   itemPhotoPreviewUrl.value =
@@ -960,6 +1270,16 @@ async function saveItem(): Promise<void> {
     parsedQty = num;
   }
 
+  let parsedPrice: number | null = null;
+  if (itemDraft.value.purchasePriceText.trim() !== '') {
+    const priceNum = Number(itemDraft.value.purchasePriceText.replace(',', '.'));
+    if (!Number.isFinite(priceNum) || priceNum < 0) {
+      modalError.value = 'Bitte gib einen gültigen Kaufpreis (0 oder größer) ein.';
+      return;
+    }
+    parsedPrice = priceNum;
+  }
+
   savingBusy.value = true;
   try {
     const payload = {
@@ -968,6 +1288,10 @@ async function saveItem(): Promise<void> {
       unit: itemDraft.value.unit.trim(),
       storage_location_id: itemDraft.value.storage_location_id || null,
       best_before_date: itemDraft.value.best_before_date || null,
+      brand: itemDraft.value.brand.trim(),
+      barcode: itemDraft.value.barcode.trim(),
+      purchase_price: parsedPrice,
+      last_purchased_at: itemDraft.value.last_purchased_at,
     };
 
     if (editingItemId.value) {
@@ -1528,5 +1852,113 @@ async function confirmDeleteLocation(): Promise<void> {
   background: var(--color-danger-soft);
   color: var(--color-danger);
   font-size: var(--text-sm);
+}
+
+.pantry-unassigned-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-warning-border);
+  background: var(--color-bg-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.pantry-unassigned-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.pantry-unassigned-head h3 {
+  font-size: var(--text-md);
+}
+
+.pantry-unassigned-sub,
+.pantry-unassigned-hint {
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.pantry-bulk-assign-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border);
+  font-size: var(--text-sm);
+}
+
+.pantry-unassigned-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pantry-unassigned-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 10px 0;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.pantry-unassigned-row:first-child {
+  border-top: 0;
+}
+
+.pantry-unassigned-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.pantry-unassigned-check input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--color-primary);
+}
+
+.pantry-unassigned-info {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.pantry-unassigned-title-line {
+  font-size: var(--text-base);
+  overflow-wrap: anywhere;
+}
+
+.pantry-unassigned-meta,
+.pantry-item-purchase-meta,
+.pantry-modal-meta-note {
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.pantry-unassigned-action {
+  flex: 0 1 240px;
+}
+
+.pantry-inline-location-select {
+  width: 100%;
+  min-height: var(--touch-min);
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-surface);
 }
 </style>

@@ -13,8 +13,8 @@ Der Signaturschlüssel ist kritisch. Er muss offline und verschlüsselt gesicher
 
 ## 2. Datenbankmigrationen
 
-- Jede Schemaänderung bekommt eine neue fortlaufende Migration (`CURRENT_SCHEMA_VERSION = 13` in `app/src/services/database-service.ts`).
-- Bestehende Migrationen v1–v11 (Kernschema, Familie/Vorlieben, Wochenplan/Vorlagen, Historie, Vorrat, Reminder) sowie v12 (Sync-Grundlage: `sync_groups`, `sync_devices`, `sync_local_identity`, `sync_epoch_keys`, `sync_oplog`, `sync_peer_watermarks`, `sync_tombstones`, `sync_conflicts`, `sync_media_transfers`, `shared_timers`) und v13 (Erweiterungen an `shared_timers` für Restzeit/Status/Gerätezuordnung) laufen idempotent und transaktional über `DatabaseService`.
+- Jede Schemaänderung bekommt eine neue fortlaufende Migration (`CURRENT_SCHEMA_VERSION = 14` in `app/src/services/database-service.ts`).
+- Bestehende Migrationen v1–v11 (Kernschema, Familie/Vorlieben, Wochenplan/Vorlagen, Historie, Vorrat, Reminder), v12 (Sync-Grundlage: `sync_groups`, `sync_devices`, `sync_local_identity`, `sync_epoch_keys`, `sync_oplog`, `sync_peer_watermarks`, `sync_tombstones`, `sync_conflicts`, `sync_media_transfers`, `shared_timers`), v13 (Erweiterungen an `shared_timers` für Restzeit/Status/Gerätezuordnung) sowie v14 (`shopping_items` und `shopping_category_orders`) laufen idempotent und transaktional über `DatabaseService`.
 - Vor destruktiven Änderungen interne Sicherung plus Empfehlung für externes Backup.
 - Migration möglichst transaktional durchführen.
 - Bei Fehlern Rollback und verständliche Fehlermeldung.

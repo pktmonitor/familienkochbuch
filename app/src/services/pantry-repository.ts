@@ -19,6 +19,8 @@ export interface StorageLocationDraft {
   sort_order?: number;
 }
 
+export const UNASSIGNED_STORAGE_LOCATION_LABEL = 'Noch keinem Lagerort zugeordnet';
+
 export interface PantryItem {
   id: string;
   name: string;
@@ -28,6 +30,11 @@ export interface PantryItem {
   storage_location_id: string | null;
   product_photo_id: string | null;
   best_before_date: string | null;
+  brand: string;
+  barcode: string;
+  purchase_price: number | null;
+  last_purchased_at: string | null;
+  applied_movement_ids: string[];
   created_at: string;
   updated_at: string;
 }
@@ -38,6 +45,10 @@ export interface PantryItemDraft {
   unit: string;
   storage_location_id: string | null;
   best_before_date: string | null;
+  brand?: string;
+  barcode?: string;
+  purchase_price?: number | null;
+  last_purchased_at?: string | null;
 }
 
 export interface LocationDeleteImpact {
@@ -92,6 +103,32 @@ function normalizeQuantity(value: number | null | undefined): number | null {
     throw new Error('Die Menge darf nicht negativ sein.');
   }
   return Math.round(value * 1000) / 1000;
+}
+
+function normalizePurchasePrice(value: number | null | undefined): number | null {
+  if (value === null || value === undefined || value === ('' as unknown)) return null;
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < 0) {
+    throw new Error('Der Kaufpreis darf nicht negativ sein.');
+  }
+  return Math.round(num * 100) / 100;
+}
+
+function parseAppliedMovementIds(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map(v => String(v)).filter(Boolean);
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) {
+        return parsed.map(v => String(v)).filter(Boolean);
+      }
+    } catch {
+      return [];
+    }
+  }
+  return [];
 }
 
 export function getLocalTodayIso(reference = new Date()): string {
@@ -541,12 +578,39 @@ export class PantryRepository {
     }
   }
 
+  private mapPantryRow(row: Record<string, unknown>): PantryItem {
+    return {
+      id: String(row.id),
+      name: String(row.name ?? ''),
+      normalized_name: String(row.normalized_name ?? ''),
+      quantity:
+        row.quantity === null || row.quantity === undefined
+          ? null
+          : Number(row.quantity),
+      unit: String(row.unit ?? ''),
+      storage_location_id: row.storage_location_id ? String(row.storage_location_id) : null,
+      product_photo_id: row.product_photo_id ? String(row.product_photo_id) : null,
+      best_before_date: row.best_before_date ? String(row.best_before_date) : null,
+      brand: String(row.brand ?? ''),
+      barcode: String(row.barcode ?? ''),
+      purchase_price:
+        row.purchase_price === null || row.purchase_price === undefined
+          ? null
+          : Number(row.purchase_price),
+      last_purchased_at: row.last_purchased_at ? String(row.last_purchased_at) : null,
+      applied_movement_ids: parseAppliedMovementIds(row.applied_movement_ids_json),
+      created_at: String(row.created_at ?? ''),
+      updated_at: String(row.updated_at ?? ''),
+    };
+  }
+
   public async getAllItems(): Promise<PantryItem[]> {
     const db = await this.connection();
     const result = await db.query(`
       SELECT id, name, normalized_name, quantity, unit,
              storage_location_id, product_photo_id, best_before_date,
-             created_at, updated_at
+             brand, barcode, purchase_price, last_purchased_at,
+             applied_movement_ids_json, created_at, updated_at
       FROM pantry_items
       ORDER BY
         CASE WHEN best_before_date IS NULL OR best_before_date = '' THEN 1 ELSE 0 END ASC,
@@ -554,17 +618,75 @@ export class PantryRepository {
         name COLLATE NOCASE ASC
     `);
 
-    return ((result.values ?? []) as PantryItem[]).map(row => ({
-      ...row,
-      quantity:
-        row.quantity === null || row.quantity === undefined
-          ? null
-          : Number(row.quantity),
-      unit: row.unit ?? '',
-      storage_location_id: row.storage_location_id ?? null,
-      product_photo_id: row.product_photo_id ?? null,
-      best_before_date: row.best_before_date ?? null,
-    }));
+    return ((result.values ?? []) as Record<string, unknown>[]).map(row =>
+      this.mapPantryRow(row),
+    );
+  }
+
+  public async getUnassignedItems(): Promise<PantryItem[]> {
+    const db = await this.connection();
+    const result = await db.query(`
+      SELECT id, name, normalized_name, quantity, unit,
+             storage_location_id, product_photo_id, best_before_date,
+             brand, barcode, purchase_price, last_purchased_at,
+             applied_movement_ids_json, created_at, updated_at
+      FROM pantry_items
+      WHERE storage_location_id IS NULL OR trim(storage_location_id) = ''
+      ORDER BY
+        CASE WHEN last_purchased_at IS NULL OR last_purchased_at = '' THEN 1 ELSE 0 END ASC,
+        last_purchased_at DESC,
+        name COLLATE NOCASE ASC
+    `);
+
+    return ((result.values ?? []) as Record<string, unknown>[]).map(row =>
+      this.mapPantryRow(row),
+    );
+  }
+
+  public async assignStorageLocation(
+    itemIds: string[],
+    storageLocationId: string | null,
+  ): Promise<number> {
+    const cleanIds = Array.from(new Set(itemIds.map(id => id.trim()).filter(Boolean)));
+    if (cleanIds.length === 0) return 0;
+
+    const targetLocId = storageLocationId?.trim() || null;
+    const db = await this.connection();
+    const now = new Date().toISOString();
+
+    await db.beginTransaction();
+    try {
+      if (targetLocId) {
+        const locRes = await db.query(
+          'SELECT id FROM storage_locations WHERE id = ?',
+          [targetLocId],
+        );
+        if ((locRes.values ?? []).length === 0) {
+          throw new Error('Der ausgewählte Lagerort existiert nicht.');
+        }
+      }
+
+      let updatedCount = 0;
+      for (const itemId of cleanIds) {
+        const res = await db.run(
+          `UPDATE pantry_items
+           SET storage_location_id = ?, updated_at = ?
+           WHERE id = ?`,
+          [targetLocId, now, itemId],
+          false,
+        );
+        if ((res.changes?.changes ?? 0) > 0) {
+          await this.syncTracking.recordPantryItemSnapshot(db, itemId);
+          updatedCount += 1;
+        }
+      }
+
+      await db.commitTransaction();
+      return updatedCount;
+    } catch (error) {
+      await db.rollbackTransaction();
+      throw error;
+    }
   }
 
   public async createItem(
@@ -580,6 +702,10 @@ export class PantryRepository {
     const unit = draft.unit.trim();
     const locationId = draft.storage_location_id?.trim() || null;
     const bestBeforeDate = normalizeBestBeforeDate(draft.best_before_date);
+    const brand = (draft.brand ?? '').trim();
+    const barcode = (draft.barcode ?? '').trim();
+    const purchasePrice = normalizePurchasePrice(draft.purchase_price);
+    const lastPurchasedAt = draft.last_purchased_at?.trim() || null;
 
     const db = await this.connection();
     const id = makeUuid();
@@ -605,8 +731,9 @@ export class PantryRepository {
         `INSERT INTO pantry_items
          (id, name, normalized_name, quantity, unit,
           storage_location_id, product_photo_id, best_before_date,
-          created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          brand, barcode, purchase_price, last_purchased_at,
+          applied_movement_ids_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?)`,
         [
           id,
           name,
@@ -616,6 +743,10 @@ export class PantryRepository {
           locationId,
           photo?.mediaId ?? null,
           bestBeforeDate,
+          brand,
+          barcode,
+          purchasePrice,
+          lastPurchasedAt,
           now,
           now,
         ],
@@ -657,11 +788,19 @@ export class PantryRepository {
 
     try {
       const existingRes = await db.query(
-        'SELECT id, product_photo_id FROM pantry_items WHERE id = ?',
+        `SELECT id, product_photo_id, brand, barcode, purchase_price, last_purchased_at
+         FROM pantry_items WHERE id = ?`,
         [id],
       );
       const existing = (existingRes.values ?? [])[0] as
-        | { id: string; product_photo_id?: string | null }
+        | {
+            id: string;
+            product_photo_id?: string | null;
+            brand?: string;
+            barcode?: string;
+            purchase_price?: number | null;
+            last_purchased_at?: string | null;
+          }
         | undefined;
 
       if (!existing) {
@@ -691,10 +830,27 @@ export class PantryRepository {
         );
       }
 
+      const brand =
+        draft.brand !== undefined ? draft.brand.trim() : String(existing.brand ?? '');
+      const barcode =
+        draft.barcode !== undefined ? draft.barcode.trim() : String(existing.barcode ?? '');
+      const purchasePrice =
+        draft.purchase_price !== undefined
+          ? normalizePurchasePrice(draft.purchase_price)
+          : existing.purchase_price === null || existing.purchase_price === undefined
+            ? null
+            : Number(existing.purchase_price);
+      const lastPurchasedAt =
+        draft.last_purchased_at !== undefined
+          ? draft.last_purchased_at?.trim() || null
+          : existing.last_purchased_at ?? null;
+
       await db.run(
         `UPDATE pantry_items
          SET name = ?, normalized_name = ?, quantity = ?, unit = ?,
-             storage_location_id = ?, best_before_date = ?, updated_at = ?
+             storage_location_id = ?, best_before_date = ?,
+             brand = ?, barcode = ?, purchase_price = ?, last_purchased_at = ?,
+             updated_at = ?
          WHERE id = ?`,
         [
           name,
@@ -703,6 +859,10 @@ export class PantryRepository {
           unit,
           locationId,
           bestBeforeDate,
+          brand,
+          barcode,
+          purchasePrice,
+          lastPurchasedAt,
           new Date().toISOString(),
           id,
         ],

@@ -87,6 +87,7 @@ export type AppView =
   | 'recipes'
   | 'weekly'
   | 'pantry'
+  | 'shopping'
   | 'timers'
   | 'more'
   | 'family'
@@ -100,10 +101,12 @@ const props = withDefaults(
     currentView: AppView;
     activeTimerCount?: number;
     finishedTimerCount?: number;
+    openShoppingCount?: number;
   }>(),
   {
     activeTimerCount: 0,
     finishedTimerCount: 0,
+    openShoppingCount: 0,
   },
 );
 
@@ -133,6 +136,10 @@ const pageTitle = computed(() => {
       return 'Wochenplanung';
     case 'pantry':
       return 'Vorrat & Lagerorte';
+    case 'shopping':
+      return props.openShoppingCount > 0
+        ? `Einkaufsliste (${props.openShoppingCount})`
+        : 'Einkaufsliste';
     case 'timers':
       return 'Essens-Timer';
     case 'more':

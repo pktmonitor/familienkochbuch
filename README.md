@@ -1,6 +1,6 @@
 # Familienkochbuch
 
-Ein lokales, offline-first arbeitendes digitales Familienkochbuch für Android (mit lokalem Web-Preview-Modus) zur Verwaltung von Rezepten, Familienvorlieben, Wochenplanung, Vorräten, Kochhistorie und verschlüsselten Backups – erweitert um dezentrale Peer-to-Peer-Synchronisierung im selben lokalen WLAN sowie gemeinsame Essens-Timer.
+Ein lokales, offline-first arbeitendes digitales Familienkochbuch für Android (mit lokalem Web-Preview-Modus) zur Verwaltung von Rezepten, Familienvorlieben, Wochenplanung, Vorräten, gemeinsamer Einkaufsliste, Kochhistorie und verschlüsselten Backups – erweitert um dezentrale Peer-to-Peer-Synchronisierung im selben lokalen WLAN sowie gemeinsame Essens-Timer.
 
 ## Funktionen
 
@@ -17,6 +17,7 @@ Ein lokales, offline-first arbeitendes digitales Familienkochbuch für Android (
   - Tages- und Wochen-Shuffle mit konfigurierbarer Berücksichtigung ausgewählter Familienmitglieder (strikter Ausschluss von Ablehnungen), Ausschluss kürzlich gekochter Gerichte und geschütztem Überschreib-Dialog.
   - Lieblingswochen als **Wochenvorlagen** speichern/verwalten sowie bestehende Wochen mit Konfliktvorschau in andere Wochen kopieren.
 - **Vorrat & Lagerorte**: Vorräte mit Menge, Einheit, Mindesthaltbarkeitsdatum (MHD-Warnstatus) und hierarchischen Lagerorten (inkl. getrennter Produkt- und Ortsfotos sowie geschütztem Löschen).
+- **Gemeinsame Einkaufsliste**: Eigener Navigationsbereich **Einkaufsliste** mit Zähler für offene Artikel, Schnelleingabe, 9 konfigurierbaren Supermarkt-Kategorien, Abhaken/Rückgängig/Archivierung, Rezept- und Wochenplan-Übernahme mit Vorschau und optionalem Vorratsabgleich (inkl. strenger Einheitenprüfung), lokalem Text-/JSON-Austausch zur Vorbereitung auf WhatsApp/E-Mail-Weitergabe sowie WLAN-Synchronisierung und verschlüsseltem Backup.
 - **Kochhistorie & Statistiken**: Monats-, Wochen- und Tageskalender, globale Suche, manuelles Nachtragen und Bearbeiten (inkl. Person und Kochfoto) sowie Auswertungen zu tatsächlichen Kochvorgängen (Top 10, Monats- & 12-Monats-Übersicht, Kategorien, lange nicht oder noch nie gekochte Rezepte).
 - **Verschlüsseltes Backup & Teilen (`.kochbuch`)**: Passwortgeschütztes Komplettbackup und Teilen einzelner Rezepte mit Vorschau und Konfliktprüfung beim Import.
 - **Darstellung & lokale Erinnerungen**: Umschaltbares helles/dunkles Design, anpassbare Schrift-, Bild- und Kartengrößen sowie optionale lokale Android-Essensplan-Erinnerungen.
@@ -35,7 +36,7 @@ Ein lokales, offline-first arbeitendes digitales Familienkochbuch für Android (
 
 - `app/` – Vue-/Capacitor-Anwendung
 - `app/src/components/` – modulare UI-Komponenten (Ansichten, Karten, Modale, Navigation inkl. Sync & Timer)
-- `app/src/services/` – Datenbankzugriff (Schema v13), Repositories, Backup/Crypto, PDF-Export, Shuffle, Statistiken, Pairing, Sync-Engine und Timer-Service
+- `app/src/services/` – Datenbankzugriff (Schema v14), Repositories, Einkaufslisten-Planer, Backup/Crypto, PDF-Export, Shuffle, Statistiken, Pairing, Sync-Engine und Timer-Service
 - `app/src/styles/` – Designsystem-Tokens (`tokens.css`) und globales Styling
 - `app/android/` – natives Android-Projekt inkl. `MediaVaultPlugin`, `MealReminderPlugin`, `LanSyncPlugin`, `LanIdentityKeyStore`, `SharedTimerPlugin` und `TimerForegroundService`
 - `docs/` – technische und fachliche Dokumentation

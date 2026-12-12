@@ -184,6 +184,62 @@
           </li>
         </ul>
       </section>
+
+      <!-- Aktive Planungsstruktur -->
+      <section
+        v-if="stats.activeStructureStats && stats.activeStructureStats.meals.length > 0"
+        class="stats-card"
+      >
+        <div class="stats-card-header">
+          <h3>Aktive Planungsstruktur</h3>
+          <span class="stats-card-sub tabular-nums">
+            {{ stats.activeStructureStats.activeMealsCount }}
+            {{ stats.activeStructureStats.activeMealsCount === 1 ? 'Mahlzeit' : 'Mahlzeiten' }}
+            · {{ stats.activeStructureStats.activeSlotsCount }} Felder
+          </span>
+        </div>
+
+        <ul class="stats-active-meals-list">
+          <li
+            v-for="meal in stats.activeStructureStats.meals"
+            :key="meal.mealTypeId"
+            class="stats-active-meal-row"
+          >
+            <div class="stats-active-meal-head">
+              <strong>{{ meal.mealTypeName }}</strong>
+              <span class="tabular-nums">
+                <strong>{{ meal.cookCount }}×</strong>
+                <template v-if="stats.activeStructureStats.totalCooksInActiveMeals > 0">
+                  ({{ meal.sharePercent }} %)
+                </template>
+              </span>
+            </div>
+            <div class="stats-active-meal-meta tabular-nums">
+              <span>{{ meal.distinctRecipeCount }} gekochte Rezepte</span>
+              <span>· {{ meal.suitableRecipeCount }} geeignete Rezepte</span>
+            </div>
+            <div
+              v-if="meal.slotBreakdown.length > 0"
+              class="stats-active-slot-chips"
+            >
+              <span
+                v-for="slot in meal.slotBreakdown"
+                :key="slot.mealSlotId"
+                class="stats-active-slot-chip tabular-nums"
+              >
+                {{ slot.slotName }}: {{ slot.cookCount }}×
+              </span>
+            </div>
+          </li>
+        </ul>
+
+        <p
+          v-if="stats.activeStructureStats.inactiveOrUnassignedCooksCount > 0"
+          class="stats-muted"
+        >
+          Hinweis: {{ stats.activeStructureStats.inactiveOrUnassignedCooksCount }} frühere Einträge stammen aus inzwischen deaktivierten Mahlzeiten oder manuellen Nachträgen und bleiben in der Gesamthistorie erhalten.
+        </p>
+      </section>
     </template>
 
     <!-- Lange nicht gekochte Rezepte -->
@@ -262,12 +318,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import type { CookingHistoryEntry } from '../services/cooking-history-repository';
+import type { MealTypeWithSlots } from '../services/meal-config-types';
 import type { Recipe } from '../services/recipe-repository';
 import { computeCookingStatistics } from '../services/cooking-stats-service';
 
 const props = defineProps<{
   entries: ReadonlyArray<CookingHistoryEntry>;
   allRecipes: ReadonlyArray<Recipe>;
+  activeMealStructure?: ReadonlyArray<MealTypeWithSlots>;
 }>();
 
 const emit = defineEmits<{
@@ -299,6 +357,7 @@ const stats = computed(() =>
     selectedYear: selectedYear.value,
     selectedMonth: selectedMonth.value,
     longUncookedMinDays: longUncookedDays.value,
+    activeMealStructure: props.activeMealStructure,
   }),
 );
 
@@ -596,5 +655,53 @@ function formatShortDate(iso: string): string {
   .stats-kpi-card strong {
     font-size: 1.2rem;
   }
+}
+
+.stats-active-meals-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.stats-active-meal-row {
+  display: grid;
+  gap: 6px;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-elevated);
+}
+
+.stats-active-meal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.stats-active-meal-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+}
+
+.stats-active-slot-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.stats-active-slot-chip {
+  padding: 3px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  background: var(--color-bg-surface);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 600;
 }
 </style>

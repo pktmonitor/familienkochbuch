@@ -30,6 +30,7 @@ vi.mock('./sync-tracking-service', () => ({
   },
 }));
 
+import { MEAL_SLOT_IDS, MEAL_TYPE_IDS } from './meal-config-types';
 import { WeeklyPlanRepository } from './weekly-plan-repository';
 
 describe('WeeklyPlanRepository', () => {
@@ -249,6 +250,8 @@ describe('WeeklyPlanRepository', () => {
       id,
       'p1',
       '2026-12-01',
+      MEAL_TYPE_IDS.dinner,
+      MEAL_SLOT_IDS.dinner_soup,
       'soup',
       'recipe-1',
       2,

@@ -1,5 +1,6 @@
 import { DatabaseService } from './database-service';
 import type { StoredMediaAsset } from './media-vault';
+import { resolveLegacySlotLabel } from './meal-config-types';
 import { SyncTrackingService } from './sync-tracking-service';
 import { makeUuid } from './uuid';
 
@@ -9,6 +10,10 @@ export interface CookingEventOptions {
   cookedByMemberId?: string | null;
   photoId?: string | null;
   photoAsset?: StoredMediaAsset | null;
+  mealTypeId?: string | null;
+  mealSlotId?: string | null;
+  mealTypeName?: string;
+  mealSlotName?: string;
 }
 
 export interface CookingEventUpdate {
@@ -25,6 +30,10 @@ export interface CookingEvent {
   id: string;
   recipe_id: string;
   planned_item_id: string | null;
+  meal_type_id?: string | null;
+  meal_slot_id?: string | null;
+  meal_type_name?: string;
+  meal_slot_name?: string;
   cooked_at: string;
   servings: number | null;
   cooked_by_member_id: string | null;
@@ -56,6 +65,11 @@ interface PlannedItemRow {
   recipe_id: string;
   servings: number;
   status: 'planned' | 'cooked';
+  meal_type_id?: string | null;
+  meal_slot_id?: string | null;
+  slot?: string;
+  meal_type_name?: string | null;
+  meal_slot_name?: string | null;
 }
 
 interface PastPlannedItemRow {
@@ -65,6 +79,10 @@ interface PastPlannedItemRow {
   servings: number;
   slot: string;
   status: 'planned' | 'cooked';
+  meal_type_id?: string | null;
+  meal_slot_id?: string | null;
+  meal_type_name?: string | null;
+  meal_slot_name?: string | null;
 }
 
 interface LinkedEventRow {
@@ -234,9 +252,14 @@ export class CookingHistoryRepository {
 
     try {
       const result = await db.query(
-        `SELECT id, recipe_id, servings, status
-         FROM planned_items
-         WHERE id = ?`,
+        `SELECT p.id, p.recipe_id, p.servings, p.status,
+                p.meal_type_id, p.meal_slot_id, p.slot,
+                mt.name AS meal_type_name,
+                ms.name AS meal_slot_name
+         FROM planned_items p
+         LEFT JOIN meal_types mt ON mt.id = p.meal_type_id
+         LEFT JOIN meal_slots ms ON ms.id = p.meal_slot_id
+         WHERE p.id = ?`,
         [plannedItemId],
       );
 
@@ -258,17 +281,26 @@ export class CookingHistoryRepository {
       const eventId = makeUuid();
       const now = new Date().toISOString();
       const servings = normalizeServings(options.servings, item.servings);
+      const mealTypeId = item.meal_type_id ?? null;
+      const mealSlotId = item.meal_slot_id ?? null;
+      const mealTypeName = (item.meal_type_name ?? '').trim() || (mealTypeId ? 'Abendessen' : '');
+      const mealSlotName = (item.meal_slot_name ?? '').trim() || (item.slot ? resolveLegacySlotLabel(item.slot) : '');
 
       await db.run(
         `INSERT INTO cooking_events
-         (id, recipe_id, planned_item_id, cooked_at, servings,
+         (id, recipe_id, planned_item_id, meal_type_id, meal_slot_id,
+          meal_type_name, meal_slot_name, cooked_at, servings,
           cooked_by_member_id, photo_id, completion_type,
           created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'cooked', ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'cooked', ?, ?)`,
         [
           eventId,
           item.recipe_id,
           item.id,
+          mealTypeId,
+          mealSlotId,
+          mealTypeName,
+          mealSlotName,
           cookedAt,
           servings,
           cookedByMemberId,
@@ -313,21 +345,26 @@ export class CookingHistoryRepository {
 
     try {
       const result = await db.query(
-        `SELECT id, recipe_id, plan_date, servings, slot, status
-         FROM planned_items
-         WHERE plan_date < ?
+        `SELECT p.id, p.recipe_id, p.plan_date, p.servings, p.slot, p.status,
+                p.meal_type_id, p.meal_slot_id,
+                mt.name AS meal_type_name,
+                ms.name AS meal_slot_name
+         FROM planned_items p
+         LEFT JOIN meal_types mt ON mt.id = p.meal_type_id
+         LEFT JOIN meal_slots ms ON ms.id = p.meal_slot_id
+         WHERE p.plan_date < ?
            AND (
-             status = 'planned'
+             p.status = 'planned'
              OR (
-               status = 'cooked'
+               p.status = 'cooked'
                AND NOT EXISTS (
                  SELECT 1
                  FROM cooking_events e
-                 WHERE e.planned_item_id = planned_items.id
+                 WHERE e.planned_item_id = p.id
                )
              )
            )
-         ORDER BY plan_date ASC, id ASC`,
+         ORDER BY p.plan_date ASC, p.id ASC`,
         [cutoffDate],
       );
 
@@ -344,13 +381,18 @@ export class CookingHistoryRepository {
 
       for (const item of items) {
         const cookedAt = getLocalDayEndIso(item.plan_date);
+        const mealTypeId = item.meal_type_id ?? null;
+        const mealSlotId = item.meal_slot_id ?? null;
+        const mealTypeName = (item.meal_type_name ?? '').trim() || (mealTypeId ? 'Abendessen' : '');
+        const mealSlotName = (item.meal_slot_name ?? '').trim() || (item.slot ? resolveLegacySlotLabel(item.slot) : '');
 
         await db.run(
           `INSERT INTO cooking_events
-           (id, recipe_id, planned_item_id, cooked_at, servings,
+           (id, recipe_id, planned_item_id, meal_type_id, meal_slot_id,
+            meal_type_name, meal_slot_name, cooked_at, servings,
             cooked_by_member_id, photo_id, completion_type,
             created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, NULL, NULL, 'auto_archived', ?, ?)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 'auto_archived', ?, ?)
            ON CONFLICT(planned_item_id)
            WHERE planned_item_id IS NOT NULL
            DO NOTHING`,
@@ -358,6 +400,10 @@ export class CookingHistoryRepository {
             makeUuid(),
             item.recipe_id,
             item.id,
+            mealTypeId,
+            mealSlotId,
+            mealTypeName,
+            mealSlotName,
             cookedAt,
             normalizeServings(item.servings, null),
             now,
@@ -509,6 +555,10 @@ export class CookingHistoryRepository {
     const db = await this.connection();
     const id = makeUuid();
     const now = new Date().toISOString();
+    const mealTypeId = options.mealTypeId?.trim() || null;
+    const mealSlotId = options.mealSlotId?.trim() || null;
+    const mealTypeName = (options.mealTypeName ?? '').trim();
+    const mealSlotName = (options.mealSlotName ?? '').trim();
 
     if (options.photoAsset) {
       await db.beginTransaction();
@@ -516,13 +566,18 @@ export class CookingHistoryRepository {
         await this.saveMediaAsset(db, options.photoAsset);
         await db.run(
           `INSERT INTO cooking_events
-           (id, recipe_id, planned_item_id, cooked_at, servings,
+           (id, recipe_id, planned_item_id, meal_type_id, meal_slot_id,
+            meal_type_name, meal_slot_name, cooked_at, servings,
             cooked_by_member_id, photo_id, completion_type,
             created_at, updated_at)
-           VALUES (?, ?, NULL, ?, ?, ?, ?, 'cooked', ?, ?)`,
+           VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 'cooked', ?, ?)`,
           [
             id,
             recipeId.trim(),
+            mealTypeId,
+            mealSlotId,
+            mealTypeName,
+            mealSlotName,
             cookedAt,
             servings,
             cookedByMemberId,
@@ -543,13 +598,18 @@ export class CookingHistoryRepository {
 
     await db.run(
       `INSERT INTO cooking_events
-       (id, recipe_id, planned_item_id, cooked_at, servings,
+       (id, recipe_id, planned_item_id, meal_type_id, meal_slot_id,
+        meal_type_name, meal_slot_name, cooked_at, servings,
         cooked_by_member_id, photo_id, completion_type,
         created_at, updated_at)
-       VALUES (?, ?, NULL, ?, ?, ?, ?, 'cooked', ?, ?)`,
+       VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 'cooked', ?, ?)`,
       [
         id,
         recipeId.trim(),
+        mealTypeId,
+        mealSlotId,
+        mealTypeName,
+        mealSlotName,
         cookedAt,
         servings,
         cookedByMemberId,
@@ -718,8 +778,9 @@ export class CookingHistoryRepository {
 
     if (limit !== undefined) {
       const result = await db.query(
-        `SELECT e.id, e.recipe_id, e.planned_item_id, e.cooked_at,
-                e.servings, e.cooked_by_member_id, e.photo_id,
+        `SELECT e.id, e.recipe_id, e.planned_item_id,
+                e.meal_type_id, e.meal_slot_id, e.meal_type_name, e.meal_slot_name,
+                e.cooked_at, e.servings, e.cooked_by_member_id, e.photo_id,
                 e.completion_type, e.created_at, e.updated_at,
                 r.name AS recipe_name,
                 m.name AS cooked_by_member_name
@@ -735,8 +796,9 @@ export class CookingHistoryRepository {
     }
 
     const result = await db.query(
-      `SELECT e.id, e.recipe_id, e.planned_item_id, e.cooked_at,
-              e.servings, e.cooked_by_member_id, e.photo_id,
+      `SELECT e.id, e.recipe_id, e.planned_item_id,
+              e.meal_type_id, e.meal_slot_id, e.meal_type_name, e.meal_slot_name,
+              e.cooked_at, e.servings, e.cooked_by_member_id, e.photo_id,
               e.completion_type, e.created_at, e.updated_at,
               r.name AS recipe_name,
               m.name AS cooked_by_member_name
@@ -762,8 +824,9 @@ export class CookingHistoryRepository {
 
     const db = await this.connection();
     const result = await db.query(
-      `SELECT e.id, e.recipe_id, e.planned_item_id, e.cooked_at,
-              e.servings, e.cooked_by_member_id, e.photo_id,
+      `SELECT e.id, e.recipe_id, e.planned_item_id,
+              e.meal_type_id, e.meal_slot_id, e.meal_type_name, e.meal_slot_name,
+              e.cooked_at, e.servings, e.cooked_by_member_id, e.photo_id,
               e.completion_type, e.created_at, e.updated_at,
               r.name AS recipe_name,
               m.name AS cooked_by_member_name
@@ -791,8 +854,9 @@ export class CookingHistoryRepository {
 
     const db = await this.connection();
     const result = await db.query(
-      `SELECT e.id, e.recipe_id, e.planned_item_id, e.cooked_at,
-              e.servings, e.cooked_by_member_id, e.photo_id,
+      `SELECT e.id, e.recipe_id, e.planned_item_id,
+              e.meal_type_id, e.meal_slot_id, e.meal_type_name, e.meal_slot_name,
+              e.cooked_at, e.servings, e.cooked_by_member_id, e.photo_id,
               e.completion_type, e.created_at, e.updated_at,
               r.name AS recipe_name,
               m.name AS cooked_by_member_name

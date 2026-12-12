@@ -171,7 +171,7 @@ describe('DatabaseService – Migration Version 10', () => {
     expect(upgrades[0].statements.join('\n')).toContain(
       'CREATE TABLE IF NOT EXISTS media_assets',
     );
-    expect(upgrades).toHaveLength(10);
+    expect(upgrades).toHaveLength(13);
     expect(upgrades[1].toVersion).toBe(3);
     expect(upgrades[1].statements.join('\n')).toContain(
       'CREATE TABLE IF NOT EXISTS family_members',
@@ -244,6 +244,30 @@ describe('DatabaseService – Migration Version 10', () => {
     expect(upgrades[9].statements.join('\n')).toContain(
       'ALTER TABLE shared_timers ADD COLUMN target_finished_at TEXT;',
     );
+    expect(upgrades[10].toVersion).toBe(14);
+    expect(upgrades[10].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS shopping_items',
+    );
+    expect(upgrades[10].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS shopping_category_orders',
+    );
+    expect(upgrades[11].toVersion).toBe(15);
+    expect(upgrades[11].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS meal_types',
+    );
+    expect(upgrades[11].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS meal_slots',
+    );
+    expect(upgrades[11].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS meal_day_skips',
+    );
+    expect(upgrades[12].toVersion).toBe(16);
+    expect(upgrades[12].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS shopping_purchases',
+    );
+    expect(upgrades[12].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS pantry_stock_movements',
+    );
 
     expect(
       mocks.sqlite.addUpgradeStatement.mock.invocationCallOrder[0],
@@ -255,7 +279,7 @@ describe('DatabaseService – Migration Version 10', () => {
       'familienkochbuch',
       true,
       'secret',
-      13,
+      16,
       false,
     );
   });
@@ -408,6 +432,18 @@ describe('DatabaseService – Migration Version 10', () => {
       expect.stringContaining('INSERT OR IGNORE INTO schema_migrations'),
       [13, 'Extend shared timers with start, target finish, pause timestamps, and creator device', expect.any(String)],
     );
+    expect(mocks.db.run).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT OR IGNORE INTO schema_migrations'),
+      [14, 'Add family shopping list items and category ordering', expect.any(String)],
+    );
+    expect(mocks.db.run).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT OR IGNORE INTO schema_migrations'),
+      [15, 'Add flexible meal types, dish slots, day skips, and non-destructive slot migration', expect.any(String)],
+    );
+    expect(mocks.db.run).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT OR IGNORE INTO schema_migrations'),
+      [16, 'Add shopping purchase status, pantry stock transfer, purchase history, and stock movements', expect.any(String)],
+    );
   });
 
   it('stellt Vorrats-, Lagerort- und Einstellungstabellen im allgemeinen Schema sicher', async () => {
@@ -439,7 +475,7 @@ describe('DatabaseService – Migration Version 10', () => {
     );
 
     expect(mocks.db.execute).toHaveBeenCalledWith(
-      'PRAGMA user_version = 13;',
+      'PRAGMA user_version = 16;',
     );
 
     expect(mocks.db.execute).not.toHaveBeenCalledWith(
@@ -463,7 +499,7 @@ describe('DatabaseService – Migration Version 10', () => {
     );
 
     expect(mocks.db.execute).toHaveBeenCalledWith(
-      'PRAGMA user_version = 13;',
+      'PRAGMA user_version = 16;',
     );
   });
 
@@ -489,7 +525,7 @@ describe('DatabaseService – Migration Version 10', () => {
       'ALTER TABLE shared_timers ADD COLUMN completed_at TEXT;',
     );
     expect(mocks.db.execute).toHaveBeenCalledWith(
-      'PRAGMA user_version = 13;',
+      'PRAGMA user_version = 16;',
     );
   });
 
@@ -533,10 +569,10 @@ describe('DatabaseService – Migration Version 10', () => {
       ),
     );
     expect(mocks.db.execute).toHaveBeenCalledWith(
-      'PRAGMA user_version = 13;',
+      'PRAGMA user_version = 16;',
     );
 
-    expect(mocks.db.query).toHaveBeenCalledTimes(6);
+    expect(mocks.db.query).toHaveBeenCalledTimes(11);
   });
 
   it('wiederholt den Teilnehmer-Backfill beim Upgrade von Version 6 nicht', async () => {
@@ -558,9 +594,9 @@ describe('DatabaseService – Migration Version 10', () => {
       ),
     );
     expect(mocks.db.execute).toHaveBeenCalledWith(
-      'PRAGMA user_version = 13;',
+      'PRAGMA user_version = 16;',
     );
-    expect(mocks.db.query).toHaveBeenCalledTimes(6);
+    expect(mocks.db.query).toHaveBeenCalledTimes(11);
   });
 
   it('verändert keine Datenbank mit einer unbekannten neueren Version', async () => {
@@ -568,7 +604,7 @@ describe('DatabaseService – Migration Version 10', () => {
     mocks.sqlite.retrieveConnection.mockResolvedValue(mocks.db);
     mocks.db.isDBOpen.mockResolvedValue({ result: true });
 
-    mocks.state.userVersion = 14;
+    mocks.state.userVersion = 17;
 
     await expect(service.getDatabase()).rejects.toThrow(
       'neuer als die unterstützte Version',

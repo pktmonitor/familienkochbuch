@@ -1,14 +1,20 @@
 import { DatabaseService } from './database-service';
+import {
+  MEAL_TYPE_IDS,
+  resolveLegacyDinnerSlotId,
+} from './meal-config-types';
 import type { ShuffleProposalKey } from './shuffle-service';
 import { SyncTrackingService } from './sync-tracking-service';
 import { makeUuid } from './uuid';
 
-export type PlanSlot = 'soup' | 'main' | 'side';
+export type PlanSlot = string;
 export type PlannedItemStatus = 'planned' | 'cooked';
 export type PlannedItemCompletionType = 'cooked' | 'auto_archived';
 
 export interface PlannedMenuItemInput {
   slot: PlanSlot;
+  mealTypeId?: string;
+  mealSlotId?: string;
   recipeId: string;
   servings: number;
   memberIds: string[];
@@ -18,6 +24,8 @@ export interface PlannedItem {
   id: string;
   plan_id: string;
   plan_date: string;
+  meal_type_id: string;
+  meal_slot_id: string;
   slot: PlanSlot;
   recipe_id: string;
   servings: number;
@@ -225,7 +233,9 @@ export class WeeklyPlanRepository {
     const attendees = (attendeeResult.values ?? []) as AttendeeRow[];
 
     const itemResult = await db.query(
-      `SELECT i.id, i.plan_id, i.plan_date, i.slot, i.recipe_id,
+      `SELECT i.id, i.plan_id, i.plan_date,
+              i.meal_type_id, i.meal_slot_id,
+              i.slot, i.recipe_id,
               i.servings, i.status,
               e.completion_type AS completion_type,
               i.created_at, i.updated_at
@@ -236,7 +246,9 @@ export class WeeklyPlanRepository {
       [plan.id],
     );
 
-    const items = (itemResult.values ?? []) as PlannedItem[];
+    const items = (itemResult.values ?? []) as Array<
+      PlannedItem & { meal_type_id?: string | null; meal_slot_id?: string | null }
+    >;
 
     const itemAttendeeResult = await db.query(
       `SELECT a.planned_item_id, a.member_id
@@ -261,6 +273,8 @@ export class WeeklyPlanRepository {
 
     const mappedItems: PlannedItem[] = items.map(item => ({
       ...item,
+      meal_type_id: item.meal_type_id || MEAL_TYPE_IDS.dinner,
+      meal_slot_id: item.meal_slot_id || resolveLegacyDinnerSlotId(item.slot),
       attendees: itemAttendees
         .filter(attendee => attendee.planned_item_id === item.id)
         .map(attendee => attendee.member_id),
@@ -356,12 +370,21 @@ export class WeeklyPlanRepository {
     recipeId: string,
     servings: number,
     memberIds: string[] = [],
+    mealContext?: { mealTypeId?: string; mealSlotId?: string },
   ): Promise<string> {
     parseIsoDate(planDate);
 
-    if (!['soup', 'main', 'side'].includes(slot)) {
+    const cleanSlot = slot.trim();
+    if (!cleanSlot) {
       throw new Error('Der ausgewählte Planplatz ist ungültig.');
     }
+
+    if (!mealContext?.mealSlotId && !['soup', 'main', 'side'].includes(cleanSlot)) {
+      throw new Error('Der ausgewählte Planplatz ist ungültig.');
+    }
+
+    const mealTypeId = mealContext?.mealTypeId?.trim() || MEAL_TYPE_IDS.dinner;
+    const mealSlotId = mealContext?.mealSlotId?.trim() || resolveLegacyDinnerSlotId(cleanSlot);
 
     if (!Number.isFinite(servings) || servings <= 0) {
       throw new Error('Die Portionszahl muss größer als null sein.');
@@ -402,9 +425,9 @@ export class WeeklyPlanRepository {
 
       const existingResult = await db.query(
         `SELECT id FROM planned_items
-         WHERE plan_date = ? AND slot = ? AND status = 'planned'
+         WHERE plan_date = ? AND meal_slot_id = ? AND status = 'planned'
          LIMIT 1`,
-        [planDate, slot],
+        [planDate, mealSlotId],
       );
 
       const existing = (existingResult.values ?? [])[0] as
@@ -418,19 +441,20 @@ export class WeeklyPlanRepository {
 
         await db.run(
           `UPDATE planned_items
-           SET plan_id = ?, recipe_id = ?, servings = ?, updated_at = ?
+           SET plan_id = ?, meal_type_id = ?, meal_slot_id = ?, slot = ?,
+               recipe_id = ?, servings = ?, updated_at = ?
            WHERE id = ?`,
-          [planId, recipeId, servings, now, itemId],
+          [planId, mealTypeId, mealSlotId, cleanSlot, recipeId, servings, now, itemId],
          false);
       } else {
         itemId = makeUuid();
 
         await db.run(
           `INSERT INTO planned_items
-           (id, plan_id, plan_date, slot, recipe_id, servings,
+           (id, plan_id, plan_date, meal_type_id, meal_slot_id, slot, recipe_id, servings,
             status, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, 'planned', ?, ?)`,
-          [itemId, planId, planDate, slot, recipeId, servings, now, now],
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'planned', ?, ?)`,
+          [itemId, planId, planDate, mealTypeId, mealSlotId, cleanSlot, recipeId, servings, now, now],
          false);
       }
 
@@ -480,7 +504,7 @@ export class WeeklyPlanRepository {
     items: PlannedMenuItemInput[],
     confirmedProposalKey?: ShuffleProposalKey,
     replaceExistingPlanned = false,
-  ): Promise<Partial<Record<PlanSlot, string>>> {
+  ): Promise<Partial<Record<string, string>>> {
     parseIsoDate(planDate);
 
     if (!planId.trim()) {
@@ -498,17 +522,21 @@ export class WeeklyPlanRepository {
       throw new Error('Der bestätigte Shuffle-Vorschlag ist ungültig.');
     }
 
-    const seenSlots = new Set<PlanSlot>();
+    const seenSlotIds = new Set<string>();
 
     const normalizedItems = items.map(item => {
-      if (!['soup', 'main', 'side'].includes(item.slot)) {
+      const cleanSlot = item.slot.trim();
+      if (!cleanSlot || (!item.mealSlotId && !['soup', 'main', 'side'].includes(cleanSlot))) {
         throw new Error('Der ausgewählte Planplatz ist ungültig.');
       }
 
-      if (seenSlots.has(item.slot)) {
+      const mealTypeId = item.mealTypeId?.trim() || MEAL_TYPE_IDS.dinner;
+      const mealSlotId = item.mealSlotId?.trim() || resolveLegacyDinnerSlotId(cleanSlot);
+
+      if (seenSlotIds.has(mealSlotId)) {
         throw new Error('Ein Planplatz darf nur einmal übernommen werden.');
       }
-      seenSlots.add(item.slot);
+      seenSlotIds.add(mealSlotId);
 
       const recipeId = item.recipeId.trim();
       if (!recipeId) {
@@ -527,7 +555,9 @@ export class WeeklyPlanRepository {
       }
 
       return {
-        slot: item.slot,
+        slot: cleanSlot,
+        mealTypeId,
+        mealSlotId,
         recipeId,
         servings: item.servings,
         memberIds,
@@ -587,14 +617,14 @@ export class WeeklyPlanRepository {
       }
 
       const now = new Date().toISOString();
-      const savedItems: Partial<Record<PlanSlot, string>> = {};
+      const savedItems: Partial<Record<string, string>> = {};
 
       for (const item of normalizedItems) {
         const existingResult = await db.query(
           `SELECT id FROM planned_items
-           WHERE plan_date = ? AND slot = ? AND status = 'planned'
+           WHERE plan_date = ? AND meal_slot_id = ? AND status = 'planned'
            LIMIT 1`,
-          [planDate, item.slot],
+          [planDate, item.mealSlotId],
         );
 
         const existing = (existingResult.values ?? [])[0] as
@@ -607,9 +637,9 @@ export class WeeklyPlanRepository {
 
           await db.run(
             `UPDATE planned_items
-             SET recipe_id = ?, servings = ?, updated_at = ?
+             SET meal_type_id = ?, meal_slot_id = ?, slot = ?, recipe_id = ?, servings = ?, updated_at = ?
              WHERE id = ? AND status = 'planned'`,
-            [item.recipeId, item.servings, now, itemId],
+            [item.mealTypeId, item.mealSlotId, item.slot, item.recipeId, item.servings, now, itemId],
             false,
           );
         } else {
@@ -617,13 +647,15 @@ export class WeeklyPlanRepository {
 
           await db.run(
             `INSERT INTO planned_items
-             (id, plan_id, plan_date, slot, recipe_id, servings,
+             (id, plan_id, plan_date, meal_type_id, meal_slot_id, slot, recipe_id, servings,
               status, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, 'planned', ?, ?)`,
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'planned', ?, ?)`,
             [
               itemId,
               planId,
               planDate,
+              item.mealTypeId,
+              item.mealSlotId,
               item.slot,
               item.recipeId,
               item.servings,
@@ -651,7 +683,8 @@ export class WeeklyPlanRepository {
           );
         }
 
-        savedItems[item.slot] = itemId;
+        const usesLegacyOnlyKey = !items.some(i => i.mealSlotId);
+        savedItems[usesLegacyOnlyKey ? item.slot : item.mealSlotId] = itemId;
       }
 
       if (confirmedProposalKey !== undefined) {

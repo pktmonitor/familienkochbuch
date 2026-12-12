@@ -1,4 +1,4 @@
-# 02 – Datenbankschema (Ist-Stand Version 13)
+# 02 – Datenbankschema (Ist-Stand Version 16)
 
 ## 1. Grundregeln
 
@@ -105,6 +105,11 @@ Hierarchiebeispiel: Küche (parent NULL) → Schrank 2 (parent Küche) → Fach 
 - `storage_location_id` TEXT NULL REFERENCES `storage_locations(id)` ON DELETE SET NULL
 - `product_photo_id` TEXT NULL REFERENCES `media_assets(id)`
 - `best_before_date` TEXT NULL
+- `brand` TEXT NOT NULL DEFAULT `''` (seit v16)
+- `barcode` TEXT NOT NULL DEFAULT `''` (seit v16)
+- `purchase_price` REAL NULL (seit v16)
+- `last_purchased_at` TEXT NULL (seit v16)
+- `applied_movement_ids_json` TEXT NOT NULL DEFAULT `'[]'` (seit v16, idempotente Sync-Bewegungsliste)
 - `created_at`, `updated_at`
 
 ### `media_assets`
@@ -186,5 +191,36 @@ Seit Migration v12 und v13 umfasst die lokale Datenbank neben den Fach-Tabellen 
 ### `shared_timers` (v12 + v13)
 - `id` TEXT PRIMARY KEY, `title` TEXT, `recipe_id` TEXT NULL, `planned_item_id` TEXT NULL, `duration_ms` INTEGER, `remaining_ms` INTEGER, `state` (`'running' | 'paused' | 'completed' | 'cancelled'`), `started_at` TEXT, `target_finished_at` TEXT NULL, `paused_at` TEXT NULL, `completed_at` TEXT NULL, `completion_source` (`NULL | 'auto' | 'manual'`), `anchor_hlc` TEXT, `created_by_device_id` TEXT, `updated_by_device_id` TEXT, `version` INTEGER, `created_at` TEXT, `updated_at` TEXT
 
-Schemaänderungen erfolgen ausschließlich über fortlaufende versionierte Migrationen (`schema_migrations`, aktuell Version `13`).
+## 7. Implementierte Einkaufslisten-Tabellen (Schema v14 in `database-service.ts`)
+
+### `shopping_items` (erweitert in v16)
+- `id` TEXT PRIMARY KEY, `name` TEXT NOT NULL, `normalized_name` TEXT NOT NULL, `quantity` REAL NULL (`>= 0`), `unit` TEXT NOT NULL DEFAULT `''`, `category` TEXT NOT NULL DEFAULT `'Sonstiges'`, `note` TEXT NOT NULL DEFAULT `''`, `preferred_store` TEXT NOT NULL DEFAULT `''`, `recipe_id` TEXT NULL, `recipe_name` TEXT NOT NULL DEFAULT `''`, `status` TEXT NOT NULL DEFAULT `'open'` (`'open' | 'bought' | 'done' | 'archived'`), `checked_at` TEXT NULL, `archived_at` TEXT NULL
+- Kauf- und Vorratsfelder seit v16: `bought_quantity` REAL NULL (`>= 0`), `bought_at` TEXT NULL, `bought_by_device_id` TEXT NOT NULL DEFAULT `''`, `purchase_id` TEXT NULL, `pantry_item_id` TEXT NULL, `brand` TEXT NOT NULL DEFAULT `''`, `barcode` TEXT NOT NULL DEFAULT `''`, `purchase_price` REAL NULL (`>= 0`), `best_before_date` TEXT NULL, `storage_location_id` TEXT NULL, `product_photo_id` TEXT NULL
+- `created_by_device_id` TEXT NOT NULL DEFAULT `''`, `updated_by_device_id` TEXT NOT NULL DEFAULT `''`, `created_at` TEXT NOT NULL, `updated_at` TEXT NOT NULL
+- Indizes: `idx_shopping_items_status_category (status, category, updated_at DESC)` und `idx_shopping_items_normalized_name (normalized_name, status)`
+
+### `shopping_category_orders`
+- `id` TEXT PRIMARY KEY (`CHECK (id = 'default')`), `order_json` TEXT NOT NULL, `updated_by_device_id` TEXT NOT NULL DEFAULT `''`, `created_at` TEXT NOT NULL, `updated_at` TEXT NOT NULL
+
+## 8. Flexible Mahlzeiten (Schema v15 in `database-service.ts`)
+
+### `meal_types`, `meal_slots`, `meal_day_skips`
+- `meal_types`: `id` TEXT PRIMARY KEY, `name`, `sort_order`, `is_active`, `is_system`, `archived_at`, `created_at`, `updated_at`
+- `meal_slots`: `id` TEXT PRIMARY KEY, `meal_type_id` REFERENCES `meal_types(id)` ON DELETE CASCADE, `name`, `slot_key`, `preferred_category_key` (`'soup' | 'main' | 'side' | 'any'`), `sort_order`, `is_active`, `is_system`, `archived_at`, `created_at`, `updated_at`
+- `meal_day_skips`: `id` TEXT PRIMARY KEY, `plan_date`, `meal_type_id` REFERENCES `meal_types(id)` ON DELETE CASCADE, `is_skipped`, `updated_by_device_id`, `created_at`, `updated_at`, `UNIQUE(plan_date, meal_type_id)`
+
+## 9. Einkaufshistorie & Vorratsbewegungen (Schema v16 in `database-service.ts`)
+
+### `shopping_purchases`
+- `id` TEXT PRIMARY KEY, `shopping_item_id` TEXT NULL, `pantry_item_id` TEXT NULL, `item_name` TEXT NOT NULL, `bought_quantity` REAL NOT NULL (`> 0`), `unit` TEXT NOT NULL DEFAULT `''`, `purchased_at` TEXT NOT NULL, `device_id` TEXT NOT NULL DEFAULT `''`, `stock_movement_id` TEXT NOT NULL
+- Status & Storno: `status` (`'active' | 'reverted'`), `reverted_at` TEXT NULL, `reverted_by_device_id` TEXT NOT NULL DEFAULT `''`, `correction_note` TEXT NOT NULL DEFAULT `''`
+- Optionale Produktdetails: `best_before_date` TEXT NULL, `purchase_price` REAL NULL (`>= 0`), `brand` TEXT NOT NULL DEFAULT `''`, `barcode` TEXT NOT NULL DEFAULT `''`, `storage_location_id` TEXT NULL, `product_photo_id` TEXT NULL, `created_at`, `updated_at`
+- Indizes: `idx_shopping_purchases_shopping_item (shopping_item_id, purchased_at DESC)`, `idx_shopping_purchases_pantry_item (pantry_item_id, purchased_at DESC)`
+
+### `pantry_stock_movements`
+- `id` TEXT PRIMARY KEY, `pantry_item_id` TEXT NOT NULL, `purchase_id` TEXT NULL, `movement_type` (`'purchase' | 'purchase_undo' | 'manual_adjustment' | 'correction'`), `delta_quantity` REAL NOT NULL, `applied_delta` REAL NOT NULL, `unit` TEXT NOT NULL DEFAULT `''`, `occurred_at` TEXT NOT NULL, `device_id` TEXT NOT NULL DEFAULT `''`, `note` TEXT NOT NULL DEFAULT `''`, `created_at`, `updated_at`
+- Indizes: `idx_pantry_stock_movements_pantry_item (pantry_item_id, occurred_at DESC)` und eindeutiger Teilindex `idx_pantry_stock_movements_purchase_type (purchase_id, movement_type) WHERE purchase_id IS NOT NULL`
+
+Schemaänderungen erfolgen ausschließlich über fortlaufende versionierte Migrationen (`schema_migrations`, aktuell Version `16`).
+
 

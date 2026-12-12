@@ -197,6 +197,16 @@
           </button>
 
           <button
+            v-if="selectedMealTypeFilter && activeMealFilterLabel"
+            type="button"
+            class="filter-chip"
+            @click="emit('update:selectedMealTypeFilter', '')"
+          >
+            Mahlzeit: {{ activeMealFilterLabel }}
+            <span aria-hidden="true">×</span>
+          </button>
+
+          <button
             v-for="member in selectedFamilyMembers"
             :key="member.id"
             type="button"
@@ -288,6 +298,25 @@
               <option value="sides">Beilage</option>
               <option value="none">Ohne Kategorie</option>
               <option value="other">Weitere Rezepte</option>
+            </select>
+          </div>
+
+          <div v-if="activeMealTypes.length > 0" class="filter-panel-section">
+            <label for="recipe-meal-type-filter">Mahlzeit</label>
+            <select
+              id="recipe-meal-type-filter"
+              :value="selectedMealTypeFilter"
+              class="filter-select"
+              @change="onMealTypeFilterChange"
+            >
+              <option value="">Alle Mahlzeiten</option>
+              <option
+                v-for="meal in activeMealTypes"
+                :key="meal.id"
+                :value="meal.id"
+              >
+                {{ meal.name }}
+              </option>
             </select>
           </div>
 
@@ -411,9 +440,11 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
 import RecipeCard from './RecipeCard.vue';
 import type { Recipe } from '../services/recipe-repository';
 import type { FamilyMember } from '../services/family-repository';
+import type { MealTypeWithSlots } from '../services/meal-config-types';
 
 export type RecipeSortMode = 'default' | 'lastCooked' | 'name' | 'favorites';
 
@@ -427,6 +458,8 @@ const props = defineProps<{
   archiveRestoreBusyId: string | null;
   searchQuery: string;
   selectedCategoryFilter: string;
+  selectedMealTypeFilter: string;
+  activeMealTypes: ReadonlyArray<MealTypeWithSlots>;
   selectedIngredientFilters: string[];
   selectedFamilyMemberIds: string[];
   showFavoritesOnly: boolean;
@@ -456,9 +489,14 @@ const props = defineProps<{
   ingredientMatchCountForRecipe: (recipeId: string) => number;
 }>();
 
+const activeMealFilterLabel = computed(
+  () => props.activeMealTypes.find(m => m.id === props.selectedMealTypeFilter)?.name ?? '',
+);
+
 const emit = defineEmits<{
   (e: 'update:searchQuery', value: string): void;
   (e: 'update:selectedCategoryFilter', value: string): void;
+  (e: 'update:selectedMealTypeFilter', value: string): void;
   (e: 'update:selectedIngredientFilters', value: string[]): void;
   (e: 'update:selectedFamilyMemberIds', value: string[]): void;
   (e: 'update:showFavoritesOnly', value: boolean): void;
@@ -485,6 +523,10 @@ function onSearchInput(event: Event): void {
 
 function onCategoryChange(event: Event): void {
   emit('update:selectedCategoryFilter', (event.target as HTMLSelectElement).value);
+}
+
+function onMealTypeFilterChange(event: Event): void {
+  emit('update:selectedMealTypeFilter', (event.target as HTMLSelectElement).value);
 }
 
 function onSortChange(event: Event): void {

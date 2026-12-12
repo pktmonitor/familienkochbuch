@@ -4,10 +4,11 @@
 
 ### Automatisierte Unit-, Integrations- und Sicherheitstests (`app/src/**/*.spec.ts`, Vitest)
 - **Fachlogik & Bestandsmodule:** Portionsskalierung, Zutaten-Normalisierung, Shuffle-Kandidatenfilter und Gewichtung, Datumsermittlung/Kochhistorie, `.kochbuch`-Export/Import-Konfliktregeln, ZIP-/Pfadvalidierung, Lagerortpfad-Aufbau, Design-/Einstellungslogik, PDF-Export.
-- **Datenbank & Migrationen (`database-service.spec.ts`, `sync-phase4.spec.ts`):** CRUD für alle Entitäten, Fremdschlüssel/Löschregeln, v1→v13-Upgrades ohne Datenverlust, Tombstones, Hybrid Logical Clock (`hlc`), `sync_oplog` und `sync_conflicts`.
+- **Datenbank & Migrationen (`database-service.spec.ts`, `sync-phase4.spec.ts`):** CRUD für alle Entitäten, Fremdschlüssel/Löschregeln, v1→v14-Upgrades ohne Datenverlust, Tombstones, Hybrid Logical Clock (`hlc`), `sync_oplog` und `sync_conflicts`.
+- **Einkaufsliste (`shopping-list.spec.ts`, `backup-service.spec.ts`):** CRUD mit Minimal-Eingabe (nur Produktname), Mengen-Stepper, Abhaken/Reaktivieren/Archivieren, Löschen mit Rückgängig, konfigurierbare Supermarkt-Kategorien, strikte Einheiten-Sicherheit (`shopping-planner-service.ts`), Rezept- & Wochenplan-Vorschau mit Vorratsabzug und Duplikatzusammenführung, 2-Geräte-LAN-Synchronisierung (`shopping_item`, `shopping_category_order`, Tombstones, Offline-Konflikte), `.kochbuch`-Backup/Restore (inkl. Altformat-Abwärtskompatibilität) sowie lokaler Share-Text-/JSON-Export & Vorschau-Import-Merge.
 - **Dezentrale Sync & Medien (`sync-phase5-7.spec.ts`, `sync-phase8-media.spec.ts`, `phase12-qa-security.spec.ts`):**
   - QR-Beitritt (Variante A `invite` & Variante B `join`), TTL/Ablauf, Einmalverwendung, Abweisung manipulierter QR-Nutzdaten (öffentliche IPs, Loopback, defekte SPKI-Fingerprints), Abbruch/ungültige Bundles ohne Sitzungsvergiftung, Authentifizierungsfehler (manipulierte AES-GCM-Tags).
-  - Transitive Mesh-Synchronisierung über alle 9 Entitäten (`recipe`, `family_member`, `member_recipe_preference`, `weekly_plan`, `planned_item`, `cooking_event`, `storage_location`, `pantry_item`, `shared_timers`), Idempotenz bei Mehrfachübertragung, parallele Offline-Änderungen mit Konfliktprotokollierung.
+  - Transitive Mesh-Synchronisierung über alle Entitäten (`recipe`, `family_member`, `member_recipe_preference`, `weekly_plan`, `planned_item`, `cooking_event`, `storage_location`, `pantry_item`, `shared_timers`, `shopping_item`, `shopping_category_order`), Idempotenz bei Mehrfachübertragung, parallele Offline-Änderungen mit Konfliktprotokollierung.
   - Gerätewiderruf inkl. bidirektionaler Epochen-Aktualisierung, Abweisung unbekannter/widerrufener Peers und verworfener Relays von widerrufenen Geräten.
   - Internetfreie LAN-Prüfung (`fetch` blockiert), Abweisung von Mobilfunk/ohne WLAN/nicht-privaten IPs/AP-Isolation sowie Wiederaufnahme nach simuliertem App-Neustart (SQLite-Snapshot).
   - Mediensynchronisierung (JPEG, PNG, WebP), SHA-256-Integrität und Chunk-Wiederaufnahme.
@@ -48,6 +49,9 @@
 23. Parallele Offline-Änderungen auf zwei Geräten und anschließenden Konfliktabgleich im WLAN testen.
 24. Gerätewiderruf testen: widerrufenes Gerät erhält keinen Zugang und keine neuen Daten mehr.
 25. Gemeinsamen Essens-Timer starten, WLAN trennen und verifizieren, dass Countdown und Fertig-Benachrichtigung auf jedem teilnehmenden Gerät lokal auslösen.
+26. Einkaufsliste über den Hauptmenüpunkt öffnen, Artikel mit reinem Namen sowie mit Menge/Einheit/Kategorie/Laden anlegen, abhaken, rückgängig machen/archivieren und offene Artikelanzahl in Navigation/Header prüfen.
+27. Zutaten aus einem Rezept sowie aus dem Wochenplan über die Vorschau (inkl. Portionsskalierung, optionalem Vorratsabzug ohne Einheiten-Rateversuche und Duplikat-Zusammenführung) erst nach ausdrücklicher Bestätigung übernehmen.
+28. Einkaufslisten-Änderungen zwischen zwei Geräten im lokalen WLAN synchronisieren und über ein `.kochbuch`-Backup sowie JSON-Export/Import-Merge mit Vorschau sichern bzw. zusammenführen.
 
 ## 3. Display- und Bedienbarkeitstests
 

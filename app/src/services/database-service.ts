@@ -5,9 +5,15 @@ import {
   type ISQLiteDBConnection,
 } from '@capacitor-community/sqlite';
 import { WebSQLiteConnection } from './web-sqlite-connection';
+import {
+  DEFAULT_SEEDED_MEAL_SLOTS,
+  DEFAULT_SEEDED_MEAL_TYPES,
+  MEAL_SLOT_IDS,
+  MEAL_TYPE_IDS,
+} from './meal-config-types';
 
 const DATABASE_NAME = 'familienkochbuch';
-const DATABASE_VERSION = 13;
+const DATABASE_VERSION = 16;
 
 const MEDIA_ASSETS_SCHEMA = `
   CREATE TABLE IF NOT EXISTS media_assets (
@@ -82,12 +88,71 @@ const WEEKLY_PLAN_ATTENDEES_SCHEMA = `
   );
 `;
 
+const MEAL_TYPES_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS meal_types (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    is_system INTEGER NOT NULL DEFAULT 0,
+    archived_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+`;
+
+const MEAL_SLOTS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS meal_slots (
+    id TEXT PRIMARY KEY NOT NULL,
+    meal_type_id TEXT NOT NULL,
+    name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+    slot_key TEXT NOT NULL DEFAULT 'custom',
+    preferred_category_key TEXT NOT NULL DEFAULT 'any'
+      CHECK (preferred_category_key IN ('soup', 'main', 'side', 'any')),
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    is_system INTEGER NOT NULL DEFAULT 0,
+    archived_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (meal_type_id)
+      REFERENCES meal_types(id) ON DELETE CASCADE
+  );
+`;
+
+const MEAL_SLOTS_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_meal_slots_meal_type
+  ON meal_slots(meal_type_id, sort_order, name);
+`;
+
+const MEAL_DAY_SKIPS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS meal_day_skips (
+    id TEXT PRIMARY KEY NOT NULL,
+    plan_date TEXT NOT NULL,
+    meal_type_id TEXT NOT NULL,
+    is_skipped INTEGER NOT NULL DEFAULT 1,
+    updated_by_device_id TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (meal_type_id)
+      REFERENCES meal_types(id) ON DELETE CASCADE,
+    UNIQUE (plan_date, meal_type_id)
+  );
+`;
+
+const MEAL_DAY_SKIPS_DATE_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_meal_day_skips_date
+  ON meal_day_skips(plan_date, meal_type_id);
+`;
+
 const PLANNED_ITEMS_SCHEMA = `
   CREATE TABLE IF NOT EXISTS planned_items (
     id TEXT PRIMARY KEY NOT NULL,
     plan_id TEXT NOT NULL,
     plan_date TEXT NOT NULL,
-    slot TEXT NOT NULL CHECK (slot IN ('soup', 'main', 'side')),
+    meal_type_id TEXT NOT NULL DEFAULT '${MEAL_TYPE_IDS.dinner}',
+    meal_slot_id TEXT NOT NULL DEFAULT '${MEAL_SLOT_IDS.dinner_main}',
+    slot TEXT NOT NULL DEFAULT 'main',
     recipe_id TEXT NOT NULL,
     servings REAL NOT NULL CHECK (servings > 0),
     status TEXT NOT NULL DEFAULT 'planned'
@@ -106,9 +171,14 @@ const PLANNED_ITEMS_DATE_INDEX = `
   ON planned_items(plan_date, plan_id, status);
 `;
 
+const PLANNED_ITEMS_MEAL_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_planned_items_meal_type
+  ON planned_items(plan_date, meal_type_id, meal_slot_id);
+`;
+
 const PLANNED_ITEMS_ACTIVE_SLOT_INDEX = `
   CREATE UNIQUE INDEX IF NOT EXISTS idx_planned_items_active_slot
-  ON planned_items(plan_date, slot)
+  ON planned_items(plan_date, meal_slot_id)
   WHERE status = 'planned';
 `;
 
@@ -135,6 +205,10 @@ const COOKING_EVENTS_SCHEMA = `
     id TEXT PRIMARY KEY NOT NULL,
     recipe_id TEXT NOT NULL,
     planned_item_id TEXT,
+    meal_type_id TEXT,
+    meal_slot_id TEXT,
+    meal_type_name TEXT NOT NULL DEFAULT '',
+    meal_slot_name TEXT NOT NULL DEFAULT '',
     cooked_at TEXT NOT NULL,
     servings REAL CHECK (servings IS NULL OR servings > 0),
     cooked_by_member_id TEXT,
@@ -211,6 +285,11 @@ const PANTRY_ITEMS_SCHEMA = `
     storage_location_id TEXT,
     product_photo_id TEXT,
     best_before_date TEXT,
+    brand TEXT NOT NULL DEFAULT '',
+    barcode TEXT NOT NULL DEFAULT '',
+    purchase_price REAL CHECK (purchase_price IS NULL OR purchase_price >= 0),
+    last_purchased_at TEXT,
+    applied_movement_ids_json TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     FOREIGN KEY (storage_location_id)
@@ -252,14 +331,16 @@ const WEEK_TEMPLATE_ITEMS_SCHEMA = `
     id TEXT PRIMARY KEY NOT NULL,
     template_id TEXT NOT NULL,
     day_offset INTEGER NOT NULL CHECK (day_offset >= 0 AND day_offset <= 6),
-    slot TEXT NOT NULL CHECK (slot IN ('soup', 'main', 'side')),
+    meal_type_id TEXT NOT NULL DEFAULT '${MEAL_TYPE_IDS.dinner}',
+    meal_slot_id TEXT NOT NULL DEFAULT '${MEAL_SLOT_IDS.dinner_main}',
+    slot TEXT NOT NULL DEFAULT 'main',
     recipe_id TEXT NOT NULL,
     servings REAL NOT NULL CHECK (servings > 0),
     FOREIGN KEY (template_id)
       REFERENCES week_templates(id) ON DELETE CASCADE,
     FOREIGN KEY (recipe_id)
       REFERENCES recipes(id) ON DELETE CASCADE,
-    UNIQUE (template_id, day_offset, slot)
+    UNIQUE (template_id, day_offset, meal_slot_id)
   );
 `;
 
@@ -491,6 +572,126 @@ const SYNC_MEDIA_TRANSFERS_SCHEMA = `
   );
 `;
 
+const SHOPPING_ITEMS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS shopping_items (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+    normalized_name TEXT NOT NULL,
+    quantity REAL CHECK (quantity IS NULL OR quantity >= 0),
+    unit TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT 'Sonstiges',
+    note TEXT NOT NULL DEFAULT '',
+    preferred_store TEXT NOT NULL DEFAULT '',
+    recipe_id TEXT,
+    recipe_name TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open'
+      CHECK (status IN ('open', 'bought', 'done', 'archived')),
+    checked_at TEXT,
+    archived_at TEXT,
+    bought_quantity REAL CHECK (bought_quantity IS NULL OR bought_quantity >= 0),
+    bought_at TEXT,
+    bought_by_device_id TEXT NOT NULL DEFAULT '',
+    purchase_id TEXT,
+    pantry_item_id TEXT,
+    brand TEXT NOT NULL DEFAULT '',
+    barcode TEXT NOT NULL DEFAULT '',
+    purchase_price REAL CHECK (purchase_price IS NULL OR purchase_price >= 0),
+    best_before_date TEXT,
+    storage_location_id TEXT,
+    product_photo_id TEXT,
+    created_by_device_id TEXT NOT NULL DEFAULT '',
+    updated_by_device_id TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+`;
+
+const SHOPPING_ITEMS_STATUS_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_shopping_items_status_category
+  ON shopping_items(status, category, updated_at DESC);
+`;
+
+const SHOPPING_ITEMS_NAME_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_shopping_items_normalized_name
+  ON shopping_items(normalized_name, status);
+`;
+
+const SHOPPING_CATEGORY_ORDERS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS shopping_category_orders (
+    id TEXT PRIMARY KEY NOT NULL CHECK (id = 'default'),
+    order_json TEXT NOT NULL,
+    updated_by_device_id TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+`;
+
+const SHOPPING_PURCHASES_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS shopping_purchases (
+    id TEXT PRIMARY KEY NOT NULL,
+    shopping_item_id TEXT,
+    pantry_item_id TEXT,
+    item_name TEXT NOT NULL CHECK (length(trim(item_name)) > 0),
+    bought_quantity REAL NOT NULL CHECK (bought_quantity > 0),
+    unit TEXT NOT NULL DEFAULT '',
+    purchased_at TEXT NOT NULL,
+    device_id TEXT NOT NULL DEFAULT '',
+    stock_movement_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active'
+      CHECK (status IN ('active', 'reverted')),
+    reverted_at TEXT,
+    reverted_by_device_id TEXT NOT NULL DEFAULT '',
+    correction_note TEXT NOT NULL DEFAULT '',
+    best_before_date TEXT,
+    purchase_price REAL CHECK (purchase_price IS NULL OR purchase_price >= 0),
+    brand TEXT NOT NULL DEFAULT '',
+    barcode TEXT NOT NULL DEFAULT '',
+    storage_location_id TEXT,
+    product_photo_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+`;
+
+const SHOPPING_PURCHASES_SHOPPING_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_shopping_purchases_shopping_item
+  ON shopping_purchases(shopping_item_id, purchased_at DESC);
+`;
+
+const SHOPPING_PURCHASES_PANTRY_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_shopping_purchases_pantry_item
+  ON shopping_purchases(pantry_item_id, purchased_at DESC);
+`;
+
+const PANTRY_STOCK_MOVEMENTS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS pantry_stock_movements (
+    id TEXT PRIMARY KEY NOT NULL,
+    pantry_item_id TEXT NOT NULL,
+    purchase_id TEXT,
+    movement_type TEXT NOT NULL
+      CHECK (movement_type IN ('purchase', 'purchase_undo', 'manual_adjustment', 'correction')),
+    delta_quantity REAL NOT NULL,
+    applied_delta REAL NOT NULL,
+    unit TEXT NOT NULL DEFAULT '',
+    occurred_at TEXT NOT NULL,
+    device_id TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+`;
+
+const PANTRY_STOCK_MOVEMENTS_PANTRY_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_pantry_stock_movements_pantry_item
+  ON pantry_stock_movements(pantry_item_id, occurred_at DESC);
+`;
+
+const PANTRY_STOCK_MOVEMENTS_PURCHASE_UNIQUE_INDEX = `
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_pantry_stock_movements_purchase_type
+  ON pantry_stock_movements(purchase_id, movement_type)
+  WHERE purchase_id IS NOT NULL;
+`;
+
 export class DatabaseService {
   private static instance: DatabaseService;
   private readonly sqlite = new SQLiteConnection(CapacitorSQLite);
@@ -676,6 +877,36 @@ export class DatabaseService {
           `ALTER TABLE shared_timers ADD COLUMN created_by_device_id TEXT NOT NULL DEFAULT '';`,
         ],
       },
+      {
+        toVersion: 14,
+        statements: [
+          SHOPPING_ITEMS_SCHEMA,
+          SHOPPING_ITEMS_STATUS_INDEX,
+          SHOPPING_ITEMS_NAME_INDEX,
+          SHOPPING_CATEGORY_ORDERS_SCHEMA,
+        ],
+      },
+      {
+        toVersion: 15,
+        statements: [
+          MEAL_TYPES_SCHEMA,
+          MEAL_SLOTS_SCHEMA,
+          MEAL_SLOTS_INDEX,
+          MEAL_DAY_SKIPS_SCHEMA,
+          MEAL_DAY_SKIPS_DATE_INDEX,
+        ],
+      },
+      {
+        toVersion: 16,
+        statements: [
+          SHOPPING_PURCHASES_SCHEMA,
+          SHOPPING_PURCHASES_SHOPPING_INDEX,
+          SHOPPING_PURCHASES_PANTRY_INDEX,
+          PANTRY_STOCK_MOVEMENTS_SCHEMA,
+          PANTRY_STOCK_MOVEMENTS_PANTRY_INDEX,
+          PANTRY_STOCK_MOVEMENTS_PURCHASE_UNIQUE_INDEX,
+        ],
+      },
     ]);
 
     const exists = await this.sqlite.isConnection(
@@ -731,6 +962,7 @@ export class DatabaseService {
         name TEXT NOT NULL,
         description TEXT NOT NULL DEFAULT '',
         category TEXT NOT NULL DEFAULT '',
+        suitable_meal_type_ids_json TEXT NOT NULL DEFAULT '[]',
         main_photo_id TEXT,
         default_servings INTEGER NOT NULL DEFAULT 4,
         preparation_minutes INTEGER NOT NULL DEFAULT 0,
@@ -777,12 +1009,16 @@ export class DatabaseService {
     await db.execute(FAMILY_MEMBERS_SCHEMA);
     await db.execute(MEMBER_RECIPE_PREFERENCES_SCHEMA);
     await db.execute(MEMBER_RECIPE_PREFERENCES_INDEX);
+    await db.execute(MEAL_TYPES_SCHEMA);
+    await db.execute(MEAL_SLOTS_SCHEMA);
+    await db.execute(MEAL_SLOTS_INDEX);
+    await db.execute(MEAL_DAY_SKIPS_SCHEMA);
+    await db.execute(MEAL_DAY_SKIPS_DATE_INDEX);
     await db.execute(WEEKLY_PLANS_SCHEMA);
     await db.execute(WEEKLY_PLAN_DAYS_SCHEMA);
     await db.execute(WEEKLY_PLAN_ATTENDEES_SCHEMA);
     await db.execute(PLANNED_ITEMS_SCHEMA);
     await db.execute(PLANNED_ITEMS_DATE_INDEX);
-    await db.execute(PLANNED_ITEMS_ACTIVE_SLOT_INDEX);
     await db.execute(PLANNED_ITEM_ATTENDEES_SCHEMA);
     await db.execute(PLANNED_ITEM_ATTENDEES_INDEX);
     await db.execute(COOKING_EVENTS_SCHEMA);
@@ -814,6 +1050,16 @@ export class DatabaseService {
     await db.execute(SYNC_CONFLICTS_SCHEMA);
     await db.execute(SHARED_TIMERS_SCHEMA);
     await db.execute(SYNC_MEDIA_TRANSFERS_SCHEMA);
+    await db.execute(SHOPPING_ITEMS_SCHEMA);
+    await db.execute(SHOPPING_ITEMS_STATUS_INDEX);
+    await db.execute(SHOPPING_ITEMS_NAME_INDEX);
+    await db.execute(SHOPPING_CATEGORY_ORDERS_SCHEMA);
+    await db.execute(SHOPPING_PURCHASES_SCHEMA);
+    await db.execute(SHOPPING_PURCHASES_SHOPPING_INDEX);
+    await db.execute(SHOPPING_PURCHASES_PANTRY_INDEX);
+    await db.execute(PANTRY_STOCK_MOVEMENTS_SCHEMA);
+    await db.execute(PANTRY_STOCK_MOVEMENTS_PANTRY_INDEX);
+    await db.execute(PANTRY_STOCK_MOVEMENTS_PURCHASE_UNIQUE_INDEX);
 
     await db.run(
       `INSERT OR IGNORE INTO schema_migrations
@@ -895,6 +1141,13 @@ export class DatabaseService {
       );
     }
 
+    const recipeColNames = new Set(recipeColumns.map(column => column.name).filter(Boolean));
+    if (recipeColNames.size > 0 && !recipeColNames.has('suitable_meal_type_ids_json')) {
+      await db.execute(
+        "ALTER TABLE recipes ADD COLUMN suitable_meal_type_ids_json TEXT NOT NULL DEFAULT '[]';",
+      );
+    }
+
     // Bestehende Kochereignisse gelten weiterhin als tatsächlich gekocht.
     // DEFAULT 'cooked' übernimmt diese Klassifizierung bei der Migration.
     const cookingEventColumnsResult = await db.query(
@@ -913,6 +1166,174 @@ export class DatabaseService {
         "ALTER TABLE cooking_events ADD COLUMN completion_type TEXT NOT NULL DEFAULT 'cooked' CHECK (completion_type IN ('cooked', 'auto_archived'));"
       );
     }
+
+    const cookingEventColNames = new Set(
+      cookingEventColumns.map(column => column.name).filter(Boolean),
+    );
+    if (cookingEventColNames.size > 0) {
+      if (!cookingEventColNames.has('meal_type_id')) {
+        await db.execute('ALTER TABLE cooking_events ADD COLUMN meal_type_id TEXT;');
+      }
+      if (!cookingEventColNames.has('meal_slot_id')) {
+        await db.execute('ALTER TABLE cooking_events ADD COLUMN meal_slot_id TEXT;');
+      }
+      if (!cookingEventColNames.has('meal_type_name')) {
+        await db.execute(
+          "ALTER TABLE cooking_events ADD COLUMN meal_type_name TEXT NOT NULL DEFAULT '';",
+        );
+      }
+      if (!cookingEventColNames.has('meal_slot_name')) {
+        await db.execute(
+          "ALTER TABLE cooking_events ADD COLUMN meal_slot_name TEXT NOT NULL DEFAULT '';",
+        );
+      }
+    }
+
+    // Version 15: planned_items und week_template_items ohne hartes 3-Slot-CHECK neu aufbauen,
+    // bestehende Abendessen-Einträge verlustfrei auf meal_type_id / meal_slot_id überführen.
+    const plannedColumnsRes = await db.query('PRAGMA table_info(planned_items);');
+    const plannedColNames = new Set(
+      ((plannedColumnsRes.values ?? []) as { name?: string }[])
+        .map(column => column.name)
+        .filter(Boolean),
+    );
+    const needsPlannedItemsRebuild =
+      plannedColNames.size > 0 && !plannedColNames.has('meal_slot_id');
+
+    const templateItemColumnsRes = await db.query('PRAGMA table_info(week_template_items);');
+    const templateItemColNames = new Set(
+      ((templateItemColumnsRes.values ?? []) as { name?: string }[])
+        .map(column => column.name)
+        .filter(Boolean),
+    );
+    const needsTemplateItemsRebuild =
+      templateItemColNames.size > 0 && !templateItemColNames.has('meal_slot_id');
+
+    if (needsPlannedItemsRebuild || needsTemplateItemsRebuild) {
+      await db.execute('PRAGMA foreign_keys = OFF;');
+      const hasTxSupport = typeof db.beginTransaction === 'function';
+      try {
+        if (hasTxSupport) {
+          await db.beginTransaction();
+        }
+
+        if (needsPlannedItemsRebuild) {
+          await db.execute('DROP INDEX IF EXISTS idx_planned_items_active_slot;');
+          await db.execute('DROP INDEX IF EXISTS idx_planned_items_plan_date;');
+          await db.execute('DROP TABLE IF EXISTS planned_items_v15;');
+          await db.execute(`
+            CREATE TABLE planned_items_v15 (
+              id TEXT PRIMARY KEY NOT NULL,
+              plan_id TEXT NOT NULL,
+              plan_date TEXT NOT NULL,
+              meal_type_id TEXT NOT NULL DEFAULT '${MEAL_TYPE_IDS.dinner}',
+              meal_slot_id TEXT NOT NULL DEFAULT '${MEAL_SLOT_IDS.dinner_main}',
+              slot TEXT NOT NULL DEFAULT 'main',
+              recipe_id TEXT NOT NULL,
+              servings REAL NOT NULL CHECK (servings > 0),
+              status TEXT NOT NULL DEFAULT 'planned'
+                CHECK (status IN ('planned', 'cooked')),
+              created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL,
+              FOREIGN KEY (plan_id)
+                REFERENCES weekly_plans(id) ON DELETE CASCADE,
+              FOREIGN KEY (recipe_id)
+                REFERENCES recipes(id)
+            );
+          `);
+          await db.execute(`
+            INSERT INTO planned_items_v15 (
+              id, plan_id, plan_date, meal_type_id, meal_slot_id,
+              slot, recipe_id, servings, status, created_at, updated_at
+            )
+            SELECT
+              id,
+              plan_id,
+              plan_date,
+              '${MEAL_TYPE_IDS.dinner}',
+              CASE slot
+                WHEN 'soup' THEN '${MEAL_SLOT_IDS.dinner_soup}'
+                WHEN 'side' THEN '${MEAL_SLOT_IDS.dinner_side}'
+                ELSE '${MEAL_SLOT_IDS.dinner_main}'
+              END,
+              slot,
+              recipe_id,
+              servings,
+              status,
+              created_at,
+              updated_at
+            FROM planned_items;
+          `);
+          await db.execute('DROP TABLE planned_items;');
+          await db.execute('ALTER TABLE planned_items_v15 RENAME TO planned_items;');
+          await db.execute(PLANNED_ITEMS_DATE_INDEX);
+        }
+
+        if (needsTemplateItemsRebuild) {
+          await db.execute('DROP INDEX IF EXISTS idx_week_template_items_template;');
+          await db.execute('DROP TABLE IF EXISTS week_template_items_v15;');
+          await db.execute(`
+            CREATE TABLE week_template_items_v15 (
+              id TEXT PRIMARY KEY NOT NULL,
+              template_id TEXT NOT NULL,
+              day_offset INTEGER NOT NULL CHECK (day_offset >= 0 AND day_offset <= 6),
+              meal_type_id TEXT NOT NULL DEFAULT '${MEAL_TYPE_IDS.dinner}',
+              meal_slot_id TEXT NOT NULL DEFAULT '${MEAL_SLOT_IDS.dinner_main}',
+              slot TEXT NOT NULL DEFAULT 'main',
+              recipe_id TEXT NOT NULL,
+              servings REAL NOT NULL CHECK (servings > 0),
+              FOREIGN KEY (template_id)
+                REFERENCES week_templates(id) ON DELETE CASCADE,
+              FOREIGN KEY (recipe_id)
+                REFERENCES recipes(id) ON DELETE CASCADE,
+              UNIQUE (template_id, day_offset, meal_slot_id)
+            );
+          `);
+          await db.execute(`
+            INSERT INTO week_template_items_v15 (
+              id, template_id, day_offset, meal_type_id, meal_slot_id,
+              slot, recipe_id, servings
+            )
+            SELECT
+              id,
+              template_id,
+              day_offset,
+              '${MEAL_TYPE_IDS.dinner}',
+              CASE slot
+                WHEN 'soup' THEN '${MEAL_SLOT_IDS.dinner_soup}'
+                WHEN 'side' THEN '${MEAL_SLOT_IDS.dinner_side}'
+                ELSE '${MEAL_SLOT_IDS.dinner_main}'
+              END,
+              slot,
+              recipe_id,
+              servings
+            FROM week_template_items;
+          `);
+          await db.execute('DROP TABLE week_template_items;');
+          await db.execute('ALTER TABLE week_template_items_v15 RENAME TO week_template_items;');
+          await db.execute(WEEK_TEMPLATE_ITEMS_INDEX);
+        }
+
+        const fkCheck = await db.query('PRAGMA foreign_key_check;');
+        if ((fkCheck.values ?? []).length > 0) {
+          throw new Error('Fremdschlüsselprüfung bei Tabellenmigration fehlgeschlagen.');
+        }
+
+        if (hasTxSupport) {
+          await db.commitTransaction();
+        }
+      } catch (error) {
+        if (hasTxSupport) {
+          await db.rollbackTransaction();
+        }
+        throw error;
+      } finally {
+        await db.execute('PRAGMA foreign_keys = ON;');
+      }
+    }
+
+    await db.execute(PLANNED_ITEMS_MEAL_INDEX);
+    await db.execute(PLANNED_ITEMS_ACTIVE_SLOT_INDEX);
 
     const mediaColumnsResult = await db.query(
       'PRAGMA table_info(media_assets);'
@@ -968,6 +1389,126 @@ export class DatabaseService {
       }
     }
 
+    // Version 16: Vorratseinträge um optionale Produkt- und Kaufmetadaten erweitern.
+    const pantryColumnsResult = await db.query('PRAGMA table_info(pantry_items);');
+    const pantryColNames = new Set(
+      ((pantryColumnsResult.values ?? []) as { name?: string }[])
+        .map(col => col.name)
+        .filter(Boolean),
+    );
+    if (pantryColNames.size > 0) {
+      if (!pantryColNames.has('brand')) {
+        await db.execute("ALTER TABLE pantry_items ADD COLUMN brand TEXT NOT NULL DEFAULT '';");
+      }
+      if (!pantryColNames.has('barcode')) {
+        await db.execute("ALTER TABLE pantry_items ADD COLUMN barcode TEXT NOT NULL DEFAULT '';");
+      }
+      if (!pantryColNames.has('purchase_price')) {
+        await db.execute(
+          'ALTER TABLE pantry_items ADD COLUMN purchase_price REAL CHECK (purchase_price IS NULL OR purchase_price >= 0);',
+        );
+      }
+      if (!pantryColNames.has('last_purchased_at')) {
+        await db.execute('ALTER TABLE pantry_items ADD COLUMN last_purchased_at TEXT;');
+      }
+      if (!pantryColNames.has('applied_movement_ids_json')) {
+        await db.execute(
+          "ALTER TABLE pantry_items ADD COLUMN applied_movement_ids_json TEXT NOT NULL DEFAULT '[]';",
+        );
+      }
+    }
+
+    // Version 16: shopping_items um Status 'bought' und Kauf-Verknüpfungsfelder verlustfrei neu aufbauen.
+    const shoppingColumnsResult = await db.query('PRAGMA table_info(shopping_items);');
+    const shoppingColNames = new Set(
+      ((shoppingColumnsResult.values ?? []) as { name?: string }[])
+        .map(col => col.name)
+        .filter(Boolean),
+    );
+    const needsShoppingItemsRebuild =
+      shoppingColNames.size > 0 && !shoppingColNames.has('bought_at');
+
+    if (needsShoppingItemsRebuild) {
+      await db.execute('PRAGMA foreign_keys = OFF;');
+      const hasTxSupport = typeof db.beginTransaction === 'function';
+      try {
+        if (hasTxSupport) {
+          await db.beginTransaction();
+        }
+
+        await db.execute('DROP INDEX IF EXISTS idx_shopping_items_status_category;');
+        await db.execute('DROP INDEX IF EXISTS idx_shopping_items_normalized_name;');
+        await db.execute('DROP TABLE IF EXISTS shopping_items_v16;');
+        await db.execute(`
+          CREATE TABLE shopping_items_v16 (
+            id TEXT PRIMARY KEY NOT NULL,
+            name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+            normalized_name TEXT NOT NULL,
+            quantity REAL CHECK (quantity IS NULL OR quantity >= 0),
+            unit TEXT NOT NULL DEFAULT '',
+            category TEXT NOT NULL DEFAULT 'Sonstiges',
+            note TEXT NOT NULL DEFAULT '',
+            preferred_store TEXT NOT NULL DEFAULT '',
+            recipe_id TEXT,
+            recipe_name TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'open'
+              CHECK (status IN ('open', 'bought', 'done', 'archived')),
+            checked_at TEXT,
+            archived_at TEXT,
+            bought_quantity REAL CHECK (bought_quantity IS NULL OR bought_quantity >= 0),
+            bought_at TEXT,
+            bought_by_device_id TEXT NOT NULL DEFAULT '',
+            purchase_id TEXT,
+            pantry_item_id TEXT,
+            brand TEXT NOT NULL DEFAULT '',
+            barcode TEXT NOT NULL DEFAULT '',
+            purchase_price REAL CHECK (purchase_price IS NULL OR purchase_price >= 0),
+            best_before_date TEXT,
+            storage_location_id TEXT,
+            product_photo_id TEXT,
+            created_by_device_id TEXT NOT NULL DEFAULT '',
+            updated_by_device_id TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );
+        `);
+        await db.execute(`
+          INSERT INTO shopping_items_v16 (
+            id, name, normalized_name, quantity, unit, category, note,
+            preferred_store, recipe_id, recipe_name, status, checked_at,
+            archived_at, created_by_device_id, updated_by_device_id,
+            created_at, updated_at
+          )
+          SELECT
+            id, name, normalized_name, quantity, unit, category, note,
+            preferred_store, recipe_id, recipe_name, status, checked_at,
+            archived_at, created_by_device_id, updated_by_device_id,
+            created_at, updated_at
+          FROM shopping_items;
+        `);
+        await db.execute('DROP TABLE shopping_items;');
+        await db.execute('ALTER TABLE shopping_items_v16 RENAME TO shopping_items;');
+        await db.execute(SHOPPING_ITEMS_STATUS_INDEX);
+        await db.execute(SHOPPING_ITEMS_NAME_INDEX);
+
+        const fkCheck = await db.query('PRAGMA foreign_key_check;');
+        if ((fkCheck.values ?? []).length > 0) {
+          throw new Error('Fremdschlüsselprüfung bei Shopping-Migration fehlgeschlagen.');
+        }
+
+        if (hasTxSupport) {
+          await db.commitTransaction();
+        }
+      } catch (error) {
+        if (hasTxSupport) {
+          await db.rollbackTransaction();
+        }
+        throw error;
+      } finally {
+        await db.execute('PRAGMA foreign_keys = ON;');
+      }
+    }
+
     // Der normale createConnection-Pfad setzt die Version über den
     // SQLite-Upgrade-Mechanismus. Bei einer wiederverwendeten Verbindung
     // muss die erfolgreiche Schema-Vorbereitung sie selbst nachziehen.
@@ -976,6 +1517,87 @@ export class DatabaseService {
     // Teilnehmerlisten nicht erneut verändern.
     if (currentVersion < 6) {
       await db.execute(PLANNED_ITEM_ATTENDEES_BACKFILL);
+    }
+
+    const v15MigrationCheck = await db.query(
+      'SELECT version FROM schema_migrations WHERE version = 15 LIMIT 1;',
+    );
+    const hasV15Migration = (v15MigrationCheck.values ?? []).length > 0;
+    if (!hasV15Migration) {
+      const seedNow = new Date().toISOString();
+      for (const mealType of DEFAULT_SEEDED_MEAL_TYPES) {
+        await db.run(
+          `INSERT OR IGNORE INTO meal_types (
+            id, name, sort_order, is_active, is_system, archived_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?)`,
+          [
+            mealType.id,
+            mealType.name,
+            mealType.sort_order,
+            mealType.is_active ? 1 : 0,
+            mealType.is_system ? 1 : 0,
+            seedNow,
+            seedNow,
+          ],
+        );
+      }
+
+      for (const slot of DEFAULT_SEEDED_MEAL_SLOTS) {
+        await db.run(
+          `INSERT OR IGNORE INTO meal_slots (
+            id, meal_type_id, name, slot_key, preferred_category_key,
+            sort_order, is_active, is_system, archived_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+          [
+            slot.id,
+            slot.meal_type_id,
+            slot.name,
+            slot.slot_key,
+            slot.preferred_category_key,
+            slot.sort_order,
+            slot.is_active ? 1 : 0,
+            slot.is_system ? 1 : 0,
+            seedNow,
+            seedNow,
+          ],
+        );
+      }
+
+      if (plannedColNames.size > 0 && cookingEventColNames.size > 0) {
+        await db.execute(`
+          UPDATE cooking_events
+          SET
+            meal_type_id = COALESCE(
+              meal_type_id,
+              (SELECT p.meal_type_id FROM planned_items p WHERE p.id = cooking_events.planned_item_id)
+            ),
+            meal_slot_id = COALESCE(
+              meal_slot_id,
+              (SELECT p.meal_slot_id FROM planned_items p WHERE p.id = cooking_events.planned_item_id)
+            ),
+            meal_type_name = CASE
+              WHEN trim(meal_type_name) = '' AND planned_item_id IS NOT NULL THEN 'Abendessen'
+              ELSE meal_type_name
+            END,
+            meal_slot_name = CASE
+              WHEN trim(meal_slot_name) = '' AND planned_item_id IS NOT NULL THEN
+                CASE (SELECT p.slot FROM planned_items p WHERE p.id = cooking_events.planned_item_id)
+                  WHEN 'soup' THEN 'Suppe'
+                  WHEN 'side' THEN 'Beilage'
+                  WHEN 'main' THEN 'Hauptgericht'
+                  ELSE 'Gericht'
+                END
+              ELSE meal_slot_name
+            END
+          WHERE planned_item_id IS NOT NULL
+            AND (
+              meal_type_id IS NULL
+              OR meal_slot_id IS NULL
+              OR trim(meal_type_name) = ''
+              OR trim(meal_slot_name) = ''
+            );
+        `);
+      }
     }
 
     if (currentVersion < DATABASE_VERSION) {
@@ -1047,6 +1669,24 @@ export class DatabaseService {
       `INSERT OR IGNORE INTO schema_migrations
        (version, name, applied_at) VALUES (?, ?, ?)`,
       [13, 'Extend shared timers with start, target finish, pause timestamps, and creator device', new Date().toISOString()]
+    );
+
+    await db.run(
+      `INSERT OR IGNORE INTO schema_migrations
+       (version, name, applied_at) VALUES (?, ?, ?)`,
+      [14, 'Add family shopping list items and category ordering', new Date().toISOString()]
+    );
+
+    await db.run(
+      `INSERT OR IGNORE INTO schema_migrations
+       (version, name, applied_at) VALUES (?, ?, ?)`,
+      [15, 'Add flexible meal types, dish slots, day skips, and non-destructive slot migration', new Date().toISOString()]
+    );
+
+    await db.run(
+      `INSERT OR IGNORE INTO schema_migrations
+       (version, name, applied_at) VALUES (?, ?, ?)`,
+      [16, 'Add shopping purchase status, pantry stock transfer, purchase history, and stock movements', new Date().toISOString()]
     );
   }
 

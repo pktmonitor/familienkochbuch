@@ -8,6 +8,7 @@ const SAMPLE_RECIPE: Recipe = {
   name: 'Schwäbische Käsespätzle mit Röstzwiebeln',
   description: 'Cremig, herzhaft und schnell zubereitet für die ganze Familie.',
   category: 'Hauptgericht',
+  suitable_meal_type_ids: [],
   default_servings: 4,
   preparation_minutes: 15,
   cooking_minutes: 25,

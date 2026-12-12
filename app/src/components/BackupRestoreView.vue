@@ -13,7 +13,7 @@
         <div>
           <h2>Vollständiges Backup (.kochbuch)</h2>
           <p>
-            Sichert alle Rezepte, Zutaten, Familienmitglieder, Vorlieben, Wochenpläne, Kochhistorie, Vorräte, Lagerorte und Fotos verschlüsselt für Gerätewechsel oder Wiederherstellung.
+            Sichert alle Rezepte, Zutaten, Familienmitglieder, Vorlieben, Wochenpläne, Kochhistorie, Vorräte, Lagerorte, Einkaufsliste und Fotos verschlüsselt für Gerätewechsel oder Wiederherstellung.
           </p>
         </div>
         <span class="status-badge status-badge-muted">AES-256-GCM</span>
@@ -224,6 +224,9 @@
             {{ analyzed.manifest.counts.pantryItems }} Vorräte
           </span>
           <span class="status-badge status-badge-muted">
+            {{ analyzed.manifest.counts.shoppingItems ?? 0 }} Einkaufsartikel
+          </span>
+          <span class="status-badge status-badge-muted">
             {{ analyzed.manifest.counts.mediaFiles }} Fotos
           </span>
         </div>
@@ -288,6 +291,10 @@
             <label v-if="analyzed.manifest.includedSections.pantry">
               <input v-model="mergeSections.pantry" type="checkbox" />
               Vorräte &amp; Lagerorte
+            </label>
+            <label v-if="analyzed.manifest.includedSections.shoppingList">
+              <input v-model="mergeSections.shoppingList" type="checkbox" />
+              Einkaufsliste
             </label>
           </div>
 
@@ -417,6 +424,7 @@ const mergeSections = ref({
   weeklyPlans: true,
   cookingHistory: true,
   pantry: true,
+  shoppingList: true,
 });
 const confirmFullRestoreStep = ref(false);
 const safetySnapshotPassword = ref('');
@@ -595,6 +603,7 @@ async function runAnalyzeImport(): Promise<void> {
       weeklyPlans: result.manifest.includedSections.weeklyPlans,
       cookingHistory: result.manifest.includedSections.cookingHistory,
       pantry: result.manifest.includedSections.pantry,
+      shoppingList: Boolean(result.manifest.includedSections.shoppingList),
     };
 
     if (!safetySnapshotPassword.value) {

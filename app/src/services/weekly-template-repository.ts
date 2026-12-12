@@ -1,4 +1,8 @@
 import { DatabaseService } from './database-service';
+import {
+  MEAL_TYPE_IDS,
+  resolveLegacyDinnerSlotId,
+} from './meal-config-types';
 import { SyncTrackingService } from './sync-tracking-service';
 import { makeUuid } from './uuid';
 import { WeeklyPlanRepository, type PlanSlot } from './weekly-plan-repository';
@@ -7,6 +11,8 @@ export interface WeekTemplateItem {
   id: string;
   template_id: string;
   day_offset: number;
+  meal_type_id: string;
+  meal_slot_id: string;
   slot: PlanSlot;
   recipe_id: string;
   servings: number;
@@ -24,6 +30,8 @@ export interface WeekTemplate {
 export interface WeekPlanTransferEntry {
   dayOffset: number;
   targetDate: string;
+  mealTypeId: string;
+  mealSlotId: string;
   slot: PlanSlot;
   recipeId: string;
   recipeName: string;
@@ -33,6 +41,8 @@ export interface WeekPlanTransferEntry {
 export interface WeekPlanConflict {
   dayOffset: number;
   targetDate: string;
+  mealTypeId: string;
+  mealSlotId: string;
   slot: PlanSlot;
   incomingRecipeId: string;
   incomingRecipeName: string;
@@ -52,6 +62,7 @@ export interface WeekApplyPreview {
   plannedConflictCount: number;
   cookedConflictCount: number;
   skippedMissingRecipeCount: number;
+  skippedInactiveMealCount?: number;
 }
 
 export type WeekConflictStrategy = 'fill-empty' | 'overwrite-planned';
@@ -73,6 +84,8 @@ interface WeekTemplateItemRow {
   id: string;
   template_id: string;
   day_offset: number;
+  meal_type_id?: string | null;
+  meal_slot_id?: string | null;
   slot: PlanSlot;
   recipe_id: string;
   servings: number;
@@ -81,6 +94,8 @@ interface WeekTemplateItemRow {
 
 interface SourcePlannedRow {
   plan_date: string;
+  meal_type_id?: string | null;
+  meal_slot_id?: string | null;
   slot: PlanSlot;
   recipe_id: string;
   servings: number;
@@ -90,6 +105,8 @@ interface SourcePlannedRow {
 interface TargetItemRow {
   id: string;
   plan_date: string;
+  meal_type_id?: string | null;
+  meal_slot_id?: string | null;
   slot: PlanSlot;
   recipe_id: string;
   servings: number;
@@ -161,7 +178,9 @@ export class WeeklyTemplateRepository {
          ORDER BY updated_at DESC, name COLLATE NOCASE ASC`,
       ),
       db.query(
-        `SELECT i.id, i.template_id, i.day_offset, i.slot, i.recipe_id,
+        `SELECT i.id, i.template_id, i.day_offset,
+                i.meal_type_id, i.meal_slot_id,
+                i.slot, i.recipe_id,
                 i.servings, r.name AS recipe_name
          FROM week_template_items i
          LEFT JOIN recipes r ON r.id = i.recipe_id
@@ -183,6 +202,8 @@ export class WeeklyTemplateRepository {
         )
         .map(item => ({
           ...item,
+          meal_type_id: item.meal_type_id || MEAL_TYPE_IDS.dinner,
+          meal_slot_id: item.meal_slot_id || resolveLegacyDinnerSlotId(item.slot),
           day_offset: Number(item.day_offset),
           servings: Number(item.servings),
         })),
@@ -203,7 +224,7 @@ export class WeeklyTemplateRepository {
     const db = await this.connection();
 
     const sourceResult = await db.query(
-      `SELECT i.plan_date, i.slot, i.recipe_id, i.servings, r.name AS recipe_name
+      `SELECT i.plan_date, i.meal_type_id, i.meal_slot_id, i.slot, i.recipe_id, i.servings, r.name AS recipe_name
        FROM planned_items i
        INNER JOIN weekly_plans p ON p.id = i.plan_id
        INNER JOIN recipes r ON r.id = i.recipe_id
@@ -239,12 +260,14 @@ export class WeeklyTemplateRepository {
 
         const itemId = makeUuid();
         const servings = Number(row.servings);
+        const mealTypeId = row.meal_type_id || MEAL_TYPE_IDS.dinner;
+        const mealSlotId = row.meal_slot_id || resolveLegacyDinnerSlotId(row.slot);
 
         await db.run(
           `INSERT INTO week_template_items
-           (id, template_id, day_offset, slot, recipe_id, servings)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-          [itemId, templateId, dayOffset, row.slot, row.recipe_id, servings],
+           (id, template_id, day_offset, meal_type_id, meal_slot_id, slot, recipe_id, servings)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [itemId, templateId, dayOffset, mealTypeId, mealSlotId, row.slot, row.recipe_id, servings],
           false,
         );
 
@@ -252,6 +275,8 @@ export class WeeklyTemplateRepository {
           id: itemId,
           template_id: templateId,
           day_offset: dayOffset,
+          meal_type_id: mealTypeId,
+          meal_slot_id: mealSlotId,
           slot: row.slot,
           recipe_id: row.recipe_id,
           servings,
@@ -330,7 +355,7 @@ export class WeeklyTemplateRepository {
 
     const db = await this.connection();
     const sourceResult = await db.query(
-      `SELECT i.plan_date, i.slot, i.recipe_id, i.servings, r.name AS recipe_name
+      `SELECT i.plan_date, i.meal_type_id, i.meal_slot_id, i.slot, i.recipe_id, i.servings, r.name AS recipe_name
        FROM planned_items i
        INNER JOIN weekly_plans p ON p.id = i.plan_id
        INNER JOIN recipes r ON r.id = i.recipe_id
@@ -354,6 +379,8 @@ export class WeeklyTemplateRepository {
       incomingEntries.push({
         dayOffset,
         targetDate: addDaysUtc(targetMonday, dayOffset),
+        mealTypeId: row.meal_type_id || MEAL_TYPE_IDS.dinner,
+        mealSlotId: row.meal_slot_id || resolveLegacyDinnerSlotId(row.slot),
         slot: row.slot,
         recipeId: row.recipe_id,
         recipeName: row.recipe_name,
@@ -399,7 +426,7 @@ export class WeeklyTemplateRepository {
     }
 
     const itemsRes = await db.query(
-      `SELECT i.day_offset, i.slot, i.recipe_id, i.servings, r.name AS recipe_name
+      `SELECT i.day_offset, i.meal_type_id, i.meal_slot_id, i.slot, i.recipe_id, i.servings, r.name AS recipe_name
        FROM week_template_items i
        LEFT JOIN recipes r ON r.id = i.recipe_id
        WHERE i.template_id = ?
@@ -409,6 +436,8 @@ export class WeeklyTemplateRepository {
 
     const rows = (itemsRes.values ?? []) as Array<{
       day_offset: number;
+      meal_type_id?: string | null;
+      meal_slot_id?: string | null;
       slot: PlanSlot;
       recipe_id: string;
       servings: number;
@@ -427,6 +456,8 @@ export class WeeklyTemplateRepository {
       incomingEntries.push({
         dayOffset,
         targetDate: addDaysUtc(targetMonday, dayOffset),
+        mealTypeId: row.meal_type_id || MEAL_TYPE_IDS.dinner,
+        mealSlotId: row.meal_slot_id || resolveLegacyDinnerSlotId(row.slot),
         slot: row.slot,
         recipeId: row.recipe_id,
         recipeName: row.recipe_name,
@@ -455,8 +486,35 @@ export class WeeklyTemplateRepository {
     skippedMissingRecipeCount: number,
   ): Promise<WeekApplyPreview> {
     const db = await this.connection();
+
+    // Prüfen, ob aktive Mahlzeitenstruktur vorliegt: deaktivierte Mahlzeiten/Gerichtsfelder werden nicht in aktive Ziele eingetragen.
+    const activeStructureRes = await db.query(
+      `SELECT ms.id AS meal_slot_id, ms.meal_type_id
+       FROM meal_slots ms
+       INNER JOIN meal_types mt ON mt.id = ms.meal_type_id
+       WHERE mt.archived_at IS NULL
+         AND mt.is_active = 1
+         AND ms.archived_at IS NULL
+         AND ms.is_active = 1`,
+    );
+    const activeSlotRows = (activeStructureRes.values ?? []) as Array<{
+      meal_slot_id: string;
+      meal_type_id: string;
+    }>;
+    const hasConfiguredSlots = activeSlotRows.length > 0;
+    const activeSlotIds = new Set(activeSlotRows.map(r => r.meal_slot_id));
+
+    let skippedInactiveMealCount = 0;
+    const filteredEntries = hasConfiguredSlots
+      ? entries.filter(entry => {
+          const isActive = activeSlotIds.has(entry.mealSlotId);
+          if (!isActive) skippedInactiveMealCount += 1;
+          return isActive;
+        })
+      : entries;
+
     const targetRes = await db.query(
-      `SELECT i.id, i.plan_date, i.slot, i.recipe_id, i.servings, i.status,
+      `SELECT i.id, i.plan_date, i.meal_type_id, i.meal_slot_id, i.slot, i.recipe_id, i.servings, i.status,
               r.name AS recipe_name
        FROM planned_items i
        INNER JOIN weekly_plans p ON p.id = i.plan_id
@@ -470,14 +528,15 @@ export class WeeklyTemplateRepository {
     // falls nur 'cooked' vorliegt, bleibt der bereits gekochte Eintrag geschützt.
     const existingBySlot = new Map<string, TargetItemRow>();
     for (const row of existingRows) {
-      const key = `${row.plan_date}_${row.slot}`;
+      const slotId = row.meal_slot_id || resolveLegacyDinnerSlotId(row.slot);
+      const key = `${row.plan_date}_${slotId}`;
       const current = existingBySlot.get(key);
       if (!current || row.status === 'planned') {
         existingBySlot.set(key, row);
       }
     }
 
-    const sortedEntries = [...entries].sort(
+    const sortedEntries = [...filteredEntries].sort(
       (a, b) =>
         a.dayOffset - b.dayOffset ||
         (SLOT_ORDER[a.slot] ?? 9) - (SLOT_ORDER[b.slot] ?? 9),
@@ -485,12 +544,14 @@ export class WeeklyTemplateRepository {
 
     const conflicts: WeekPlanConflict[] = [];
     for (const entry of sortedEntries) {
-      const existing = existingBySlot.get(`${entry.targetDate}_${entry.slot}`);
+      const existing = existingBySlot.get(`${entry.targetDate}_${entry.mealSlotId}`);
       if (!existing) continue;
 
       conflicts.push({
         dayOffset: entry.dayOffset,
         targetDate: entry.targetDate,
+        mealTypeId: entry.mealTypeId,
+        mealSlotId: entry.mealSlotId,
         slot: entry.slot,
         incomingRecipeId: entry.recipeId,
         incomingRecipeName: entry.recipeName,
@@ -518,6 +579,7 @@ export class WeeklyTemplateRepository {
       plannedConflictCount,
       cookedConflictCount,
       skippedMissingRecipeCount,
+      skippedInactiveMealCount,
     };
   }
 
@@ -573,11 +635,14 @@ export class WeeklyTemplateRepository {
     await db.beginTransaction();
     try {
       for (const entry of preview.entries) {
+        const mealTypeId = entry.mealTypeId || MEAL_TYPE_IDS.dinner;
+        const mealSlotId = entry.mealSlotId || resolveLegacyDinnerSlotId(entry.slot);
+
         const existingPlannedRes = await db.query(
           `SELECT id FROM planned_items
-           WHERE plan_date = ? AND slot = ? AND status = 'planned'
+           WHERE plan_date = ? AND meal_slot_id = ? AND status = 'planned'
            LIMIT 1`,
-          [entry.targetDate, entry.slot],
+          [entry.targetDate, mealSlotId],
         );
         const existingPlanned = (existingPlannedRes.values ?? [])[0] as
           | { id: string }
@@ -585,9 +650,9 @@ export class WeeklyTemplateRepository {
 
         const existingCookedRes = await db.query(
           `SELECT id FROM planned_items
-           WHERE plan_date = ? AND slot = ? AND status = 'cooked'
+           WHERE plan_date = ? AND meal_slot_id = ? AND status = 'cooked'
            LIMIT 1`,
-          [entry.targetDate, entry.slot],
+          [entry.targetDate, mealSlotId],
         );
         const existingCooked = (existingCookedRes.values ?? [])[0] as
           | { id: string }
@@ -607,9 +672,10 @@ export class WeeklyTemplateRepository {
 
           await db.run(
             `UPDATE planned_items
-             SET plan_id = ?, recipe_id = ?, servings = ?, updated_at = ?
+             SET plan_id = ?, meal_type_id = ?, meal_slot_id = ?, slot = ?,
+                 recipe_id = ?, servings = ?, updated_at = ?
              WHERE id = ? AND status = 'planned'`,
-            [planId, entry.recipeId, entry.servings, now, existingPlanned.id],
+            [planId, mealTypeId, mealSlotId, entry.slot, entry.recipeId, entry.servings, now, existingPlanned.id],
             false,
           );
           touchedItemIds.push(existingPlanned.id);
@@ -618,13 +684,15 @@ export class WeeklyTemplateRepository {
           const itemId = makeUuid();
           await db.run(
             `INSERT INTO planned_items
-             (id, plan_id, plan_date, slot, recipe_id, servings,
+             (id, plan_id, plan_date, meal_type_id, meal_slot_id, slot, recipe_id, servings,
               status, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, 'planned', ?, ?)`,
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'planned', ?, ?)`,
             [
               itemId,
               planId,
               entry.targetDate,
+              mealTypeId,
+              mealSlotId,
               entry.slot,
               entry.recipeId,
               entry.servings,

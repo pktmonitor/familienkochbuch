@@ -65,6 +65,9 @@
                 : 'Noch nicht gekocht'
             }}
           </span>
+          <span v-if="suitableMealLabels.length > 0" class="detail-meal-suitability">
+            🕒 Geeignet für: {{ suitableMealLabels.join(', ') }}
+          </span>
         </div>
 
         <section class="servings-adjuster">
@@ -253,6 +256,14 @@
           <button
             type="button"
             class="btn btn-secondary"
+            @click="emit('add-to-shopping', recipe)"
+          >
+            Zutaten zur Einkaufsliste hinzufügen
+          </button>
+
+          <button
+            type="button"
+            class="btn btn-secondary"
             @click="emit('edit', recipe)"
           >
             Rezept bearbeiten
@@ -422,8 +433,10 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
 import type { Recipe } from '../services/recipe-repository';
 import type { FamilyMember } from '../services/family-repository';
+import type { MealTypeWithSlots } from '../services/meal-config-types';
 
 type RecipePreferenceChoice = 'likes' | 'dislikes' | null;
 
@@ -437,7 +450,7 @@ export interface ScaledIngredientDisplay {
   displayQuantity: string | null;
 }
 
-defineProps<{
+const props = defineProps<{
   recipe: Recipe | null;
   photoPreview: string | null;
   photoError: string | null;
@@ -450,6 +463,7 @@ defineProps<{
   servingsSaveError: string | null;
   scaledIngredients: ReadonlyArray<ScaledIngredientDisplay>;
   familyMembers: ReadonlyArray<FamilyMember>;
+  mealTypes?: ReadonlyArray<MealTypeWithSlots>;
   preferences: Record<string, RecipePreferenceChoice>;
   preferencesBusy: boolean;
   preferencesError: string | null;
@@ -468,6 +482,21 @@ defineProps<{
   formatLastCookedDate: (value: string) => string;
 }>();
 
+const suitableMealLabels = computed(() => {
+  const ids = props.recipe?.suitable_meal_type_ids ?? [];
+  if (ids.length === 0) return [];
+  const byId = new Map((props.mealTypes ?? []).map(m => [m.id, m]));
+  return ids
+    .map(id => {
+      const meal = byId.get(id);
+      if (!meal) return null;
+      return meal.is_active && meal.archived_at === null
+        ? meal.name
+        : `${meal.name} (inaktiv)`;
+    })
+    .filter((label): label is string => Boolean(label));
+});
+
 const emit = defineEmits<{
   (e: 'close'): void;
   (e: 'toggle-favorite', id: string): void;
@@ -478,6 +507,7 @@ const emit = defineEmits<{
   (e: 'set-preference', memberId: string, preference: RecipePreferenceChoice): void;
   (e: 'edit', recipe: Recipe): void;
   (e: 'start-timer', recipe: Recipe): void;
+  (e: 'add-to-shopping', recipe: Recipe): void;
   (e: 'export-pdf'): void;
   (e: 'open-share'): void;
   (e: 'close-share'): void;

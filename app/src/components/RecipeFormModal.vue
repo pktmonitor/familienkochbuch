@@ -284,6 +284,36 @@
             </section>
           </template>
 
+          <!-- Geeignete Mahlzeiten (optional) -->
+          <section
+            v-if="visibleMealTypeOptions.length > 0"
+            class="recipe-meal-types-editor"
+          >
+            <h3>Geeignete Mahlzeiten (optional)</h3>
+            <p class="recipe-meal-types-hint">
+              Keine Auswahl = für alle Mahlzeiten geeignet.
+            </p>
+            <div class="recipe-meal-types-grid">
+              <label
+                v-for="meal in visibleMealTypeOptions"
+                :key="meal.id"
+                class="recipe-meal-type-option"
+                :class="{ 'is-selected': (form.suitable_meal_type_ids ?? []).includes(meal.id) }"
+              >
+                <input
+                  type="checkbox"
+                  :checked="(form.suitable_meal_type_ids ?? []).includes(meal.id)"
+                  :disabled="busy"
+                  @change="emit('toggle-suitable-meal-type', meal.id)"
+                />
+                <span>
+                  {{ meal.name }}
+                  <small v-if="!meal.is_active || meal.archived_at">(inaktiv)</small>
+                </span>
+              </label>
+            </div>
+          </section>
+
           <!-- Familienvorlieben -->
           <section class="recipe-preferences-editor">
             <h3>Familienvorlieben</h3>
@@ -548,6 +578,8 @@ import {
   type ParsedIngredientLine,
 } from '../services/ingredient-parser';
 
+import type { MealTypeWithSlots } from '../services/meal-config-types';
+
 type RecipePreferenceChoice = 'likes' | 'dislikes' | null;
 
 export interface FormIngredientDraft {
@@ -564,6 +596,7 @@ export interface RecipeFormDraft {
   name: string;
   description: string;
   category: string;
+  suitable_meal_type_ids: string[];
   default_servings: number;
   preparation_minutes: number;
   cooking_minutes: number;
@@ -589,12 +622,20 @@ const props = defineProps<{
   photoChanged?: boolean;
   photoError: string | null;
   recipeCategories: readonly string[];
+  mealTypes: ReadonlyArray<MealTypeWithSlots>;
   isRecipeCategory: (category: string | null | undefined) => boolean;
   getRecipeCategoryDisplayLabel: (category: string | null | undefined) => string;
   duplicateMatches: ReadonlyArray<DuplicateRecipeMatchItem>;
   familyMembers: ReadonlyArray<FamilyMember>;
   preferenceValues: Record<string, RecipePreferenceChoice>;
 }>();
+
+const visibleMealTypeOptions = computed(() => {
+  const selectedIds = new Set(props.form?.suitable_meal_type_ids ?? []);
+  return props.mealTypes.filter(
+    meal => (meal.is_active && meal.archived_at === null) || selectedIds.has(meal.id),
+  );
+});
 
 const emit = defineEmits<{
   (e: 'cancel'): void;
@@ -604,6 +645,7 @@ const emit = defineEmits<{
   (e: 'remove-photo'): void;
   (e: 'step-servings', delta: number): void;
   (e: 'open-similar', recipeId: string): void;
+  (e: 'toggle-suitable-meal-type', mealTypeId: string): void;
   (e: 'set-preference', memberId: string, preference: RecipePreferenceChoice): void;
   (e: 'add-ingredient'): void;
   (e: 'remove-ingredient', index: number): void;
@@ -1027,5 +1069,56 @@ function applyQuickIngredients(applyMode: 'append' | 'replace'): void {
     grid-template-columns: 64px minmax(0, 1fr) 72px auto;
     gap: 6px;
   }
+}
+
+.recipe-meal-types-editor {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-elevated);
+}
+
+.recipe-meal-types-editor h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.recipe-meal-types-hint {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.recipe-meal-types-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.recipe-meal-type-option {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch-min);
+  padding: 6px 12px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-surface);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.recipe-meal-type-option.is-selected {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-text);
+}
+
+.recipe-meal-type-option input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-primary);
 }
 </style>

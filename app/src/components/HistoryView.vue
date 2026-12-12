@@ -55,6 +55,7 @@
       v-if="historySubTab === 'stats'"
       :entries="cookingHistory"
       :all-recipes="allKnownRecipes"
+      :active-meal-structure="activeMealStructure"
       @open-recipe="emit('open-recipe-by-id', $event)"
     />
 
@@ -280,6 +281,13 @@
                     ? 'Automatisch abgeschlossen – nicht bestätigt'
                     : '✓ Tatsächlich gekocht'
                 }}
+              </span>
+
+              <span
+                v-if="formatEntryMealLabel(entry)"
+                class="history-entry-meal-tag"
+              >
+                {{ formatEntryMealLabel(entry) }}
               </span>
 
               <time :datetime="entry.cooked_at" class="tabular-nums">
@@ -610,6 +618,12 @@
                     >
                       {{ entry.recipe_name }}
                     </button>
+                    <span
+                      v-if="formatEntryMealLabel(entry)"
+                      class="history-entry-meal-tag"
+                    >
+                      {{ formatEntryMealLabel(entry) }}
+                    </span>
                     <time :datetime="entry.cooked_at" class="tabular-nums">
                       {{ formatCookingHistoryDate(entry.cooked_at) }}
                     </time>
@@ -673,6 +687,13 @@
                       ? 'Automatisch abgeschlossen – nicht bestätigt'
                       : '✓ Tatsächlich gekocht'
                   }}
+                </span>
+
+                <span
+                  v-if="formatEntryMealLabel(entry)"
+                  class="history-entry-meal-tag"
+                >
+                  {{ formatEntryMealLabel(entry) }}
                 </span>
 
                 <time :datetime="entry.cooked_at" class="tabular-nums">
@@ -873,12 +894,14 @@
 import HistoryStatisticsSection from './HistoryStatisticsSection.vue';
 import type { CookingHistoryEntry } from '../services/cooking-history-repository';
 import type { FamilyMember } from '../services/family-repository';
+import type { MealTypeWithSlots } from '../services/meal-config-types';
 import type { Recipe } from '../services/recipe-repository';
 
 defineProps<{
   historySubTab: 'calendar' | 'stats';
   cookingHistory: ReadonlyArray<CookingHistoryEntry>;
   allKnownRecipes: ReadonlyArray<Recipe>;
+  activeMealStructure?: ReadonlyArray<MealTypeWithSlots>;
   recipes: ReadonlyArray<Recipe>;
   familyMembers: ReadonlyArray<FamilyMember>;
   cookingHistoryLoading: boolean;
@@ -966,6 +989,13 @@ const emit = defineEmits<{
 function onManualRecipeChange(event: Event): void {
   emit('update:manualHistoryRecipeId', (event.target as HTMLSelectElement).value);
   emit('manual-recipe-change');
+}
+
+function formatEntryMealLabel(entry: CookingHistoryEntry): string {
+  const mealName = (entry.meal_type_name ?? '').trim();
+  const slotName = (entry.meal_slot_name ?? '').trim();
+  if (mealName && slotName) return `${mealName} · ${slotName}`;
+  return mealName || slotName;
 }
 </script>
 
@@ -1339,6 +1369,19 @@ function onManualRecipeChange(event: Event): void {
   border: 1px solid var(--color-border);
   background: var(--color-bg-secondary);
   color: var(--color-text-secondary);
+}
+
+.history-entry-meal-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  padding: 2px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  background: var(--color-bg-elevated);
+  color: var(--color-accent-text) !important;
+  font-size: var(--text-xs) !important;
+  font-weight: 600;
 }
 
 .history-day-entry > button,

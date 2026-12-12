@@ -4,6 +4,7 @@
       :current-view="currentView"
       :active-timer-count="activeTimerCount"
       :finished-timer-count="finishedTimerCount"
+      :open-shopping-count="openShoppingCount"
       @back="handleAppBack"
       @home="goHome"
       @open-timers="openTimersView()"
@@ -75,42 +76,61 @@
 
           <div v-else-if="hasTodayPlannedMeals" class="home-today-grid">
             <button
-              v-for="slot in todayDisplayedSlots"
-              :key="slot.value"
+              v-for="entry in todayDisplayedEntries"
+              :key="entry.slot.id"
               type="button"
               class="home-today-card"
-              :class="{ 'is-cooked': getTodayDisplayedPlanItem(slot.value)?.status === 'cooked' }"
-              @click="openTodayPlannedRecipe(slot.value)"
+              :class="{ 'is-cooked': entry.item.status === 'cooked' }"
+              @click="openTodayPlannedRecipe(entry.slot.id)"
             >
               <div class="home-today-card-media">
                 <img
-                  v-if="
-                    getTodayDisplayedPlanItem(slot.value)?.recipe_id &&
-                    recipePhotoPreviews[getTodayDisplayedPlanItem(slot.value)?.recipe_id ?? '']
-                  "
-                  :src="recipePhotoPreviews[getTodayDisplayedPlanItem(slot.value)?.recipe_id ?? '']"
-                  :alt="'Foto von ' + recipeNameForId(getTodayDisplayedPlanItem(slot.value)?.recipe_id ?? '')"
+                  v-if="recipePhotoPreviews[entry.item.recipe_id]"
+                  :src="recipePhotoPreviews[entry.item.recipe_id]"
+                  :alt="'Foto von ' + recipeNameForId(entry.item.recipe_id)"
                   loading="lazy"
                   decoding="async"
                 />
                 <span v-else class="home-card-placeholder" aria-hidden="true">
-                  {{ slot.value === 'soup' ? '🍲' : slot.value === 'main' ? '🍽️' : '🥗' }}
+                  {{ homeSlotEmoji(entry.slot) }}
                 </span>
               </div>
               <div class="home-today-card-body">
                 <span class="home-card-meta">
-                  {{ slot.label }}
+                  {{ todayActiveMealStructure.length > 1 ? `${entry.meal.name} · ${entry.slot.name}` : entry.slot.name }}
                   <span aria-hidden="true">·</span>
-                  <span class="tabular-nums">{{ getTodayDisplayedPlanItem(slot.value)?.servings }} Portionen</span>
+                  <span class="tabular-nums">{{ entry.item.servings }} Portionen</span>
                 </span>
-                <strong>{{ recipeNameForId(getTodayDisplayedPlanItem(slot.value)?.recipe_id ?? '') }}</strong>
+                <strong>{{ recipeNameForId(entry.item.recipe_id) }}</strong>
                 <span
-                  v-if="getTodayDisplayedPlanItem(slot.value)?.status === 'cooked'"
+                  v-if="entry.item.status === 'cooked'"
                   class="home-cooked-text"
                 >
                   ✓ Gekocht
                 </span>
               </div>
+            </button>
+          </div>
+
+          <div v-else-if="activeMealStructure.length === 0" class="home-today-empty">
+            <p>Aktuell ist keine Mahlzeit aktiv. Aktiviere mindestens eine Mahlzeit in der Konfiguration.</p>
+            <button
+              type="button"
+              class="btn btn-primary"
+              @click="openMealConfigModal"
+            >
+              Mahlzeiten konfigurieren
+            </button>
+          </div>
+
+          <div v-else-if="todayActiveMealStructure.length === 0" class="home-today-empty">
+            <p>Alle aktiven Mahlzeiten wurden für heute ausgelassen.</p>
+            <button
+              type="button"
+              class="btn btn-secondary"
+              @click="openTodayView"
+            >
+              Tagesansicht öffnen
             </button>
           </div>
 
@@ -134,6 +154,10 @@
           <button type="button" class="home-stat-card" @click="openFavoriteRecipesView">
             <strong class="tabular-nums">{{ favoriteRecipesCount }}</strong>
             <span>Favoriten</span>
+          </button>
+          <button type="button" class="home-stat-card" @click="openShoppingView">
+            <strong class="tabular-nums">{{ openShoppingCount }}</strong>
+            <span>Einkaufsliste</span>
           </button>
           <button type="button" class="home-stat-card" @click="openFamilyView">
             <strong class="tabular-nums">{{ familyMembers.length }}</strong>
@@ -202,17 +226,20 @@
         :weekly-error="weeklyError"
         :weekly-busy="weeklyBusy"
         :today-weekly-day="todayWeeklyDay"
-        :weekly-slots="weeklySlots"
+        :active-meals-for-today="todayActiveMealStructure"
+        :skipped-meals-today="todaySkippedMealTypes"
         :recipe-photo-previews="recipePhotoPreviews"
         :recipe-name-for-id="recipeNameForId"
         :get-today-displayed-plan-item="getTodayDisplayedPlanItem"
         :timer-refresh-token="timerRefreshToken"
         @open-weekly="openWeeklyPlanView"
+        @open-meal-config="openMealConfigModal"
         @open-timers="openTimersView()"
         @timers-changed="refreshTimerSummary"
         @open-planned-recipe="openTodayPlannedRecipe"
         @mark-cooked="markWeeklyPlanItemCooked"
         @undo-cooked="undoWeeklyPlanItemCooked"
+        @restore-skipped-meal="restoreSkippedMealToday"
       />
 
       <!-- Wochenplanung -->
@@ -233,7 +260,9 @@
         :today-weekly-day="todayWeeklyDay"
         :is-current-weekly-week="isCurrentWeeklyWeek"
         :has-shuffleable-weekly-days="hasShuffleableWeeklyDays"
-        :weekly-slots="weeklySlots"
+        :active-meal-structure="activeMealStructure"
+        :all-meal-types="mealTypesAll"
+        :weekly-day-skips="weeklyDaySkips"
         :family-members="familyMembers"
         :shuffle-ignore-family-preferences="shuffleIgnoreFamilyPreferences"
         :active-shuffle-member-ids="activeShuffleMemberIds"
@@ -262,6 +291,7 @@
         :weekly-apply-preview="weeklyApplyPreview"
         :is-today-date="isTodayDate"
         :can-shuffle-plan-date="canShufflePlanDate"
+        :can-shuffle-plan-day="canShufflePlanDay"
         :has-planned-weekly-day="hasPlannedWeeklyDay"
         :has-cooked-weekly-day="hasCookedWeeklyDay"
         :count-active-planned-for-day="countActivePlannedForDay"
@@ -282,6 +312,8 @@
         @go-today="goToWeeklyToday"
         @select-strip-day="selectWeeklyStripDay"
         @shift-window="shiftWeeklyWindow"
+        @open-meal-config="openMealConfigModal"
+        @toggle-meal-day-skip="toggleMealDaySkip"
         @start-shuffle-day="startWeeklyShuffleForSelectedDay"
         @start-shuffle-week="startWeeklyShuffleForWeek"
         @select-all-shuffle-members="selectAllShuffleMembers"
@@ -317,6 +349,7 @@
         @analyze-template-apply="analyzeWeeklyTemplateApply"
         @clear-apply-preview="clearWeeklyApplyPreview"
         @confirm-apply-preview="confirmWeeklyApplyPreview"
+        @create-shopping-list="openWeeklyShoppingPreview"
       />
 
       <!-- Kochhistorie: Monat -> Woche -> Tag & Statistiken -->
@@ -325,6 +358,7 @@
         :history-sub-tab="historySubTab"
         :cooking-history="cookingHistory"
         :all-known-recipes="allKnownRecipes"
+        :active-meal-structure="activeMealStructure"
         :recipes="recipes"
         :family-members="familyMembers"
         :cooking-history-loading="cookingHistoryLoading"
@@ -437,6 +471,18 @@
         :cleanup-detached-photo="cleanupDetachedPhoto"
       />
 
+      <!-- Gemeinsame Einkaufsliste -->
+      <ShoppingListView
+        v-else-if="currentView === 'shopping'"
+        ref="shoppingViewRef"
+        :capture-photo="captureSharedPhoto"
+        :select-photo="selectSharedPhoto"
+        :load-photo-as-data-url="loadSharedPhotoDataUrl"
+        :cleanup-detached-photo="cleanupDetachedPhoto"
+        @changed="refreshShoppingCount"
+        @open-recipe="openRecipeById"
+      />
+
       <!-- Mehr-Hub -->
       <MoreHubView
         v-else-if="currentView === 'more'"
@@ -472,7 +518,10 @@
       />
 
       <!-- Darstellungseinstellungen -->
-      <DisplaySettingsView v-else-if="currentView === 'settings'" />
+      <DisplaySettingsView
+        v-else-if="currentView === 'settings'"
+        @open-meal-config="openMealConfigModal"
+      />
 
       <!-- Rezeptübersicht & Archiv -->
       <RecipesView
@@ -486,6 +535,8 @@
         :archive-restore-busy-id="archiveRestoreBusyId"
         :search-query="searchQuery"
         :selected-category-filter="selectedCategoryFilter"
+        :selected-meal-type-filter="selectedMealTypeFilter"
+        :active-meal-types="activeMealTypes"
         :selected-ingredient-filters="selectedIngredientFilters"
         :selected-family-member-ids="selectedFamilyMemberIds"
         :show-favorites-only="showFavoritesOnly"
@@ -511,6 +562,7 @@
         :ingredient-match-count-for-recipe="ingredientMatchCountForRecipe"
         @update:search-query="searchQuery = $event"
         @update:selected-category-filter="selectedCategoryFilter = $event"
+        @update:selected-meal-type-filter="selectedMealTypeFilter = $event"
         @update:selected-ingredient-filters="selectedIngredientFilters = $event"
         @update:selected-family-member-ids="selectedFamilyMemberIds = $event"
         @update:show-favorites-only="showFavoritesOnly = $event"
@@ -546,6 +598,7 @@
       :servings-save-error="servingsSaveError"
       :scaled-ingredients="scaledIngredients"
       :family-members="familyMembers"
+      :meal-types="mealTypesAll"
       :preferences="selectedRecipePreferences"
       :preferences-busy="selectedRecipePreferencesBusy"
       :preferences-error="selectedRecipePreferencesError"
@@ -571,6 +624,7 @@
       @set-preference="setSelectedRecipePreference"
       @edit="openEditForm"
       @start-timer="startTimerForRecipe"
+      @add-to-shopping="openRecipeShoppingPreview"
       @export-pdf="exportSelectedRecipePdf"
       @open-share="openRecipeShareDialog"
       @close-share="closeRecipeShareDialog"
@@ -593,6 +647,7 @@
       :photo-preview="newRecipePhotoPreview"
       :photo-error="photoError"
       :recipe-categories="recipeCategories"
+      :meal-types="mealTypesAll"
       :is-recipe-category="isRecipeCategory"
       :get-recipe-category-display-label="getRecipeCategoryDisplayLabel"
       :duplicate-matches="createDuplicateMatches"
@@ -605,6 +660,7 @@
       @remove-photo="removeNewPhoto"
       @step-servings="stepNewRecipeServings"
       @open-similar="openSimilarRecipeFromCreate"
+      @toggle-suitable-meal-type="toggleNewRecipeSuitableMealType"
       @set-preference="setNewRecipePreference"
       @add-ingredient="addIngredient"
       @remove-ingredient="removeIngredient"
@@ -625,6 +681,7 @@
       :photo-changed="editingPhotoChanged"
       :photo-error="photoError"
       :recipe-categories="recipeCategories"
+      :meal-types="mealTypesAll"
       :is-recipe-category="isRecipeCategory"
       :get-recipe-category-display-label="getRecipeCategoryDisplayLabel"
       :duplicate-matches="[]"
@@ -636,6 +693,7 @@
       @select-photo="selectEditPhoto"
       @remove-photo="removeEditPhoto"
       @step-servings="stepEditingRecipeServings"
+      @toggle-suitable-meal-type="toggleEditingRecipeSuitableMealType"
       @set-preference="setEditingRecipePreference"
       @add-ingredient="addIngredient"
       @remove-ingredient="removeIngredient"
@@ -738,9 +796,29 @@
       </div>
     </div>
 
+    <ShoppingPreviewModal
+      :visible="Boolean(shoppingPreviewContext)"
+      :mode="shoppingPreviewContext?.mode ?? 'recipe'"
+      :recipe="shoppingPreviewContext?.recipe ?? null"
+      :initial-servings="shoppingPreviewContext?.initialServings ?? 4"
+      :weekly-plan="weeklyPlan"
+      :recipes="recipes"
+      :weekly-range-label="weeklyRangeLabel"
+      :format-weekly-day-short="formatWeeklyDayShort"
+      @close="closeShoppingPreview"
+      @applied="handleShoppingPreviewApplied"
+    />
+
+    <MealConfigModal
+      :visible="showMealConfigModal"
+      @close="showMealConfigModal = false"
+      @changed="handleMealConfigChanged"
+    />
+
     <BottomNavigation
       :current-view="currentView"
       :visible="showBottomNav"
+      :open-shopping-count="openShoppingCount"
       @navigate="navigateFromBottomBar"
     />
   </div>
@@ -782,7 +860,7 @@ import {
   WeeklyPlanRepository,
   type WeeklyPlan,
   type WeeklyPlanDay,
-  type PlanSlot,
+  type PlannedItem,
   type PlannedMenuItemInput,
 } from './services/weekly-plan-repository';
 import {
@@ -791,16 +869,25 @@ import {
   type WeekConflictStrategy,
   type WeekTemplate,
 } from './services/weekly-template-repository';
+import { MealConfigRepository } from './services/meal-config-repository';
+import {
+  resolveLegacySlotLabel,
+  type MealDaySkipRecord,
+  type MealSlotRecord,
+  type MealTypeWithSlots,
+} from './services/meal-config-types';
 import {
   CookingHistoryRepository,
   type CookingHistoryEntry,
 } from './services/cooking-history-repository';
 import {
-  createShuffleProposals,
-  reshuffleProposalCategory,
+  buildActiveShuffleSlotsForDate,
+  createFlexibleShuffleProposals,
+  reshuffleFlexibleProposalSlot,
+  isRecipeSuitableForMealType,
+  getShuffleCategory,
   getShuffleUnavailableMessage,
-  type ShuffleProposal,
-  type ShuffleCategory,
+  type FlexibleShuffleProposal,
   type ShuffleProposalKey,
   type ShuffleUnavailableReason,
 } from './services/shuffle-service';
@@ -809,17 +896,21 @@ import AppHeader from './components/AppHeader.vue';
 import BottomNavigation, { type NavTabView } from './components/BottomNavigation.vue';
 import TodayView from './components/TodayView.vue';
 import WeeklyPlanView from './components/WeeklyPlanView.vue';
+import MealConfigModal from './components/MealConfigModal.vue';
 import HistoryView from './components/HistoryView.vue';
 import FamilyView from './components/FamilyView.vue';
 import RecipesView, { type RecipeSortMode } from './components/RecipesView.vue';
 import RecipeDetailModal from './components/RecipeDetailModal.vue';
 import RecipeFormModal, { type FormIngredientDraft } from './components/RecipeFormModal.vue';
 import PantryView from './components/PantryView.vue';
+import ShoppingListView from './components/ShoppingListView.vue';
+import ShoppingPreviewModal from './components/ShoppingPreviewModal.vue';
 import MoreHubView, { type MoreTargetView } from './components/MoreHubView.vue';
 import BackupRestoreView from './components/BackupRestoreView.vue';
 import DisplaySettingsView from './components/DisplaySettingsView.vue';
 import FamilyDevicesView from './components/FamilyDevicesView.vue';
 import TimersView from './components/TimersView.vue';
+import { ShoppingRepository } from './services/shopping-repository';
 import { SharedTimerService } from './services/shared-timer-service';
 import type { SharedTimerRecord } from './services/sync-types';
 import {
@@ -834,7 +925,7 @@ import { exportBinaryFileOffline, sanitizeExportFilename } from './services/file
 
 
 interface WeeklyShuffleSession {
-  proposals: ShuffleProposal<Recipe>[];
+  proposals: FlexibleShuffleProposal<Recipe>[];
   familyMemberIds: string[];
   preferences: MemberRecipePreference[];
   recentlyCookedRecipeIds: string[];
@@ -849,12 +940,15 @@ export default defineComponent({
     BottomNavigation,
     TodayView,
     WeeklyPlanView,
+    MealConfigModal,
     HistoryView,
     FamilyView,
     RecipesView,
     RecipeDetailModal,
     RecipeFormModal,
     PantryView,
+    ShoppingListView,
+    ShoppingPreviewModal,
     MoreHubView,
     TimersView,
     BackupRestoreView,
@@ -871,6 +965,7 @@ export default defineComponent({
       : new RecipePhotoService();
     const mediaRepository = new MediaRepository();
     const familyRepository = new FamilyRepository();
+    const mealConfigRepository = new MealConfigRepository();
 
     const recipeCategories = RECIPE_CATEGORY_OPTIONS;
 
@@ -881,6 +976,7 @@ export default defineComponent({
     const error = ref<string | null>(null);
     const searchQuery = ref('');
     const selectedCategoryFilter = ref('');
+    const selectedMealTypeFilter = ref('');
     const selectedIngredientFilters = ref<string[]>([]);
     const showFilterPanel = ref(false);
     const recipeIngredientIndex = ref<
@@ -946,6 +1042,7 @@ export default defineComponent({
       | 'today'
       | 'history'
       | 'pantry'
+      | 'shopping'
       | 'timers'
       | 'more'
       | 'backup'
@@ -955,6 +1052,14 @@ export default defineComponent({
     const previousViewBeforeTimers = ref<AppRootView>('home');
     const timerPrefillRecipeId = ref<string | null>(null);
     const pantryViewRef = ref<{ refreshData: () => Promise<void> } | null>(null);
+    const shoppingViewRef = ref<{ refreshData: () => Promise<void> } | null>(null);
+    const shoppingRepository = new ShoppingRepository();
+    const openShoppingCount = ref(0);
+    const shoppingPreviewContext = ref<{
+      mode: 'recipe' | 'weekly';
+      recipe: Recipe | null;
+      initialServings: number;
+    } | null>(null);
     const syncEngine = SyncEngineService.getInstance();
     const syncTracking = SyncTrackingService.getInstance();
     const timerService = SharedTimerService.getInstance();
@@ -1099,7 +1204,7 @@ export default defineComponent({
     const manualHistoryPhotoPreview = ref<string | null>(null);
     const markCookedDialogTarget = ref<{
       day: WeeklyPlanDay;
-      slot: PlanSlot;
+      mealSlotId: string;
       itemId: string;
       recipeName: string;
       servings: number;
@@ -1293,6 +1398,28 @@ export default defineComponent({
       }).format(parseHistoryDate(date));
     });
 
+    // Flexible Mahlzeitenstruktur & tagesweise Auslassungen
+    const mealTypesAll = ref<MealTypeWithSlots[]>([]);
+    const weeklyDaySkips = ref<MealDaySkipRecord[]>([]);
+    const showMealConfigModal = ref(false);
+
+    const activeMealTypes = computed(() =>
+      mealTypesAll.value.filter(
+        meal => meal.is_active && meal.archived_at === null,
+      ),
+    );
+
+    const activeMealStructure = computed(() =>
+      activeMealTypes.value
+        .map(meal => ({
+          ...meal,
+          slots: meal.slots.filter(
+            slot => slot.is_active && slot.archived_at === null,
+          ),
+        }))
+        .filter(meal => meal.slots.length > 0),
+    );
+
     // Shuffle-Vorschläge bleiben bis zur Übernahme ausschließlich im UI-Pop-up.
     const weeklyShuffleSessions = ref<
       Record<string, WeeklyShuffleSession>
@@ -1300,7 +1427,7 @@ export default defineComponent({
     const weeklyShuffleModalDate = ref<string | null>(null);
     const pendingShuffleOverwrite = ref<{
       planDate: string;
-      proposal: ShuffleProposal<Recipe>;
+      proposal: FlexibleShuffleProposal<Recipe>;
       existingItems: { slotLabel: string; recipeName: string }[];
       hasCookedItems: boolean;
     } | null>(null);
@@ -1364,17 +1491,13 @@ export default defineComponent({
     const weeklyExpandedSlots = ref<Record<string, boolean>>({});
     const weeklyRecipePicker = ref<{
       planDate: string;
-      slot: PlanSlot;
+      mealTypeId: string;
+      mealSlotId: string;
+      slotKey: string;
       recipeId: string | null;
     } | null>(null);
     const weeklyPickerSearch = ref('');
     const weeklyPickerCategoryFilter = ref<'slot' | 'none' | 'other' | 'all'>('slot');
-
-    const weeklySlots: { value: PlanSlot; label: string }[] = [
-      { value: 'soup', label: 'Suppe' },
-      { value: 'main', label: 'Hauptgericht' },
-      { value: 'side', label: 'Beilage' },
-    ];
 
     let weeklyTouchStartX: number | null = null;
 
@@ -1484,6 +1607,7 @@ export default defineComponent({
       name: string;
       description: string;
       category: string;
+      suitable_meal_type_ids: string[];
       default_servings: number;
       preparation_minutes: number;
       cooking_minutes: number;
@@ -1500,6 +1624,7 @@ export default defineComponent({
       name: form.name.trim(),
       description: form.description,
       category: form.category,
+      suitable_meal_type_ids: [...(form.suitable_meal_type_ids ?? [])],
       default_servings: form.default_servings,
       preparation_minutes: form.preparation_minutes,
       cooking_minutes: form.cooking_minutes,
@@ -1519,6 +1644,7 @@ export default defineComponent({
       name: '',
       description: '',
       category: '',
+      suitable_meal_type_ids: [],
       default_servings: 4,
       preparation_minutes: 0,
       cooking_minutes: 0,
@@ -1649,6 +1775,13 @@ export default defineComponent({
         );
       }
 
+      // Optionale Mahlzeiteneignung.
+      if (selectedMealTypeFilter.value) {
+        result = result.filter(recipe =>
+          isRecipeSuitableForMealType(recipe, selectedMealTypeFilter.value),
+        );
+      }
+
       // Freitextsuche durchsucht Name, Beschreibung, Kategorie und Zutaten.
       const query = normalizeFilterText(searchQuery.value);
 
@@ -1733,6 +1866,7 @@ export default defineComponent({
     const resetRecipeFilters = (): void => {
       searchQuery.value = '';
       selectedCategoryFilter.value = '';
+      selectedMealTypeFilter.value = '';
       selectedIngredientFilters.value = [];
       showFavoritesOnly.value = false;
       recipeSortMode.value = 'default';
@@ -1746,6 +1880,7 @@ export default defineComponent({
     const activeFilterCount = computed(() =>
       Number(Boolean(searchQuery.value.trim())) +
       Number(Boolean(selectedCategoryFilter.value)) +
+      Number(Boolean(selectedMealTypeFilter.value)) +
       selectedIngredientFilters.value.length +
       Number(showFavoritesOnly.value) +
       selectedFamilyMemberIds.value.length
@@ -1889,18 +2024,99 @@ export default defineComponent({
       }).format(date);
     });
 
-    const getTodayDisplayedPlanItem = (slot: PlanSlot) => {
-      const day = todayWeeklyDay.value;
-      return day ? getWeeklyDisplayedPlanItem(day, slot) : null;
+    const isMealSkippedOnDate = (
+      planDate: string,
+      mealTypeId: string,
+    ): boolean =>
+      weeklyDaySkips.value.some(
+        skip =>
+          skip.plan_date === planDate &&
+          skip.meal_type_id === mealTypeId &&
+          skip.is_skipped,
+      );
+
+    const skippedMealIdsSetForDate = (planDate: string): Set<string> => {
+      const set = new Set<string>();
+      for (const skip of weeklyDaySkips.value) {
+        if (skip.plan_date === planDate && skip.is_skipped) {
+          set.add(skip.meal_type_id);
+        }
+      }
+      return set;
     };
 
-    const todayDisplayedSlots = computed(() =>
-      weeklySlots.filter(slot => Boolean(getTodayDisplayedPlanItem(slot.value))),
-    );
+    const getActiveSlotsForDate = (
+      planDate: string,
+    ): Array<{ meal: MealTypeWithSlots; slot: MealSlotRecord }> => {
+      const result: Array<{ meal: MealTypeWithSlots; slot: MealSlotRecord }> = [];
+      for (const meal of activeMealStructure.value) {
+        if (isMealSkippedOnDate(planDate, meal.id)) continue;
+        for (const slot of meal.slots) {
+          result.push({ meal, slot });
+        }
+      }
+      return result;
+    };
+
+    const todayActiveMealStructure = computed(() => {
+      const todayIso = getCurrentLocalDateIso();
+      return activeMealStructure.value.filter(
+        meal => !isMealSkippedOnDate(todayIso, meal.id),
+      );
+    });
+
+    const todaySkippedMealTypes = computed(() => {
+      const todayIso = getCurrentLocalDateIso();
+      return activeMealStructure.value.filter(meal =>
+        isMealSkippedOnDate(todayIso, meal.id),
+      );
+    });
+
+    const getTodayDisplayedPlanItem = (mealSlotId: string): PlannedItem | null => {
+      const day = todayWeeklyDay.value;
+      return day ? getWeeklyDisplayedPlanItem(day, mealSlotId) : null;
+    };
+
+    const todayDisplayedEntries = computed(() => {
+      const entries: Array<{
+        meal: MealTypeWithSlots;
+        slot: MealSlotRecord;
+        item: PlannedItem;
+      }> = [];
+      for (const meal of todayActiveMealStructure.value) {
+        for (const slot of meal.slots) {
+          const item = getTodayDisplayedPlanItem(slot.id);
+          if (item) {
+            entries.push({ meal, slot, item });
+          }
+        }
+      }
+      return entries;
+    });
 
     const hasTodayPlannedMeals = computed(
-      () => todayDisplayedSlots.value.length > 0,
+      () => todayDisplayedEntries.value.length > 0,
     );
+
+    const homeSlotEmoji = (slot: MealSlotRecord): string => {
+      const key = slot.slot_key.toLowerCase();
+      if (slot.preferred_category_key === 'soup' || key.includes('suppe') || key === 'soup') {
+        return '🍲';
+      }
+      if (slot.preferred_category_key === 'side' || key.includes('beilage') || key.includes('salat') || key === 'side') {
+        return '🥗';
+      }
+      if (key.includes('dessert') || key.includes('nachtisch')) {
+        return '🍨';
+      }
+      if (key.includes('frueh') || key.includes('früh')) {
+        return '🥐';
+      }
+      if (slot.preferred_category_key === 'main' || key === 'main') {
+        return '🍽️';
+      }
+      return '🍴';
+    };
 
     const favoriteRecipesCount = computed(
       () => recipes.value.filter(recipe => recipe.is_favorite).length,
@@ -1978,37 +2194,37 @@ export default defineComponent({
       }).format(date).replace(/\.$/, '');
     };
 
-    const weeklySlotKey = (date: string, slot: PlanSlot): string =>
-      `${date}_${slot}`;
+    const weeklySlotKey = (date: string, mealSlotId: string): string =>
+      `${date}_${mealSlotId}`;
 
-    const getWeeklyPlanItem = (day: WeeklyPlanDay, slot: PlanSlot) =>
+    const getWeeklyPlanItem = (day: WeeklyPlanDay, mealSlotId: string): PlannedItem | null =>
       day.planned_items.find(
-        item => item.slot === slot && item.status === 'planned'
+        item => item.meal_slot_id === mealSlotId && item.status === 'planned',
       ) ?? null;
 
     // Für die Anzeige auch gekochte Einträge berücksichtigen.
     // Ein neuer geplanter Eintrag hat Vorrang vor älteren gekochten Einträgen.
     const getWeeklyDisplayedPlanItem = (
       day: WeeklyPlanDay,
-      slot: PlanSlot,
-    ) => {
-      const plannedItem = getWeeklyPlanItem(day, slot);
+      mealSlotId: string,
+    ): PlannedItem | null => {
+      const plannedItem = getWeeklyPlanItem(day, mealSlotId);
       if (plannedItem) return plannedItem;
 
       return day.planned_items
-        .filter(item => item.slot === slot && item.status === 'cooked')
+        .filter(item => item.meal_slot_id === mealSlotId && item.status === 'cooked')
         .sort((left, right) =>
-          right.updated_at.localeCompare(left.updated_at)
+          right.updated_at.localeCompare(left.updated_at),
         )[0] ?? null;
     };
 
     const weeklyRecipeSelectionValue = (
       day: WeeklyPlanDay,
-      slot: PlanSlot
+      mealSlotId: string,
     ): string => {
-      const key = weeklySlotKey(day.plan_date, slot);
+      const key = weeklySlotKey(day.plan_date, mealSlotId);
       return weeklyRecipeSelections.value[key] ??
-        getWeeklyPlanItem(day, slot)?.recipe_id ??
+        getWeeklyPlanItem(day, mealSlotId)?.recipe_id ??
         '';
     };
 
@@ -2022,18 +2238,18 @@ export default defineComponent({
 
     const weeklyServingsValue = (
       day: WeeklyPlanDay,
-      slot: PlanSlot
+      mealSlotId: string,
     ): number => {
-      const key = weeklySlotKey(day.plan_date, slot);
+      const key = weeklySlotKey(day.plan_date, mealSlotId);
 
       if (weeklyServingsDraft.value[key] !== undefined) {
         return weeklyServingsDraft.value[key];
       }
 
-      const existing = getWeeklyPlanItem(day, slot);
+      const existing = getWeeklyPlanItem(day, mealSlotId);
       if (existing) return existing.servings;
 
-      const selectedId = weeklyRecipeSelectionValue(day, slot);
+      const selectedId = weeklyRecipeSelectionValue(day, mealSlotId);
       const selectedRecipe =
         recipes.value.find(item => item.id === selectedId) ?? null;
 
@@ -2046,53 +2262,81 @@ export default defineComponent({
       'Rezept nicht gefunden';
 
     const hasPlannedWeeklyDay = (day: WeeklyPlanDay): boolean =>
-      weeklySlots.some(
-        slot => getWeeklyDisplayedPlanItem(day, slot.value)?.status === 'planned',
+      getActiveSlotsForDate(day.plan_date).some(
+        ({ slot }) => getWeeklyDisplayedPlanItem(day, slot.id)?.status === 'planned',
       );
 
     const hasCookedWeeklyDay = (day: WeeklyPlanDay): boolean =>
-      weeklySlots.some(
-        slot => getWeeklyDisplayedPlanItem(day, slot.value)?.status === 'cooked',
+      getActiveSlotsForDate(day.plan_date).some(
+        ({ slot }) => getWeeklyDisplayedPlanItem(day, slot.id)?.status === 'cooked',
       );
 
-    const countActivePlannedForDay = (day: WeeklyPlanDay): number =>
-      day.planned_items.filter(item => item.status === 'planned').length;
+    const countActivePlannedForDay = (day: WeeklyPlanDay): number => {
+      const activeSlotIds = new Set(
+        getActiveSlotsForDate(day.plan_date).map(({ slot }) => slot.id),
+      );
+      return day.planned_items.filter(
+        item => item.status === 'planned' && activeSlotIds.has(item.meal_slot_id),
+      ).length;
+    };
 
     const weeklyDayStatusBadge = (day: WeeklyPlanDay): string => {
-      const displayedCount = weeklySlots.filter(
-        slot => Boolean(getWeeklyDisplayedPlanItem(day, slot.value)),
+      const activeSlots = getActiveSlotsForDate(day.plan_date);
+      if (activeSlots.length === 0) {
+        return activeMealStructure.value.length > 0 ? 'Ausgelassen' : 'Keine Felder';
+      }
+
+      const displayedCount = activeSlots.filter(
+        ({ slot }) => Boolean(getWeeklyDisplayedPlanItem(day, slot.id)),
       ).length;
-      const cookedCount = weeklySlots.filter(
-        slot => getWeeklyDisplayedPlanItem(day, slot.value)?.status === 'cooked',
+      const cookedCount = activeSlots.filter(
+        ({ slot }) => getWeeklyDisplayedPlanItem(day, slot.id)?.status === 'cooked',
       ).length;
 
       if (displayedCount === 0) return 'Noch offen';
       if (cookedCount === displayedCount) {
-        return `✓ ${cookedCount}/3 gekocht`;
+        return `✓ ${cookedCount}/${activeSlots.length} gekocht`;
       }
-      return `${displayedCount}/3 geplant`;
+      return `${displayedCount}/${activeSlots.length} geplant`;
+    };
+
+    const findMealAndSlotById = (
+      mealSlotId: string,
+    ): { meal: MealTypeWithSlots; slot: MealSlotRecord } | null => {
+      for (const meal of mealTypesAll.value) {
+        const slot = meal.slots.find(s => s.id === mealSlotId);
+        if (slot) return { meal, slot };
+      }
+      return null;
     };
 
     const weeklyPickerSlotLabel = computed(() => {
-      const slot = weeklyRecipePicker.value?.slot;
-      return weeklySlots.find(item => item.value === slot)?.label ?? 'Gericht';
+      const picker = weeklyRecipePicker.value;
+      if (!picker) return 'Gericht';
+      const found = findMealAndSlotById(picker.mealSlotId);
+      if (!found) return resolveLegacySlotLabel(picker.slotKey);
+      return activeMealStructure.value.length > 1
+        ? `${found.meal.name} · ${found.slot.name}`
+        : found.slot.name;
     });
 
     const weeklyPickerRecipes = computed(() => {
-      const slot = weeklyRecipePicker.value?.slot;
+      const picker = weeklyRecipePicker.value;
+      if (!picker) return [];
+      const found = findMealAndSlotById(picker.mealSlotId);
+      const preferredCategory = found?.slot.preferred_category_key ?? 'any';
       const filterMode = weeklyPickerCategoryFilter.value;
-      const slotGroup: 'main' | 'soups' | 'sides' | null =
-        slot === 'soup' ? 'soups' :
-        slot === 'main' ? 'main' :
-        slot === 'side' ? 'sides' : null;
 
-      let list = recipes.value;
+      let list = recipes.value.filter(recipe =>
+        isRecipeSuitableForMealType(recipe, picker.mealTypeId),
+      );
 
       if (filterMode === 'slot') {
-        if (!slotGroup) return [];
-        list = list.filter(
-          recipe => getRecipeCategoryGroupKey(recipe.category) === slotGroup,
-        );
+        if (preferredCategory !== 'any') {
+          list = list.filter(
+            recipe => getShuffleCategory(recipe.category) === preferredCategory,
+          );
+        }
       } else if (filterMode === 'none') {
         list = list.filter(
           recipe => getRecipeCategoryGroupKey(recipe.category) === 'none',
@@ -2250,6 +2494,7 @@ export default defineComponent({
           name: recipe.name,
           description: recipe.description,
           category: recipe.category,
+          suitable_meal_type_ids: [...(recipe.suitable_meal_type_ids ?? [])],
           default_servings: originalServings.value,
           preparation_minutes: recipe.preparation_minutes,
           cooking_minutes: recipe.cooking_minutes,
@@ -2889,6 +3134,7 @@ export default defineComponent({
         name: '',
         description: '',
         category: '',
+        suitable_meal_type_ids: [],
         default_servings: 4,
         preparation_minutes: 0,
         cooking_minutes: 0,
@@ -2924,6 +3170,7 @@ export default defineComponent({
         name: '',
         description: '',
         category: '',
+        suitable_meal_type_ids: [],
         default_servings: 4,
         preparation_minutes: 0,
         cooking_minutes: 0,
@@ -3005,6 +3252,29 @@ export default defineComponent({
       if (items.length > 1) {
         items.splice(index, 1);
       }
+    };
+
+    const toggleSuitableMealTypeIds = (
+      currentIds: readonly string[],
+      mealTypeId: string,
+    ): string[] =>
+      currentIds.includes(mealTypeId)
+        ? currentIds.filter(id => id !== mealTypeId)
+        : [...currentIds, mealTypeId];
+
+    const toggleNewRecipeSuitableMealType = (mealTypeId: string): void => {
+      newRecipe.value.suitable_meal_type_ids = toggleSuitableMealTypeIds(
+        newRecipe.value.suitable_meal_type_ids,
+        mealTypeId,
+      );
+    };
+
+    const toggleEditingRecipeSuitableMealType = (mealTypeId: string): void => {
+      if (!editingRecipe.value) return;
+      editingRecipe.value.suitable_meal_type_ids = toggleSuitableMealTypeIds(
+        editingRecipe.value.suitable_meal_type_ids,
+        mealTypeId,
+      );
     };
 
     // Create recipe
@@ -3225,6 +3495,7 @@ export default defineComponent({
 
       editingRecipe.value = {
         ...recipe,
+        suitable_meal_type_ids: [...(recipe.suitable_meal_type_ids ?? [])],
         ingredients: recipe.ingredients.map(i => ({
           name: i.name,
           quantity: i.quantity,
@@ -3690,6 +3961,79 @@ export default defineComponent({
       archiveRestoreConfirmId.value = null;
     };
 
+    const refreshShoppingCount = async (): Promise<void> => {
+      try {
+        openShoppingCount.value = await shoppingRepository.getOpenCount();
+      } catch {
+        // DB evtl. noch nicht bereit
+      }
+    };
+
+    const openShoppingView = (): void => {
+      currentView.value = 'shopping';
+      familyError.value = null;
+      familySuccess.value = null;
+      archiveRestoreConfirmId.value = null;
+      void refreshShoppingCount();
+      void shoppingViewRef.value?.refreshData();
+    };
+
+    const openRecipeShoppingPreview = (recipe: Recipe): void => {
+      shoppingPreviewContext.value = {
+        mode: 'recipe',
+        recipe,
+        initialServings: effectiveTargetServings.value || recipe.default_servings || 4,
+      };
+    };
+
+    const openWeeklyShoppingPreview = (): void => {
+      shoppingPreviewContext.value = {
+        mode: 'weekly',
+        recipe: null,
+        initialServings: 4,
+      };
+    };
+
+    const closeShoppingPreview = (): void => {
+      shoppingPreviewContext.value = null;
+    };
+
+    const handleShoppingPreviewApplied = async (summary: {
+      addedCount: number;
+      updatedCount: number;
+    }): Promise<void> => {
+      const mode = shoppingPreviewContext.value?.mode;
+      shoppingPreviewContext.value = null;
+      await refreshShoppingCount();
+      await shoppingViewRef.value?.refreshData();
+
+      const parts: string[] = [];
+      if (summary.addedCount > 0) {
+        parts.push(
+          summary.addedCount === 1
+            ? '1 Artikel neu auf die Einkaufsliste gesetzt'
+            : `${summary.addedCount} Artikel neu auf die Einkaufsliste gesetzt`,
+        );
+      }
+      if (summary.updatedCount > 0) {
+        parts.push(
+          summary.updatedCount === 1
+            ? '1 offenen Artikel aktualisiert'
+            : `${summary.updatedCount} offene Artikel aktualisiert`,
+        );
+      }
+      const message =
+        parts.length > 0
+          ? `${parts.join(' · ')}.`
+          : 'Keine Änderungen an der Einkaufsliste vorgenommen.';
+
+      if (mode === 'recipe') {
+        detailExportNotice.value = message;
+      } else if (mode === 'weekly') {
+        weeklySuccess.value = message;
+      }
+    };
+
     const openMoreView = (): void => {
       currentView.value = 'more';
       familyError.value = null;
@@ -3805,12 +4149,15 @@ export default defineComponent({
     };
 
     const handleSyncedDataRefresh = async (): Promise<void> => {
+      await loadMealConfig();
       await loadRecipes();
       await loadFamilyMembers();
       await loadCookingHistory();
       await loadWeekTemplates();
       await loadWeeklyPlan(weeklyWeekStartDate.value || getCurrentLocalDateIso());
       await pantryViewRef.value?.refreshData();
+      await refreshShoppingCount();
+      await shoppingViewRef.value?.refreshData();
       timerRefreshToken.value += 1;
       void refreshTimerSummary();
       void syncMealRemindersFromDatabase();
@@ -3824,6 +4171,7 @@ export default defineComponent({
 
     const handleBackupRestored = async (): Promise<void> => {
       await syncTracking.ensurePreSyncBaseline().catch(() => {});
+      await loadMealConfig();
       await loadRecipes();
       await loadFamilyMembers();
       await loadCookingHistory();
@@ -3831,6 +4179,8 @@ export default defineComponent({
       weeklyWeekStartDate.value = getCurrentMondayIso();
       await loadWeeklyPlan(getCurrentLocalDateIso());
       await pantryViewRef.value?.refreshData();
+      await refreshShoppingCount();
+      await shoppingViewRef.value?.refreshData();
       timerRefreshToken.value += 1;
       void refreshTimerSummary();
       void syncMealRemindersFromDatabase();
@@ -3956,6 +4306,94 @@ export default defineComponent({
       }
     };
 
+    const loadMealConfig = async (): Promise<void> => {
+      try {
+        mealTypesAll.value = await mealConfigRepository.listMealTypesWithSlots({
+          includeArchived: false,
+        });
+        if (
+          selectedMealTypeFilter.value &&
+          !mealTypesAll.value.some(
+            m =>
+              m.id === selectedMealTypeFilter.value &&
+              m.is_active &&
+              m.archived_at === null,
+          )
+        ) {
+          selectedMealTypeFilter.value = '';
+        }
+      } catch (err) {
+        console.warn('Mahlzeitenstruktur konnte nicht geladen werden:', err);
+      }
+    };
+
+    const loadWeeklyDaySkips = async (
+      planDays: readonly WeeklyPlanDay[] = weeklyPlan.value?.days ?? [],
+    ): Promise<void> => {
+      try {
+        const dates = [
+          ...planDays.map(d => d.plan_date),
+          getCurrentLocalDateIso(),
+        ];
+        weeklyDaySkips.value = await mealConfigRepository.listDaySkipsForDates(dates);
+      } catch (err) {
+        console.warn('Tagesauslassungen konnten nicht geladen werden:', err);
+      }
+    };
+
+    const openMealConfigModal = (): void => {
+      showMealConfigModal.value = true;
+    };
+
+    const handleMealConfigChanged = async (): Promise<void> => {
+      await loadMealConfig();
+      await loadWeeklyDaySkips();
+      weeklyShuffleSessions.value = {};
+      pendingShuffleOverwrite.value = null;
+      weeklyRecipePicker.value = null;
+      void syncMealRemindersFromDatabase();
+    };
+
+    const toggleMealDaySkip = async (
+      planDate: string,
+      mealTypeId: string,
+      skipped: boolean,
+    ): Promise<void> => {
+      if (weeklyBusy.value) return;
+      weeklyBusy.value = true;
+      weeklyError.value = null;
+      weeklySuccess.value = null;
+
+      try {
+        await mealConfigRepository.setMealDaySkipped(planDate, mealTypeId, skipped);
+        await loadWeeklyDaySkips();
+
+        const nextSessions = { ...weeklyShuffleSessions.value };
+        delete nextSessions[planDate];
+        weeklyShuffleSessions.value = nextSessions;
+        if (weeklyShuffleModalDate.value === planDate) {
+          closeWeeklyShuffleModal();
+        }
+
+        const mealName =
+          mealTypesAll.value.find(m => m.id === mealTypeId)?.name ?? 'Mahlzeit';
+        weeklySuccess.value = skipped
+          ? `${mealName} für ${formatWeeklyDay(planDate)} ausgelassen.`
+          : `${mealName} für ${formatWeeklyDay(planDate)} wieder aktiviert.`;
+        void syncMealRemindersFromDatabase();
+      } catch (err) {
+        weeklyError.value =
+          'Auslassung konnte nicht gespeichert werden: ' +
+          (err instanceof Error ? err.message : String(err));
+      } finally {
+        weeklyBusy.value = false;
+      }
+    };
+
+    const restoreSkippedMealToday = async (mealTypeId: string): Promise<void> => {
+      await toggleMealDaySkip(getCurrentLocalDateIso(), mealTypeId, false);
+    };
+
     const refreshWeeklyPlan = async (): Promise<void> => {
       const refreshed = await weeklyRepository.getWeek(
         weeklyWeekStartDate.value
@@ -3966,6 +4404,7 @@ export default defineComponent({
       }
 
       weeklyPlan.value = refreshed;
+      await loadWeeklyDaySkips(refreshed.days);
     };
 
     const loadWeeklyPlan = async (preferredDateIso?: string): Promise<void> => {
@@ -3975,7 +4414,7 @@ export default defineComponent({
       weeklyPlan.value = null;
 
       try {
-        await loadFamilyMembers();
+        await Promise.all([loadMealConfig(), loadFamilyMembers()]);
 
         if (familyError.value) {
           throw new Error(familyError.value);
@@ -3993,6 +4432,7 @@ export default defineComponent({
         }
 
         weeklyPlan.value = plan;
+        await loadWeeklyDaySkips(plan.days);
         weeklyRecipeSelections.value = {};
         weeklyServingsDraft.value = {};
         const targetDate = preferredDateIso ?? getCurrentLocalDateIso();
@@ -4016,19 +4456,19 @@ export default defineComponent({
 
 
     const getWeeklyShuffleSlotRecipe = (
-      proposal: ShuffleProposal<Recipe>,
-      slot: ShuffleCategory,
-    ): Recipe | null => proposal.slots[slot];
+      proposal: FlexibleShuffleProposal<Recipe>,
+      mealSlotId: string,
+    ): Recipe | null => proposal.recipesBySlotId[mealSlotId] ?? null;
 
     const getWeeklyShuffleUnavailableMessage = (
       reason?: ShuffleUnavailableReason,
     ): string => reason
       ? getShuffleUnavailableMessage(reason)
-      : 'Für diesen Platz ist kein passendes Rezept vorhanden.';
+      : 'Für dieses Feld ist kein passendes Rezept vorhanden.';
 
     const hasWeeklyShuffleCandidates = (
-      proposal: ShuffleProposal<Recipe>,
-    ): boolean => Object.values(proposal.slots).some(Boolean);
+      proposal: FlexibleShuffleProposal<Recipe>,
+    ): boolean => Object.values(proposal.recipesBySlotId).some(Boolean);
 
     const getRecentlyCookedRecipeIds = async (): Promise<string[]> => {
       if (!excludeRecentlyCooked.value) return [];
@@ -4103,7 +4543,9 @@ export default defineComponent({
       pendingShuffleOverwrite.value = null;
     };
 
-    const buildShuffleSession = async (): Promise<WeeklyShuffleSession> => {
+    const buildShuffleSession = async (
+      planDate: string,
+    ): Promise<WeeklyShuffleSession> => {
       const ignoreFamilyPreferences = shuffleIgnoreFamilyPreferences.value;
 
       const memberIds = ignoreFamilyPreferences
@@ -4116,9 +4558,14 @@ export default defineComponent({
           : await familyRepository.getPreferencesForMembers(memberIds);
 
       const recentlyCookedRecipeIds = await getRecentlyCookedRecipeIds();
+      const slotSpecs = buildActiveShuffleSlotsForDate(
+        activeMealStructure.value,
+        skippedMealIdsSetForDate(planDate),
+      );
 
       return {
-        proposals: createShuffleProposals(
+        proposals: createFlexibleShuffleProposals(
+          slotSpecs,
           recipes.value,
           memberIds,
           preferences,
@@ -4149,7 +4596,12 @@ export default defineComponent({
 
       try {
         const existingDates = Object.keys(weeklyShuffleSessions.value).filter(
-          date => canShufflePlanDate(date),
+          date =>
+            canShufflePlanDate(date) &&
+            buildActiveShuffleSlotsForDate(
+              activeMealStructure.value,
+              skippedMealIdsSetForDate(date),
+            ).length > 0,
         );
         const targetDates = existingDates.includes(openDate)
           ? existingDates
@@ -4157,7 +4609,7 @@ export default defineComponent({
 
         const nextSessions: Record<string, WeeklyShuffleSession> = {};
         for (const date of targetDates) {
-          nextSessions[date] = await buildShuffleSession();
+          nextSessions[date] = await buildShuffleSession(date);
         }
         weeklyShuffleSessions.value = nextSessions;
       } catch (err) {
@@ -4266,10 +4718,17 @@ export default defineComponent({
       return familyMembers.value.map(member => member.id);
     };
 
+    const canShufflePlanDay = (day: WeeklyPlanDay): boolean =>
+      canShufflePlanDate(day.plan_date) &&
+      buildActiveShuffleSlotsForDate(
+        activeMealStructure.value,
+        skippedMealIdsSetForDate(day.plan_date),
+      ).length > 0;
+
     const hasShuffleableWeeklyDays = computed(() =>
       (weeklyPlan.value?.days ?? []).some(
-        day => canShufflePlanDate(day.plan_date),
-      )
+        day => canShufflePlanDay(day),
+      ),
     );
 
     const startWeeklyShuffleForWeek = async (): Promise<void> => {
@@ -4282,12 +4741,14 @@ export default defineComponent({
       ) return;
 
       const daysToPrepare = plan.days.filter(
-        day => canShufflePlanDate(day.plan_date),
+        day => canShufflePlanDay(day),
       );
 
       if (daysToPrepare.length === 0) {
         weeklyError.value =
-          'In dieser Kalenderwoche liegen keine aktuellen oder zukünftigen Tage mehr.';
+          activeMealStructure.value.length === 0
+            ? 'Aktuell ist keine aktive Mahlzeit mit Gerichtsfeldern konfiguriert.'
+            : 'In dieser Kalenderwoche liegen keine planbaren Tage mehr.';
         return;
       }
 
@@ -4299,13 +4760,13 @@ export default defineComponent({
       try {
         const nextSessions: Record<string, WeeklyShuffleSession> = {};
         for (const day of daysToPrepare) {
-          nextSessions[day.plan_date] = await buildShuffleSession();
+          nextSessions[day.plan_date] = await buildShuffleSession(day.plan_date);
         }
         weeklyShuffleSessions.value = nextSessions;
 
         const preferredDay =
           selectedWeeklyDay.value &&
-          canShufflePlanDate(selectedWeeklyDay.value.plan_date)
+          canShufflePlanDay(selectedWeeklyDay.value)
             ? selectedWeeklyDay.value
             : daysToPrepare[0];
 
@@ -4337,6 +4798,12 @@ export default defineComponent({
         return;
       }
 
+      if (!canShufflePlanDay(day)) {
+        weeklyError.value =
+          'Für diesen Tag sind keine aktiven, nicht ausgelassenen Mahlzeiten vorhanden.';
+        return;
+      }
+
       weeklyShuffleBusy.value = true;
       weeklyError.value = null;
       weeklySuccess.value = null;
@@ -4345,7 +4812,7 @@ export default defineComponent({
       weeklyExpandedSlots.value = {};
 
       try {
-        const session = await buildShuffleSession();
+        const session = await buildShuffleSession(day.plan_date);
 
         weeklyShuffleSessions.value = {
           ...weeklyShuffleSessions.value,
@@ -4385,7 +4852,7 @@ export default defineComponent({
       pendingShuffleOverwrite.value = null;
 
       try {
-        const session = await buildShuffleSession();
+        const session = await buildShuffleSession(planDate);
         weeklyShuffleSessions.value = {
           ...weeklyShuffleSessions.value,
           [planDate]: session,
@@ -4420,7 +4887,7 @@ export default defineComponent({
     const reshuffleWeeklyProposalCategory = (
       planDate: string,
       proposalKey: ShuffleProposalKey,
-      category: ShuffleCategory,
+      mealSlotId: string,
     ): void => {
       const session = weeklyShuffleSessions.value[planDate];
 
@@ -4439,9 +4906,9 @@ export default defineComponent({
 
       if (!proposal) return;
 
-      const remixed = reshuffleProposalCategory(
+      const remixed = reshuffleFlexibleProposalSlot(
         proposal,
-        category,
+        mealSlotId,
         recipes.value,
         session.familyMemberIds,
         session.preferences,
@@ -4456,7 +4923,7 @@ export default defineComponent({
         [planDate]: {
           ...session,
           proposals: session.proposals.map(item =>
-            item.key === proposalKey ? remixed : item
+            item.key === proposalKey ? remixed : item,
           ),
         },
       };
@@ -4466,7 +4933,7 @@ export default defineComponent({
 
     const acceptWeeklyShuffleProposal = async (
       day: WeeklyPlanDay,
-      proposal: ShuffleProposal<Recipe>,
+      proposal: FlexibleShuffleProposal<Recipe>,
       confirmedOverwrite = false,
     ): Promise<void> => {
       if (!weeklyPlan.value || weeklyBusy.value || weeklyShuffleBusy.value) {
@@ -4482,23 +4949,19 @@ export default defineComponent({
         return;
       }
 
-      const items: PlannedMenuItemInput[] = [
-        { slot: 'soup', recipe: proposal.slots.soup },
-        { slot: 'main', recipe: proposal.slots.main },
-        { slot: 'side', recipe: proposal.slots.side },
-      ]
-        .filter(
-          (entry): entry is {
-            slot: PlanSlot;
-            recipe: Recipe;
-          } => entry.recipe !== null,
-        )
-        .map(entry => ({
-          slot: entry.slot,
-          recipeId: entry.recipe.id,
-          servings: getDefaultRecipeServings(entry.recipe),
+      const items: PlannedMenuItemInput[] = [];
+      for (const spec of proposal.slots) {
+        const recipe = proposal.recipesBySlotId[spec.mealSlotId];
+        if (!recipe) continue;
+        items.push({
+          slot: spec.slotKey,
+          mealTypeId: spec.mealTypeId,
+          mealSlotId: spec.mealSlotId,
+          recipeId: recipe.id,
+          servings: getDefaultRecipeServings(recipe),
           memberIds: [],
-        }));
+        });
+      }
 
       if (items.length === 0) {
         weeklyError.value =
@@ -4514,12 +4977,16 @@ export default defineComponent({
         pendingShuffleOverwrite.value = {
           planDate: day.plan_date,
           proposal,
-          existingItems: existingPlanned.map(item => ({
-            slotLabel:
-              weeklySlots.find(slot => slot.value === item.slot)?.label ??
-              item.slot,
-            recipeName: recipeNameForId(item.recipe_id),
-          })),
+          existingItems: existingPlanned.map(item => {
+            const found = findMealAndSlotById(item.meal_slot_id);
+            const slotLabel = found
+              ? `${found.meal.name} · ${found.slot.name}`
+              : resolveLegacySlotLabel(item.slot);
+            return {
+              slotLabel,
+              recipeName: recipeNameForId(item.recipe_id),
+            };
+          }),
           hasCookedItems: day.planned_items.some(
             item => item.status === 'cooked',
           ),
@@ -5132,9 +5599,9 @@ export default defineComponent({
     };
 
     const openTodayPlannedRecipe = async (
-      slot: PlanSlot,
+      mealSlotId: string,
     ): Promise<void> => {
-      const item = getTodayDisplayedPlanItem(slot);
+      const item = getTodayDisplayedPlanItem(mealSlotId);
       if (!item) return;
 
       const recipe =
@@ -5436,10 +5903,11 @@ export default defineComponent({
 
     const openWeeklyRecipePicker = (
       day: WeeklyPlanDay,
-      slot: PlanSlot
+      meal: MealTypeWithSlots,
+      slot: MealSlotRecord,
     ): void => {
-      const key = weeklySlotKey(day.plan_date, slot);
-      const existing = getWeeklyPlanItem(day, slot);
+      const key = weeklySlotKey(day.plan_date, slot.id);
+      const existing = getWeeklyPlanItem(day, slot.id);
 
       if (existing) {
         weeklyRecipeSelections.value = {
@@ -5466,7 +5934,9 @@ export default defineComponent({
 
       weeklyRecipePicker.value = {
         planDate: day.plan_date,
-        slot,
+        mealTypeId: meal.id,
+        mealSlotId: slot.id,
+        slotKey: slot.slot_key,
         recipeId: existing?.recipe_id ?? null,
       };
       weeklyError.value = null;
@@ -5482,7 +5952,7 @@ export default defineComponent({
       if (!picker || !weeklyPlan.value) return;
 
       const day = weeklyPlan.value.days.find(
-        item => item.plan_date === picker.planDate
+        item => item.plan_date === picker.planDate,
       );
 
       if (!day) {
@@ -5490,8 +5960,8 @@ export default defineComponent({
         return;
       }
 
-      const key = weeklySlotKey(picker.planDate, picker.slot);
-      const existing = getWeeklyPlanItem(day, picker.slot);
+      const key = weeklySlotKey(picker.planDate, picker.mealSlotId);
+      const existing = getWeeklyPlanItem(day, picker.mealSlotId);
 
       weeklyRecipeSelections.value = {
         ...weeklyRecipeSelections.value,
@@ -5525,20 +5995,20 @@ export default defineComponent({
 
     const isWeeklySlotEditorOpen = (
       date: string,
-      slot: PlanSlot
+      mealSlotId: string,
     ): boolean => Boolean(
-      weeklyExpandedSlots.value[weeklySlotKey(date, slot)]
+      weeklyExpandedSlots.value[weeklySlotKey(date, mealSlotId)],
     );
 
     const toggleWeeklySlotEditor = (
       day: WeeklyPlanDay,
-      slot: PlanSlot
+      mealSlotId: string,
     ): void => {
-      const key = weeklySlotKey(day.plan_date, slot);
-      const isExpanded = isWeeklySlotEditorOpen(day.plan_date, slot);
+      const key = weeklySlotKey(day.plan_date, mealSlotId);
+      const isExpanded = isWeeklySlotEditorOpen(day.plan_date, mealSlotId);
 
       if (!isExpanded) {
-        const existing = getWeeklyPlanItem(day, slot);
+        const existing = getWeeklyPlanItem(day, mealSlotId);
 
         weeklyRecipeSelections.value = {
           ...weeklyRecipeSelections.value,
@@ -5547,7 +6017,7 @@ export default defineComponent({
 
         weeklyServingsDraft.value = {
           ...weeklyServingsDraft.value,
-          [key]: existing?.servings ?? weeklyServingsValue(day, slot),
+          [key]: existing?.servings ?? weeklyServingsValue(day, mealSlotId),
         };
 
         // Immer nur einen Bearbeitungsbereich gleichzeitig öffnen.
@@ -5562,9 +6032,9 @@ export default defineComponent({
 
     const cancelWeeklySlotEdit = (
       date: string,
-      slot: PlanSlot
+      mealSlotId: string,
     ): void => {
-      const key = weeklySlotKey(date, slot);
+      const key = weeklySlotKey(date, mealSlotId);
       const selections = { ...weeklyRecipeSelections.value };
       const servings = { ...weeklyServingsDraft.value };
 
@@ -5581,10 +6051,10 @@ export default defineComponent({
 
     const setWeeklyRecipeSelection = (
       date: string,
-      slot: PlanSlot,
-      event: Event
+      mealSlotId: string,
+      event: Event,
     ): void => {
-      const key = weeklySlotKey(date, slot);
+      const key = weeklySlotKey(date, mealSlotId);
       const recipeId = (event.target as HTMLSelectElement).value;
       weeklyRecipeSelections.value[key] = recipeId;
 
@@ -5596,10 +6066,10 @@ export default defineComponent({
 
     const setWeeklyServings = (
       date: string,
-      slot: PlanSlot,
-      event: Event
+      mealSlotId: string,
+      event: Event,
     ): void => {
-      const key = weeklySlotKey(date, slot);
+      const key = weeklySlotKey(date, mealSlotId);
       const value = Number((event.target as HTMLInputElement).value);
 
       if (Number.isFinite(value)) {
@@ -5609,23 +6079,31 @@ export default defineComponent({
 
     const saveWeeklyPlanItem = async (
       day: WeeklyPlanDay,
-      slot: PlanSlot
+      mealSlotId: string,
     ): Promise<void> => {
       if (!weeklyPlan.value || weeklyBusy.value) return;
 
-      const recipeId = weeklyRecipeSelectionValue(day, slot);
+      const recipeId = weeklyRecipeSelectionValue(day, mealSlotId);
       if (!recipeId) {
         weeklyError.value = 'Bitte zuerst ein Rezept auswählen.';
         return;
       }
 
-      const servings = Number(weeklyServingsValue(day, slot));
+      const servings = Number(weeklyServingsValue(day, mealSlotId));
 
       if (!Number.isInteger(servings) || servings < 1 || servings > 100) {
         weeklyError.value =
           'Die Portionszahl muss eine ganze Zahl zwischen 1 und 100 sein.';
         return;
       }
+
+      const resolved = findMealAndSlotById(mealSlotId);
+      const slotKey =
+        resolved?.slot.slot_key ??
+        weeklyRecipePicker.value?.slotKey ??
+        'main';
+      const mealTypeId =
+        resolved?.meal.id ?? weeklyRecipePicker.value?.mealTypeId;
 
       weeklyBusy.value = true;
       weeklyError.value = null;
@@ -5635,15 +6113,20 @@ export default defineComponent({
         await weeklyRepository.savePlannedItem(
           weeklyPlan.value.id,
           day.plan_date,
-          slot,
+          slotKey,
           recipeId,
           servings,
+          [],
+          {
+            mealTypeId,
+            mealSlotId,
+          },
         );
 
         await refreshWeeklyPlan();
         void syncMealRemindersFromDatabase();
 
-        const key = weeklySlotKey(day.plan_date, slot);
+        const key = weeklySlotKey(day.plan_date, mealSlotId);
         const selections = { ...weeklyRecipeSelections.value };
         const servingsDraft = { ...weeklyServingsDraft.value };
 
@@ -5670,11 +6153,11 @@ export default defineComponent({
 
     const removeWeeklyPlanItem = async (
       day: WeeklyPlanDay,
-      slot: PlanSlot
+      mealSlotId: string,
     ): Promise<void> => {
       if (weeklyBusy.value) return;
 
-      const existing = getWeeklyPlanItem(day, slot);
+      const existing = getWeeklyPlanItem(day, mealSlotId);
       if (!existing) return;
 
       weeklyBusy.value = true;
@@ -5687,7 +6170,7 @@ export default defineComponent({
         void syncMealRemindersFromDatabase();
         weeklyRecipePicker.value = null;
 
-        const key = weeklySlotKey(day.plan_date, slot);
+        const key = weeklySlotKey(day.plan_date, mealSlotId);
         delete weeklyRecipeSelections.value[key];
         delete weeklyServingsDraft.value[key];
         weeklyExpandedSlots.value = {
@@ -5749,11 +6232,11 @@ export default defineComponent({
 
     const markWeeklyPlanItemCooked = (
       day: WeeklyPlanDay,
-      slot: PlanSlot,
+      mealSlotId: string,
     ): void => {
       if (weeklyBusy.value) return;
 
-      const item = getWeeklyPlanItem(day, slot);
+      const item = getWeeklyPlanItem(day, mealSlotId);
       if (!item) return;
 
       if (familyMembers.value.length === 0) {
@@ -5767,7 +6250,7 @@ export default defineComponent({
       markCookedPhotoPreview.value = null;
       markCookedDialogTarget.value = {
         day,
-        slot,
+        mealSlotId,
         itemId: item.id,
         recipeName: recipeNameForId(item.recipe_id),
         servings: item.servings,
@@ -5821,11 +6304,11 @@ export default defineComponent({
 
     const undoWeeklyPlanItemCooked = async (
       day: WeeklyPlanDay,
-      slot: PlanSlot,
+      mealSlotId: string,
     ): Promise<void> => {
       if (weeklyBusy.value) return;
 
-      const item = getWeeklyDisplayedPlanItem(day, slot);
+      const item = getWeeklyDisplayedPlanItem(day, mealSlotId);
       if (!item || item.status !== 'cooked') return;
 
       weeklyBusy.value = true;
@@ -5889,6 +6372,16 @@ export default defineComponent({
       }
 
       // Zuerst das jeweils oberste Fenster schließen.
+      if (showMealConfigModal.value) {
+        showMealConfigModal.value = false;
+        return;
+      }
+
+      if (shoppingPreviewContext.value) {
+        closeShoppingPreview();
+        return;
+      }
+
       if (markCookedDialogTarget.value) {
         closeMarkCookedDialog();
         return;
@@ -6256,6 +6749,8 @@ export default defineComponent({
       !loading.value &&
       !error.value &&
       !selectedRecipe.value &&
+      !showMealConfigModal.value &&
+      !shoppingPreviewContext.value &&
       !showCreateForm.value &&
       !showEditForm.value &&
       !weeklyRecipePicker.value &&
@@ -6282,6 +6777,9 @@ export default defineComponent({
           break;
         case 'pantry':
           openPantryView();
+          break;
+        case 'shopping':
+          openShoppingView();
           break;
         case 'more':
           openMoreView();
@@ -6344,9 +6842,11 @@ export default defineComponent({
         handleVisualViewportResize,
       );
 
+      void loadMealConfig();
       void loadRecipes();
       void loadCookingHistory();
       void refreshTimerSummary();
+      void refreshShoppingCount();
       weeklyWeekStartDate.value = getCurrentMondayIso();
       void loadWeeklyPlan(getCurrentLocalDateIso());
 
@@ -6392,6 +6892,15 @@ export default defineComponent({
     return {
       currentView,
       pantryViewRef,
+      shoppingViewRef,
+      openShoppingCount,
+      shoppingPreviewContext,
+      refreshShoppingCount,
+      openShoppingView,
+      openRecipeShoppingPreview,
+      openWeeklyShoppingPreview,
+      closeShoppingPreview,
+      handleShoppingPreviewApplied,
       syncStatus,
       timerRefreshToken,
       timerPrefillRecipeId,
@@ -6530,7 +7039,19 @@ export default defineComponent({
       cancelWeeklySlotEdit,
       visibleWeeklyDays,
       selectedWeeklyDay,
-      weeklySlots,
+      mealTypesAll,
+      activeMealTypes,
+      activeMealStructure,
+      weeklyDaySkips,
+      showMealConfigModal,
+      openMealConfigModal,
+      handleMealConfigChanged,
+      toggleMealDaySkip,
+      restoreSkippedMealToday,
+      todayActiveMealStructure,
+      todaySkippedMealTypes,
+      todayDisplayedEntries,
+      homeSlotEmoji,
       formatWeeklyDay,
       formatWeeklyDayShort,
       selectWeeklyStripDay,
@@ -6556,11 +7077,11 @@ export default defineComponent({
       changeRecentlyCookedDays,
       todayWeeklyDay,
       canShufflePlanDate,
+      canShufflePlanDay,
       countActivePlannedForDay,
       weeklyDayStatusBadge,
       todayDateLabel,
       getTodayDisplayedPlanItem,
-      todayDisplayedSlots,
       hasTodayPlannedMeals,
       favoriteRecipesCount,
       homeFeaturedRecipes,
@@ -6656,6 +7177,7 @@ export default defineComponent({
       error,
       searchQuery,
       selectedCategoryFilter,
+      selectedMealTypeFilter,
       selectedIngredientFilters,
       showFilterPanel,
       ingredientFilterOptions,
@@ -6729,6 +7251,8 @@ export default defineComponent({
       addStep,
       removeStep,
       createRecipe,
+      toggleNewRecipeSuitableMealType,
+      toggleEditingRecipeSuitableMealType,
       newRecipePreferenceValues,
       editingRecipePreferenceValues,
       setNewRecipePreference,
@@ -6970,8 +7494,14 @@ export default defineComponent({
 
 .home-stats-strip {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
+}
+
+@media (min-width: 640px) {
+  .home-stats-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .home-stat-card {

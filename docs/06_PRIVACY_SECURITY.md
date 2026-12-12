@@ -86,7 +86,7 @@ Keine absolute Spionageschutz- oder Datenverlustgarantie versprechen.
 - Passwort nicht speichern oder übertragen.
 - Bei Passwortverlust keine Entschlüsselung versprechen.
 - Teilen an Online-Dienste ist eine bewusste Nutzeraktion; die Ziel-App kann Daten übertragen. Das muss in der UI klar sein.
-- Auch für vorgemerkte spätere Funktionen (z. B. manuelles Teilen einer Einkaufsliste über das Android-Teilen-Menü) gelten strikt: keine direkten WhatsApp-/E-Mail-APIs, keine automatische Nachrichtenüberwachung, kein eigener Server und keine Cloud-Synchronisierung; Versand erfolgt ausschließlich nach manueller Auswahl und Bestätigung und bleibt vom lokalen WLAN-Sync unabhängig.
+- Auch für manuelle Einkaufslisten-Exporte und optionale spätere Android-Teilen-Menü-Übergaben gelten strikt: keine direkten WhatsApp-/E-Mail-APIs, keine automatische Nachrichtenüberwachung, kein eigener Server und keine Cloud-Synchronisierung; Versand und JSON-Import-Merge erfolgen ausschließlich nach manueller Auswahl, Vorschau und Bestätigung und bleiben vom lokalen WLAN-Sync unabhängig.
 
 ## 9. Release-Sicherheitsprüfung
 

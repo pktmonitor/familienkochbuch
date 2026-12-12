@@ -58,6 +58,13 @@
             <path d="M10 12h4" />
           </svg>
 
+          <!-- Einkaufsliste -->
+          <svg v-else-if="item.view === 'shopping'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="9" cy="20" r="1.5" />
+            <circle cx="18" cy="20" r="1.5" />
+            <path d="M2.5 3.5h3l2.2 11.2a1.5 1.5 0 0 0 1.5 1.2h9.2a1.5 1.5 0 0 0 1.45-1.15L21.5 7H6.2" />
+          </svg>
+
           <!-- Mehr -->
           <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="5" cy="12" r="1.6" />
@@ -66,14 +73,16 @@
           </svg>
         </span>
 
-        <span class="bottom-nav-label">{{ item.label }}</span>
+        <span class="bottom-nav-label">
+          {{ item.label }}<span v-if="item.view === 'shopping' && openShoppingCount > 0" class="bottom-nav-count tabular-nums"> ({{ openShoppingCount }})</span>
+        </span>
       </button>
     </div>
   </nav>
 </template>
 
 <script setup lang="ts">
-export type NavTabView = 'today' | 'recipes' | 'weekly' | 'pantry' | 'more';
+export type NavTabView = 'today' | 'recipes' | 'weekly' | 'pantry' | 'shopping' | 'more';
 export type AnyAppView =
   | 'home'
   | NavTabView
@@ -84,10 +93,16 @@ export type AnyAppView =
   | 'devices'
   | 'settings';
 
-const props = defineProps<{
-  currentView: AnyAppView;
-  visible: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    currentView: AnyAppView;
+    visible: boolean;
+    openShoppingCount?: number;
+  }>(),
+  {
+    openShoppingCount: 0,
+  },
+);
 
 const emit = defineEmits<{
   (e: 'navigate', view: NavTabView): void;
@@ -98,6 +113,7 @@ const navItems: Array<{ view: NavTabView; label: string }> = [
   { view: 'recipes', label: 'Rezepte' },
   { view: 'weekly', label: 'Wochenplan' },
   { view: 'pantry', label: 'Vorrat' },
+  { view: 'shopping', label: 'Einkaufsliste' },
   { view: 'more', label: 'Mehr' },
 ];
 
@@ -134,12 +150,12 @@ function isTabActive(tabView: NavTabView): boolean {
 
 .bottom-navigation-track {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   align-items: stretch;
-  max-width: 720px;
+  max-width: 820px;
   min-height: var(--bottom-nav-height);
   margin: 0 auto;
-  padding: 2px 4px;
+  padding: 2px 3px;
 }
 
 .bottom-nav-item {
@@ -148,10 +164,10 @@ function isTabActive(tabView: NavTabView): boolean {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
   min-height: 54px;
-  padding: 6px 2px;
+  padding: 6px 1px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -171,8 +187,8 @@ function isTabActive(tabView: NavTabView): boolean {
 .bottom-nav-indicator {
   position: absolute;
   top: 0;
-  left: 22%;
-  right: 22%;
+  left: 20%;
+  right: 20%;
   height: 3px;
   border-radius: 0 0 3px 3px;
   background: transparent;
@@ -183,7 +199,7 @@ function isTabActive(tabView: NavTabView): boolean {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
+  width: 38px;
   height: 28px;
   border-radius: var(--radius-full);
   transition: background-color var(--transition-fast), color var(--transition-fast);
@@ -196,10 +212,17 @@ function isTabActive(tabView: NavTabView): boolean {
 
 .bottom-nav-label {
   max-width: 100%;
-  font-size: 0.72rem;
+  font-size: 0.63rem;
   font-weight: 500;
   line-height: 1.15;
-  overflow-wrap: anywhere;
+  letter-spacing: -0.015em;
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+
+.bottom-nav-count {
+  font-weight: 700;
+  color: var(--color-primary-text);
 }
 
 .bottom-nav-item.is-active {
@@ -219,12 +242,19 @@ function isTabActive(tabView: NavTabView): boolean {
   font-weight: 700;
 }
 
+@media (min-width: 440px) {
+  .bottom-nav-label {
+    font-size: 0.7rem;
+    letter-spacing: 0;
+  }
+}
+
 @media (min-width: 768px) {
   .bottom-navigation {
     left: 50%;
     right: auto;
     bottom: max(12px, env(safe-area-inset-bottom, 0px));
-    width: min(calc(100% - 32px), 680px);
+    width: min(calc(100% - 32px), 780px);
     padding: 4px;
     transform: translateX(-50%);
     border: 1px solid var(--color-border);
@@ -244,6 +274,7 @@ function isTabActive(tabView: NavTabView): boolean {
 
   .bottom-nav-item {
     border-radius: var(--radius-md);
+    padding: 6px 4px;
   }
 
   .bottom-nav-item.is-active {

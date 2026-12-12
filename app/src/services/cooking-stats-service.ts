@@ -1,6 +1,33 @@
 import type { CookingHistoryEntry } from './cooking-history-repository';
+import type { MealTypeWithSlots } from './meal-config-types';
 import type { Recipe } from './recipe-repository';
 import { getRecipeCategoryDisplayLabel } from './recipe-categories';
+import { isRecipeSuitableForMealType } from './shuffle-service';
+
+export interface ActiveMealSlotStat {
+  mealSlotId: string;
+  slotName: string;
+  cookCount: number;
+}
+
+export interface ActiveMealStat {
+  mealTypeId: string;
+  mealTypeName: string;
+  activeSlotsCount: number;
+  cookCount: number;
+  distinctRecipeCount: number;
+  suitableRecipeCount: number;
+  sharePercent: number;
+  slotBreakdown: ActiveMealSlotStat[];
+}
+
+export interface ActiveStructureStatistics {
+  activeMealsCount: number;
+  activeSlotsCount: number;
+  totalCooksInActiveMeals: number;
+  inactiveOrUnassignedCooksCount: number;
+  meals: ActiveMealStat[];
+}
 
 export interface RecipeCookSummary {
   recipeId: string;
@@ -66,6 +93,7 @@ export interface CookingStatistics {
   yearlyOverview: YearlyCookingOverview;
   topCategories: CategoryCookStat[];
   availableYears: number[];
+  activeStructureStats?: ActiveStructureStatistics;
 }
 
 const GERMAN_MONTH_NAMES = [
@@ -137,6 +165,7 @@ export function computeCookingStatistics(
     selectedYear?: number;
     selectedMonth?: number; // 1..12
     longUncookedMinDays?: number;
+    activeMealStructure?: readonly MealTypeWithSlots[];
   } = {},
 ): CookingStatistics {
   const referenceDate = options.referenceDate ?? new Date();
@@ -352,6 +381,65 @@ export function computeCookingStatistics(
 
   const availableYears = [...yearsSet].sort((a, b) => b - a);
 
+  let activeStructureStats: ActiveStructureStatistics | undefined;
+  if (options.activeMealStructure !== undefined) {
+    const activeMeals = options.activeMealStructure.filter(
+      meal => meal.is_active && meal.archived_at === null,
+    );
+    const activeMealIds = new Set(activeMeals.map(m => m.id));
+    let totalCooksInActiveMeals = 0;
+
+    for (const entry of actualEntries) {
+      if (entry.meal_type_id && activeMealIds.has(entry.meal_type_id)) {
+        totalCooksInActiveMeals += 1;
+      }
+    }
+
+    const mealStats: ActiveMealStat[] = activeMeals.map(meal => {
+      const activeSlots = meal.slots.filter(
+        slot => slot.is_active && slot.archived_at === null,
+      );
+      const mealEntries = actualEntries.filter(
+        entry => entry.meal_type_id === meal.id,
+      );
+      const distinctRecipes = new Set(mealEntries.map(e => e.recipe_id));
+      const suitableRecipeCount = activeRecipes.filter(recipe =>
+        isRecipeSuitableForMealType(recipe, meal.id),
+      ).length;
+
+      const slotBreakdown: ActiveMealSlotStat[] = activeSlots.map(slot => ({
+        mealSlotId: slot.id,
+        slotName: slot.name,
+        cookCount: mealEntries.filter(e => e.meal_slot_id === slot.id).length,
+      }));
+
+      return {
+        mealTypeId: meal.id,
+        mealTypeName: meal.name,
+        activeSlotsCount: activeSlots.length,
+        cookCount: mealEntries.length,
+        distinctRecipeCount: distinctRecipes.size,
+        suitableRecipeCount,
+        sharePercent:
+          totalCooksInActiveMeals > 0
+            ? Math.round((mealEntries.length / totalCooksInActiveMeals) * 100)
+            : 0,
+        slotBreakdown,
+      };
+    });
+
+    activeStructureStats = {
+      activeMealsCount: activeMeals.length,
+      activeSlotsCount: mealStats.reduce((sum, item) => sum + item.activeSlotsCount, 0),
+      totalCooksInActiveMeals,
+      inactiveOrUnassignedCooksCount: Math.max(
+        0,
+        totalActualCooks - totalCooksInActiveMeals,
+      ),
+      meals: mealStats,
+    };
+  }
+
   return {
     totalActualCooks,
     autoArchivedExcludedCount,
@@ -364,5 +452,6 @@ export function computeCookingStatistics(
     yearlyOverview,
     topCategories,
     availableYears,
+    ...(activeStructureStats ? { activeStructureStats } : {}),
   };
 }

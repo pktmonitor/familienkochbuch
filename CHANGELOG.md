@@ -4,7 +4,9 @@ Alle nachvollziehbaren Änderungen am Familienkochbuch werden in dieser Datei do
 
 ## [Unreleased]
 
-Umgesetzter Ausbau für dezentrale lokale WLAN-Synchronisierung, bidirektionale QR-Geräteaufnahme, gemeinsame Essens-Timer sowie vollständige Sicherheits- und Qualitätsprüfung (Phasen 4 bis 12).
+## [1.2.0-beta.1] - 2026-12-12
+
+Beta-Release mit dezentraler lokaler WLAN-Synchronisierung, bidirektionaler QR-Geräteaufnahme, gemeinsamen Essens-Timern, vollständiger Einkaufsliste inklusive automatischer Vorratsübernahme, flexibler Mahlzeitenplanung sowie umfassender Sicherheits- und Qualitätsprüfung (Phasen 4 bis 12, Datenbankschema v12 bis v16).
 
 ### Added
 - **Datenbank-Synchronisierungsgrundlage (`Schema v12` & `v13`, `DatabaseService`, `SyncTrackingService`, `SyncConflictResolver`)**:
@@ -25,6 +27,16 @@ Umgesetzter Ausbau für dezentrale lokale WLAN-Synchronisierung, bidirektionale 
   - Rezept- („Zutaten zur Einkaufsliste hinzufügen“) und Wochenplan-Anbindung („Einkauf für diese Woche erstellen“) über `ShoppingPreviewModal.vue` mit Portionsskalierung, Mehrfach-Rezept-Zusammenführung, optionalem Vorratsabzug, strikter Einheiten-Sicherheitsprüfung und Duplikat-Zusammenführung ohne automatisches Überschreiben.
   - Vollständige WLAN-P2P-Synchronisierung (`shopping_item`, `shopping_category_order` inkl. Tombstones und HLC-Konfliktauflösung) sowie vollständige Integration in verschlüsselte `.kochbuch`-Backups und selektive Wiederherstellung/Merge (`BackupService`, `BackupRestoreView.vue`).
   - Lokale Share-/Export-Vorbereitung in `ShoppingListView.vue`: formatierte Klartext-Kopie/-Exportdatei und strukturierter JSON-Export mit Artikel-IDs und Versionsinformationen sowie Vorschau-basierter JSON-Import-Merge (ohne WhatsApp-/E-Mail-APIs, Server oder Cloud).
+- **Flexible Mahlzeitenplanung (`Schema v15`, `MealConfigRepository`, `meal-config-types.ts`)**:
+  - Frei konfigurierbare Mahlzeiten (`meal_types`, Standard-Vorgaben Frühstück, Mittagessen, Abendessen, Snack plus eigene Mahlzeiten) und Gerichtsfelder (`meal_slots`, z. B. Suppe, Hauptgericht, Beilage, Salat, Dessert) mit vollständiger Aktivierung/Deaktivierung und Tages-Auslassungen (`meal_day_skips`) ohne Verlust bestehender Pläne, Vorlagen oder Kochhistorie.
+  - Synchronisierung (`meal_type`, `meal_slot`, `meal_day_skip`) und vollständige Integration in `.kochbuch`-Backup und Wiederherstellung.
+- **Einkaufsstatus „Gekauft“ & automatische Vorratsübernahme (`Schema v16`, `ShoppingPurchaseService`, `PantryView.vue`)**:
+  - Strikte Trennung der 4 Einkaufsstatus (`open`, `bought`, `done`, `archived`): Abhaken (`done` = „Erledigt, nicht gekauft“) verändert niemals den Vorrat; die Übernahme erfolgt ausschließlich über „Gekauft“ (`bought`).
+  - Transaktionale Übernahme per Kauf-Dialog mit Abgleich über Barcode/Name und kompatible Einheiten (`g`/`kg`, `ml`/`l`, Stückeinheiten), Rückfrage bei Mehrdeutigkeit oder Marken-/MHD-Abweichungen (MHD wird niemals automatisch erfunden), Teilkauf (`keep-remaining-open` oder `complete`), optionaler Erfassung von Marke/Barcode/Preis/Foto sowie sicherem Storno („Kauf rückgängig“ inkl. 0-Untergrenze und Korrekturbewegung).
+  - Freiwilliger Lagerort (`Noch keinem Lagerort zugeordnet`) samt Bereich „Noch einzuräumen“ in `PantryView.vue` mit Einzel- und Sammelzuweisung sowie kommutativer, idempotenter Bestandsbewegung (`shopping_purchases`, `pantry_stock_movements`, `applied_movement_ids_json`) über LAN-Sync und `.kochbuch`-Backup.
+
+### Changed
+- **Release-Versionierung**: App-Paketversion (`app/package.json`, `app/package-lock.json`), Android `versionName` auf `1.2.0-beta.1`, Android `versionCode` von `2` auf `3` (`app/android/app/build.gradle`) sowie Standard-`appVersion` im Backup-Manifest (`backup-service.ts`) aktualisiert; Datenbankschema (`DATABASE_VERSION = 16`) und Backup-Format (`BACKUP_FORMAT_VERSION = 1`) bleiben eigenständige technische Versionssysteme.
 
 ### Security
 - **QR- und Pairing-Härtung (`PairingService`, `SyncEngineService`)**: Striktes SPKI-Hex-Format, Validierung öffentlicher Schlüssel, Ablehnung nicht-privater `hostHint`-Adressen und öffentlicher Ports bereits beim QR-Scan sowie Authentifizierung/Entschlüsselungsprüfung vor dem Verbrauch von `join`-Sitzungen.
@@ -32,10 +44,10 @@ Umgesetzter Ausbau für dezentrale lokale WLAN-Synchronisierung, bidirektionale 
 - **Lokale Netzwerkbeschränkung**: Explizite WLAN-/NSD-/Kamera-/Timer-Berechtigungen in `AndroidManifest.xml`, kombiniert mit strikter `TRANSPORT_WIFI`-Socketbindung und öffentlichem IP-Filter; unverändert keine Cloudserver, Relays oder Mobilfunkübertragungen.
 
 ### Tested
-- **Automatisierte Test- und Qualitätssicherung (`shopping-list.spec.ts`, `phase12-qa-security.spec.ts`, `test-sqljs-helper.ts`)**: 26 Vitest-Testsuiten (231 Tests inkl. Schema-Migration v14, Einkaufslisten-CRUD/Kategorien/Archiv/Undo, Einheiten-Sicherheit, Rezept- & Wochenplan-Vorschau mit Vorratsabzug, 2-Geräte-LAN-Sync/Tombstones/Konflikte, `.kochbuch`-Backup/Restore, Share-Text/JSON-Export-Import-Merge, QR-Manipulation, bidirektionalem Gerätewiderruf sowie parallelen/offline ablaufenden Essens-Timern), `vue-tsc`-Typprüfung und Vite-Produktionsbuild erfolgreich ausgeführt (nativer Android-Gradle-Build und Zwei-Geräte-Hardwaretest stehen auf Zielhardware noch aus).
+- **Automatisierte Test- und Qualitätssicherung (`shopping-purchase-pantry.spec.ts`, `meal-config.spec.ts`, `shopping-list.spec.ts`, `phase12-qa-security.spec.ts`, `test-sqljs-helper.ts`)**: 28 Vitest-Testsuiten (249 Tests inkl. Schema-Migrationen v12–v16, Einkaufslisten-CRUD/Kategorien/Archiv/Undo, Status „Gekauft“ vs. „Erledigt“ & automatischer Vorratsübernahme, „Noch einzuräumen“, Teilkäufen, Storno, Einheiten-Sicherheit, Rezept- & Wochenplan-Vorschau mit Vorratsabzug, flexiblen Mahlzeiten, 2-Geräte-LAN-Sync/Tombstones/Konflikten/kommutativen Bestandsbewegungen, `.kochbuch`-Backup/Restore, Share-Text/JSON-Export-Import-Merge, QR-Manipulation, bidirektionalem Gerätewiderruf sowie parallelen/offline ablaufenden Essens-Timern), `vue-tsc`-Typprüfung (`npm run lint`) und Vite-Produktionsbuild (`npm run build`) erfolgreich ausgeführt (nativer Android-Gradle-Build und Zwei-Geräte-Hardwaretest stehen auf Zielhardware noch aus).
 
 ### Documentation
-- **Technischer & fachlicher Dokumentationsabgleich (`README.md`, `docs/00`, `01`, `02`, `06`, `08`, `09`, `11`, `12`, `14`)**: Umfang, Architektur, Datenbankschema (`v14`), Sicherheit, Migrationen, Testplan, Entscheidungen und Roadmap auf den umgesetzten Stand der Einkaufsliste abgeglichen; native Android-Share-Sheet-Übergabe bleibt als optionaler Plattform-Ausbau vorgemerkt.
+- **Technischer & fachlicher Dokumentationsabgleich (`README.md`, `docs/RELEASE_1.2.0-beta.1.md`, `docs/00`, `01`, `02`, `06`, `08`, `09`, `11`, `12`, `14`)**: Release-Dokumentation `docs/RELEASE_1.2.0-beta.1.md` erstellt sowie Umfang, Architektur, Datenbankschema (`v16`), Sicherheit, Migrationen, Testplan, Entscheidungen und Roadmap dokumentiert; native Android-Share-Sheet-Übergabe bleibt als optionaler Plattform-Ausbau vorgemerkt.
 
 ## [1.1.0-beta.1]
 

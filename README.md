@@ -13,11 +13,12 @@ Ein lokales, offline-first arbeitendes digitales Familienkochbuch für Android (
   - Offline-Export einzelner Rezepte als **A4-PDF**.
 - **Familie & Vorlieben**: Familienmitglieder anlegen und persönliche Vorlieben (`Mag ich`, `Neutral`, `Mag ich nicht`) pro Rezept verwalten.
 - **Wochenplanung, Shuffle & Vorlagen**:
+  - Flexibel konfigurierbare Mahlzeiten und Gerichtsfelder (Standard `Abendessen`; Frühstück, Mittagessen, Snack oder eigene Mahlzeiten/Felder einzeln aktivier- und deaktivierbar sowie tageweise auslassbar).
   - Wochenplan mit 3-Tage-Fenster, Wochentags-Strip und Kalenderwochen-Navigation (ohne Pflicht zur Personenauswahl pro geplanter Mahlzeit).
   - Tages- und Wochen-Shuffle mit konfigurierbarer Berücksichtigung ausgewählter Familienmitglieder (strikter Ausschluss von Ablehnungen), Ausschluss kürzlich gekochter Gerichte und geschütztem Überschreib-Dialog.
   - Lieblingswochen als **Wochenvorlagen** speichern/verwalten sowie bestehende Wochen mit Konfliktvorschau in andere Wochen kopieren.
-- **Vorrat & Lagerorte**: Vorräte mit Menge, Einheit, Mindesthaltbarkeitsdatum (MHD-Warnstatus) und hierarchischen Lagerorten (inkl. getrennter Produkt- und Ortsfotos sowie geschütztem Löschen).
-- **Gemeinsame Einkaufsliste**: Eigener Navigationsbereich **Einkaufsliste** mit Zähler für offene Artikel, Schnelleingabe, 9 konfigurierbaren Supermarkt-Kategorien, Abhaken/Rückgängig/Archivierung, Rezept- und Wochenplan-Übernahme mit Vorschau und optionalem Vorratsabgleich (inkl. strenger Einheitenprüfung), lokalem Text-/JSON-Austausch zur Vorbereitung auf WhatsApp/E-Mail-Weitergabe sowie WLAN-Synchronisierung und verschlüsseltem Backup.
+- **Vorrat & Lagerorte**: Vorräte mit Menge, Einheit, Mindesthaltbarkeitsdatum (MHD-Warnstatus), optionalen Produktdetails (Marke, Barcode, letztes Kaufdatum/Preis), hierarchischen Lagerorten (inkl. getrennter Produkt- und Ortsfotos sowie geschütztem Löschen) und Bereich **Noch einzuräumen** für neu gekaufte Artikel ohne Lagerort.
+- **Gemeinsame Einkaufsliste & automatische Vorratsübernahme**: Eigener Navigationsbereich **Einkaufsliste** mit Zähler für offene Artikel, Schnelleingabe, 9 konfigurierbaren Supermarkt-Kategorien, 4 Status (`Offen`, `Gekauft`, `Erledigt, nicht gekauft`, `Archiviert`), automatischer Vorratsübernahme ausschließlich beim Kauf (inkl. Teilkauf, Storno und optionalem Lagerort), Rezept- und Wochenplan-Übernahme mit Vorschau und optionalem Vorratsabgleich (inkl. strenger Einheitenprüfung), lokalem Text-/JSON-Austausch sowie WLAN-Synchronisierung und verschlüsseltem Backup.
 - **Kochhistorie & Statistiken**: Monats-, Wochen- und Tageskalender, globale Suche, manuelles Nachtragen und Bearbeiten (inkl. Person und Kochfoto) sowie Auswertungen zu tatsächlichen Kochvorgängen (Top 10, Monats- & 12-Monats-Übersicht, Kategorien, lange nicht oder noch nie gekochte Rezepte).
 - **Verschlüsseltes Backup & Teilen (`.kochbuch`)**: Passwortgeschütztes Komplettbackup und Teilen einzelner Rezepte mit Vorschau und Konfliktprüfung beim Import.
 - **Darstellung & lokale Erinnerungen**: Umschaltbares helles/dunkles Design, anpassbare Schrift-, Bild- und Kartengrößen sowie optionale lokale Android-Essensplan-Erinnerungen.
@@ -36,7 +37,7 @@ Ein lokales, offline-first arbeitendes digitales Familienkochbuch für Android (
 
 - `app/` – Vue-/Capacitor-Anwendung
 - `app/src/components/` – modulare UI-Komponenten (Ansichten, Karten, Modale, Navigation inkl. Sync & Timer)
-- `app/src/services/` – Datenbankzugriff (Schema v14), Repositories, Einkaufslisten-Planer, Backup/Crypto, PDF-Export, Shuffle, Statistiken, Pairing, Sync-Engine und Timer-Service
+- `app/src/services/` – Datenbankzugriff (Schema v16), Repositories, Einkaufslisten- und Kauf-/Vorratsservice, flexible Mahlzeitenplanung, Backup/Crypto, PDF-Export, Shuffle, Statistiken, Pairing, Sync-Engine und Timer-Service
 - `app/src/styles/` – Designsystem-Tokens (`tokens.css`) und globales Styling
 - `app/android/` – natives Android-Projekt inkl. `MediaVaultPlugin`, `MealReminderPlugin`, `LanSyncPlugin`, `LanIdentityKeyStore`, `SharedTimerPlugin` und `TimerForegroundService`
 - `docs/` – technische und fachliche Dokumentation
@@ -79,8 +80,9 @@ Private Signaturschlüssel gehören nicht in dieses Repository.
 
 ## Projektstatus
 
-Aktueller vorbereiteter Teststand: `v1.1.0-beta.1` (`versionCode 2`).
-Technische Details und offene Geräteprüfungen sind in `docs/` dokumentiert.
+Aktueller vorbereiteter Beta-/Pre-Release-Stand: **`v1.2.0-beta.1`** (`versionCode 3`, Release-Datum `2026-12-12`).
+
+> **Hinweis zum Beta-Status:** Ein Release als Beta-Version bedeutet nicht automatisch, dass bereits alle physischen Android-Geräte- und Hardwaretests abgeschlossen sind. Während Typprüfung, Build und automatisierte Vitest-/SQLite-Suiten erfolgreich ausgeführt wurden, stehen der native Android-Gradle-APK-Build sowie Praxisprüfungen mit zwei physischen Android-Smartphones im echten Heim-WLAN (mDNS/NSD, Live-QR-Kamera-Scan, mTLS, Gerätewiderruf, Hintergrund-/Doze-/Neustart-Timer und APK-Update-Installation) noch aus. Details stehen in [`docs/RELEASE_1.2.0-beta.1.md`](docs/RELEASE_1.2.0-beta.1.md).
 
 ## Feedback und Mitarbeit
 

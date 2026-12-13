@@ -934,7 +934,7 @@ export class BackupService {
         shoppingList: false,
         media: mediaFiles.length > 0,
       },
-      options.appVersion ?? '1.1.0-beta.1',
+      options.appVersion ?? '1.2.0-beta.1',
     );
 
     const bytes = await encryptBackupPayload(payload, password);
@@ -1156,7 +1156,7 @@ export class BackupService {
         shoppingList: true,
         media: true,
       },
-      options.appVersion ?? '1.1.0-beta.1',
+      options.appVersion ?? '1.2.0-beta.1',
     );
 
     const bytes = await encryptBackupPayload(

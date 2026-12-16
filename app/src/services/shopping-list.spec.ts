@@ -87,7 +87,7 @@ describe('Einkaufsliste (Datenbank v14, CRUD, Vorratsabgleich, Wochenplan, Sync 
     await DatabaseService.getInstance().runSchemaMigration(db);
 
     const ver = await db.getVersion();
-    expect(ver.version).toBe(16);
+    expect(ver.version).toBe(20);
 
     const recipeRes = await db.query('SELECT name FROM recipes WHERE id = ?', [existingRecipeId]);
     expect(recipeRes.values?.[0]?.name).toBe('Spaghetti Bolognese');

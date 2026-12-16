@@ -1,4 +1,4 @@
-# 02 – Datenbankschema (Ist-Stand Version 16)
+# 02 – Datenbankschema (Ist-Stand Version 20)
 
 ## 1. Grundregeln
 
@@ -15,7 +15,10 @@
 ### `recipes`
 - `id` TEXT PRIMARY KEY
 - `name` TEXT NOT NULL
-- `category` TEXT NOT NULL CHECK IN (`soup`, `main`, `side`, `other`)
+- `category` TEXT NOT NULL DEFAULT `''` (kommagetrennter Text-Cache für Suche, Altkompatibilität und Abwärtskompatibilität; primäre Referenz über `category_id` / `category_ids_json`)
+- `category_id` TEXT NULL (primäre Rezeptkategorie-ID, seit v17)
+- `category_ids_json` TEXT NOT NULL DEFAULT `'[]'` (geordnete Liste zugewiesener Kategorie-IDs aus `recipe_categories`, seit v17)
+- `suitable_meal_type_ids_json` TEXT NOT NULL DEFAULT `'[]'` (zugeordnete Mahlzeitentypen, seit v15)
 - `main_photo_id` TEXT NULL REFERENCES `media_assets(id)`
 - `default_servings` REAL NOT NULL DEFAULT 5
 - `is_favorite` INTEGER NOT NULL DEFAULT 0
@@ -37,6 +40,8 @@
 - `quantity` REAL NULL
 - `unit` TEXT NULL
 - `sort_order` INTEGER NOT NULL
+- `pantry_item_id` TEXT NULL (optionale direkte Verknüpfung auf `pantry_items.id`, seit v18)
+- `pantry_link_mode` TEXT NOT NULL DEFAULT `'auto'` (`'auto' | 'linked' | 'none'`, seit v18)
 - optional `preparation_note` TEXT nur falls fachlich gewünscht; kein persönlicher Rezeptkommentar
 
 ### `recipe_steps`
@@ -82,6 +87,7 @@
 - `servings` REAL NULL
 - `cooked_by_member_id` TEXT NULL REFERENCES `family_members(id)` ON DELETE SET NULL
 - `photo_id` TEXT NULL REFERENCES `media_assets(id)`
+- `note` TEXT NOT NULL DEFAULT `''` (optionale Koch-Bemerkung zu diesem Kochvorgang, seit v19)
 - `created_at`, `updated_at`
 
 Regel: Eine Markierung „Gekocht“ erzeugt in einer Transaktion ein `cooking_events`-Element und setzt den Planeintrag auf `cooked`. Rückgängigmachen löscht/annulliert das verknüpfte Event nach Bestätigung und setzt den Planeintrag zurück auf `planned`. Historische Events, die manuell oder unabhängig angelegt wurden, werden dadurch nicht gelöscht.
@@ -110,6 +116,12 @@ Hierarchiebeispiel: Küche (parent NULL) → Schrank 2 (parent Küche) → Fach 
 - `purchase_price` REAL NULL (seit v16)
 - `last_purchased_at` TEXT NULL (seit v16)
 - `applied_movement_ids_json` TEXT NOT NULL DEFAULT `'[]'` (seit v16, idempotente Sync-Bewegungsliste)
+- `product_id` TEXT NULL (optionaler Verweis auf `product_catalog.id`, seit v20)
+- `category` TEXT NOT NULL DEFAULT `''` (Produktkategorie, seit v20)
+- `ingredients_text` TEXT NOT NULL DEFAULT `''` (Zutatenliste aus Katalog/OCR/OFF, seit v20)
+- `allergens_json` TEXT NOT NULL DEFAULT `'[]'` (Allergene-/Spuren-Tags als JSON-Array, seit v20)
+- `nutriments_json` TEXT NOT NULL DEFAULT `'{}'` (Nährwerte/Nutri-Score als JSON-Objekt, seit v20)
+- `source_attribution` TEXT NOT NULL DEFAULT `''` (Quellen- und Lizenzvermerk, seit v20)
 - `created_at`, `updated_at`
 
 ### `media_assets`
@@ -122,7 +134,7 @@ Hierarchiebeispiel: Küche (parent NULL) → Schrank 2 (parent Küche) → Fach 
 - `created_at` TEXT NOT NULL
 
 ### `app_settings`
-- `key` TEXT PRIMARY KEY
+- `key` TEXT PRIMARY KEY (`active_cooking_mode_session` für lokalen Kochmodus-Zustand seit Kochmodus-Ausbau, `pantry_cooking_deduction_settings` für Vorratsabbuchung seit v18 u. a.)
 - `value_json` TEXT NOT NULL
 - `updated_at` TEXT NOT NULL
 
@@ -206,7 +218,7 @@ Seit Migration v12 und v13 umfasst die lokale Datenbank neben den Fach-Tabellen 
 
 ### `meal_types`, `meal_slots`, `meal_day_skips`
 - `meal_types`: `id` TEXT PRIMARY KEY, `name`, `sort_order`, `is_active`, `is_system`, `archived_at`, `created_at`, `updated_at`
-- `meal_slots`: `id` TEXT PRIMARY KEY, `meal_type_id` REFERENCES `meal_types(id)` ON DELETE CASCADE, `name`, `slot_key`, `preferred_category_key` (`'soup' | 'main' | 'side' | 'any'`), `sort_order`, `is_active`, `is_system`, `archived_at`, `created_at`, `updated_at`
+- `meal_slots`: `id` TEXT PRIMARY KEY, `meal_type_id` REFERENCES `meal_types(id)` ON DELETE CASCADE, `name`, `slot_key`, `preferred_category_key` (`'soup' | 'main' | 'side' | 'any'`), `preferred_category_id` TEXT NULL (seit v17, optionaler Verweis auf `recipe_categories.id`), `sort_order`, `is_active`, `is_system`, `archived_at`, `created_at`, `updated_at`
 - `meal_day_skips`: `id` TEXT PRIMARY KEY, `plan_date`, `meal_type_id` REFERENCES `meal_types(id)` ON DELETE CASCADE, `is_skipped`, `updated_by_device_id`, `created_at`, `updated_at`, `UNIQUE(plan_date, meal_type_id)`
 
 ## 9. Einkaufshistorie & Vorratsbewegungen (Schema v16 in `database-service.ts`)
@@ -218,9 +230,53 @@ Seit Migration v12 und v13 umfasst die lokale Datenbank neben den Fach-Tabellen 
 - Indizes: `idx_shopping_purchases_shopping_item (shopping_item_id, purchased_at DESC)`, `idx_shopping_purchases_pantry_item (pantry_item_id, purchased_at DESC)`
 
 ### `pantry_stock_movements`
-- `id` TEXT PRIMARY KEY, `pantry_item_id` TEXT NOT NULL, `purchase_id` TEXT NULL, `movement_type` (`'purchase' | 'purchase_undo' | 'manual_adjustment' | 'correction'`), `delta_quantity` REAL NOT NULL, `applied_delta` REAL NOT NULL, `unit` TEXT NOT NULL DEFAULT `''`, `occurred_at` TEXT NOT NULL, `device_id` TEXT NOT NULL DEFAULT `''`, `note` TEXT NOT NULL DEFAULT `''`, `created_at`, `updated_at`
-- Indizes: `idx_pantry_stock_movements_pantry_item (pantry_item_id, occurred_at DESC)` und eindeutiger Teilindex `idx_pantry_stock_movements_purchase_type (purchase_id, movement_type) WHERE purchase_id IS NOT NULL`
+- `id` TEXT PRIMARY KEY, `pantry_item_id` TEXT NOT NULL, `purchase_id` TEXT NULL, `cooking_consumption_id` TEXT NULL (seit v18), `movement_type` (`'purchase' | 'purchase_undo' | 'cooking' | 'cooking_undo' | 'manual_adjustment' | 'correction'`), `delta_quantity` REAL NOT NULL, `applied_delta` REAL NOT NULL, `unit` TEXT NOT NULL DEFAULT `''`, `occurred_at` TEXT NOT NULL, `device_id` TEXT NOT NULL DEFAULT `''`, `note` TEXT NOT NULL DEFAULT `''`, `created_at`, `updated_at`
+- Indizes: `idx_pantry_stock_movements_pantry_item (pantry_item_id, occurred_at DESC)`, `idx_pantry_stock_movements_purchase_type (purchase_id, movement_type) WHERE purchase_id IS NOT NULL`, `idx_pantry_stock_movements_cooking_type (cooking_consumption_id, movement_type) WHERE cooking_consumption_id IS NOT NULL` (seit v18)
 
-Schemaänderungen erfolgen ausschließlich über fortlaufende versionierte Migrationen (`schema_migrations`, aktuell Version `16`).
+## 10. Individuelle Rezeptkategorien & Zusammenführungen (Schema v17 in `database-service.ts`)
+
+### `recipe_categories`
+- `id` TEXT PRIMARY KEY (feste System-UUIDs für `Hauptgericht`, `Suppe / Vorspeise`, `Beilage`, sonst UUIDv4 bzw. deterministische Legacy-UUID)
+- `name` TEXT NOT NULL (`CHECK (length(trim(name)) > 0)`)
+- `normalized_name` TEXT NOT NULL (Normalisierung ohne Akzente/Großschreibung zur Duplikaterkennung)
+- `color` TEXT NOT NULL DEFAULT `'sage'` (CSS-Token-Schlüssel aus 10 vordefinierten Farben)
+- `icon` TEXT NOT NULL DEFAULT `''` (Schlüssel aus lokalem SVG-Icon-Set)
+- `sort_order` INTEGER NOT NULL DEFAULT 0
+- `is_system` INTEGER NOT NULL DEFAULT 0 (`1` für geschützte Standardkategorien)
+- `system_key` TEXT NULL (`'main' | 'soup' | 'side' | NULL`)
+- `archived_at` TEXT NULL
+- `created_at`, `updated_at` TEXT NOT NULL
+- Indizes: `idx_recipe_categories_sort (sort_order, name)` und `idx_recipe_categories_normalized_name (normalized_name)`
+
+### `recipe_category_merges`
+- `source_category_id` TEXT PRIMARY KEY (zusammengeführte Quellkategorie-ID für Idempotenz bei Sync & Backup)
+- `target_category_id` TEXT NOT NULL
+- `source_name` TEXT NOT NULL DEFAULT `''`
+- `merged_at` TEXT NOT NULL
+
+## 11. Vorratsverbrauch beim Kochen (Schema v18 in `database-service.ts`)
+
+### `cooking_pantry_consumptions`
+- `id` TEXT PRIMARY KEY, `cooking_event_id` TEXT NOT NULL REFERENCES `cooking_events(id)` ON DELETE CASCADE, `recipe_id` TEXT NOT NULL, `recipe_name` TEXT NOT NULL DEFAULT `''`, `recipe_ingredient_id` TEXT NULL, `ingredient_name` TEXT NOT NULL
+- Vorratsbezug & Mengen: `pantry_item_id` TEXT NULL, `pantry_item_name` TEXT NOT NULL DEFAULT `''`, `planned_servings` REAL NULL, `cooked_servings` REAL NOT NULL, `requested_quantity` REAL NULL, `requested_unit` TEXT NOT NULL DEFAULT `''`, `deducted_quantity` REAL NOT NULL DEFAULT 0, `deducted_unit` TEXT NOT NULL DEFAULT `''`, `shortfall_quantity` REAL NOT NULL DEFAULT 0
+- Bewegungs- & Undo-Nachverfolgung: `stock_movement_id` TEXT NULL, `undo_movement_id` TEXT NULL, `status` (`'applied' | 'reverted' | 'skipped'`), `reason` TEXT NOT NULL DEFAULT `''`, `device_id` TEXT NOT NULL DEFAULT `''`, `reverted_at` TEXT NULL, `reverted_by_device_id` TEXT NOT NULL DEFAULT `''`, `created_at`, `updated_at`
+- Indizes: `idx_cooking_pantry_consumptions_event (cooking_event_id, created_at ASC)`, `idx_cooking_pantry_consumptions_pantry (pantry_item_id, created_at DESC)`
+- In `pantry_items` entfällt die harte SQL-`>= 0`-Sperre auf `quantity`, damit optionaler negativer Bestand je nach `app_settings` (`pantry_cooking_deduction_settings`) gesteuert werden kann.
+
+## 12. Kochmodus & Koch-Bemerkungen (Schema v19 in `database-service.ts`)
+
+- `cooking_events.note`: Neue Spalte (`TEXT NOT NULL DEFAULT ''`) für optionale kurze Bemerkungen zu einem abgeschlossenen Kochvorgang (erfassbar im Kochmodus-Abschluss sowie in der Kochhistorie). Die Spalte wird über `SyncTrackingService` und `SyncConflictResolver` im lokalen WLAN synchronisiert und in `.kochbuch`-Backups (`BackupService`) mitgesichert.
+- `app_settings['active_cooking_mode_session']`: Lokale, rein gerätebezogene JSON-Speicherung des aktiven oder pausierten Kochmodus-Zustands (`recipeId`, `currentStepIndex`, `completedStepIndices`, `servings`, `state`, `linkedTimerIds`, optional `plannedItemId`, `mealSlotLabel`). Bleibt bewusst lokal pro Smartphone, damit ein laufender Kochvorgang auch nach App-Neustarts fortgesetzt werden kann.
+
+## 13. Produktkatalog & Produkterkennung (Schema v20 in `database-service.ts`)
+
+### `product_catalog`
+- `id` TEXT PRIMARY KEY, `barcode` TEXT NOT NULL DEFAULT `''`, `name` TEXT NOT NULL (`CHECK (length(trim(name)) > 0)`), `normalized_name` TEXT NOT NULL
+- Produktmetadaten: `brand` TEXT NOT NULL DEFAULT `''`, `category` TEXT NOT NULL DEFAULT `''`, `default_quantity` REAL NULL (`> 0`), `default_unit` TEXT NOT NULL DEFAULT `''`, `package_label` TEXT NOT NULL DEFAULT `''`, `ingredients_text` TEXT NOT NULL DEFAULT `''`, `allergens_json` TEXT NOT NULL DEFAULT `'[]'`, `nutriments_json` TEXT NOT NULL DEFAULT `'{}'`
+- Medien, Herkunft & Nutzung: `product_photo_id` TEXT NULL REFERENCES `media_assets(id)` ON DELETE SET NULL, `source` (`'manual' | 'openfoodfacts' | 'ocr' | 'pantry'`), `source_attribution` TEXT NOT NULL DEFAULT `''`, `source_license` TEXT NOT NULL DEFAULT `''`, `external_product_url` TEXT NOT NULL DEFAULT `''`, `default_storage_location_id` TEXT NULL REFERENCES `storage_locations(id)` ON DELETE SET NULL, `cached_at` TEXT NULL, `last_used_at` TEXT NOT NULL, `use_count` INTEGER NOT NULL DEFAULT 1, `created_at`, `updated_at`
+- Indizes: `idx_product_catalog_barcode (barcode)`, `idx_product_catalog_normalized_name (normalized_name)`, `idx_product_catalog_last_used (last_used_at DESC, use_count DESC)`
+- Ergänzungen an `pantry_items` (seit v20, nicht-destruktiv über `ALTER TABLE`): `product_id`, `category`, `ingredients_text`, `allergens_json`, `nutriments_json`, `source_attribution` sowie Indizes `idx_pantry_items_barcode` und `idx_pantry_items_product_id`.
+
+Schemaänderungen erfolgen ausschließlich über fortlaufende versionierte Migrationen (`schema_migrations`, aktuell Version `20`).
 
 

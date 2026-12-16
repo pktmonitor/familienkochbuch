@@ -1,18 +1,34 @@
+import { type IngredientPantryLinkMode } from './cooking-consumption-types';
 import { DatabaseService } from './database-service';
 import type { StoredMediaAsset } from './media-vault';
+import {
+  getRecipeCategoryGroupKey,
+  getStandardCategoryIdForText,
+  normalizeCategoryNameForMatch,
+  parseCategoryIdsJson,
+} from './recipe-categories';
+import {
+  RECIPE_CATEGORY_COLORS,
+  deriveLegacyCategoryUuid,
+} from './recipe-category-types';
 import { SyncTrackingService } from './sync-tracking-service';
 import { makeUuid } from './uuid';
 
 export interface IngredientDraft {
+  id?: string;
   name: string;
   quantity: number | null;
   unit: string;
+  pantry_item_id?: string | null;
+  pantry_link_mode?: IngredientPantryLinkMode;
 }
 
 export interface RecipeDraft {
   name: string;
   description: string;
   category: string;
+  category_id?: string | null;
+  category_ids?: string[];
   suitable_meal_type_ids?: string[];
   default_servings: number;
   preparation_minutes: number;
@@ -34,6 +50,8 @@ export interface RecipeStep {
 
 export interface Recipe extends RecipeDraft {
   id: string;
+  category_id?: string | null;
+  category_ids?: string[];
   suitable_meal_type_ids: string[];
   main_photo_id: string | null;
   is_favorite: boolean;
@@ -47,6 +65,8 @@ interface RecipeRow {
   name: string;
   description: string;
   category: string;
+  category_id?: string | null;
+  category_ids_json?: string | null;
   suitable_meal_type_ids_json?: string | null;
   default_servings: number;
   preparation_minutes: number;
@@ -69,6 +89,29 @@ function parseSuitableMealTypeIds(raw: string | null | undefined): string[] {
   }
 }
 
+function normalizeExplicitCategoryIds(
+  categoryId: string | null | undefined,
+  categoryIds: ReadonlyArray<string> | undefined,
+): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+  const push = (val: string | null | undefined) => {
+    const trimmed = (val ?? '').trim();
+    if (!trimmed || seen.has(trimmed)) return;
+    seen.add(trimmed);
+    result.push(trimmed);
+  };
+  if (categoryId) {
+    push(categoryId);
+  }
+  if (Array.isArray(categoryIds)) {
+    for (const id of categoryIds) {
+      push(id);
+    }
+  }
+  return result;
+}
+
 export class RecipeRepository {
   private readonly database = DatabaseService.getInstance();
   private readonly syncTracking = SyncTrackingService.getInstance();
@@ -78,12 +121,29 @@ export class RecipeRepository {
   }
 
   private mapRow(row: RecipeRow): Recipe {
+    let categoryIds = parseCategoryIdsJson(row.category_ids_json);
+    const primaryId = row.category_id?.trim() || null;
+    if (primaryId && !categoryIds.includes(primaryId)) {
+      categoryIds = [primaryId, ...categoryIds];
+    } else if (primaryId && categoryIds[0] !== primaryId) {
+      categoryIds = [primaryId, ...categoryIds.filter(id => id !== primaryId)];
+    }
+
+    if (categoryIds.length === 0 && row.category?.trim()) {
+      const stdId = getStandardCategoryIdForText(row.category);
+      if (stdId) {
+        categoryIds = [stdId];
+      }
+    }
+
     return {
       id: row.id,
       main_photo_id: row.main_photo_id ?? null,
       name: row.name,
       description: row.description ?? '',
       category: row.category ?? '',
+      category_id: primaryId ?? categoryIds[0] ?? null,
+      category_ids: categoryIds,
       suitable_meal_type_ids: parseSuitableMealTypeIds(row.suitable_meal_type_ids_json),
       default_servings: Number(row.default_servings ?? 4),
       preparation_minutes: Number(row.preparation_minutes ?? 0),
@@ -94,6 +154,114 @@ export class RecipeRepository {
       steps: [],
       created_at: row.created_at,
       updated_at: row.updated_at,
+    };
+  }
+
+  private async resolveCategoryPayload(
+    db: Awaited<ReturnType<DatabaseService['getDatabase']>>,
+    recipe: RecipeDraft,
+  ): Promise<{
+    categoryText: string;
+    primaryCategoryId: string | null;
+    categoryIds: string[];
+  }> {
+    if (recipe.category_ids !== undefined || recipe.category_id !== undefined) {
+      const ids = normalizeExplicitCategoryIds(recipe.category_id, recipe.category_ids);
+      let categoryText = (recipe.category ?? '').trim();
+      if (!categoryText && ids.length > 0) {
+        const catsRes = await db.query('SELECT id, name FROM recipe_categories;');
+        const namesById = new Map<string, string>(
+          ((catsRes.values ?? []) as { id: string; name: string }[]).map(row => [
+            row.id,
+            row.name,
+          ]),
+        );
+        categoryText = ids
+          .map(id => namesById.get(id) ?? '')
+          .filter(Boolean)
+          .join(', ');
+      }
+      return {
+        categoryText,
+        primaryCategoryId: ids[0] ?? null,
+        categoryIds: ids,
+      };
+    }
+
+    const rawCategory = (recipe.category ?? '').trim();
+    if (!rawCategory || getRecipeCategoryGroupKey(rawCategory) === 'none') {
+      return {
+        categoryText: recipe.category,
+        primaryCategoryId: null,
+        categoryIds: [],
+      };
+    }
+
+    const stdId = getStandardCategoryIdForText(rawCategory);
+    if (stdId) {
+      return {
+        categoryText: recipe.category,
+        primaryCategoryId: stdId,
+        categoryIds: [stdId],
+      };
+    }
+
+    // Benutzerdefinierte Textkategorie bei Altaufrufen auflösen oder bei Bedarf anlegen
+    const tokens = rawCategory
+      .split(',')
+      .map(part => part.trim())
+      .filter(Boolean);
+    const resolvedIds: string[] = [];
+
+    const existingCatsRes = await db.query(
+      'SELECT id, normalized_name, sort_order FROM recipe_categories;',
+    );
+    const byNormalized = new Map<string, string>();
+    let maxSort = 30;
+    for (const row of (existingCatsRes.values ?? []) as {
+      id: string;
+      normalized_name: string;
+      sort_order?: number;
+    }[]) {
+      byNormalized.set(row.normalized_name, row.id);
+      maxSort = Math.max(maxSort, Number(row.sort_order ?? 0));
+    }
+
+    const now = new Date().toISOString();
+    for (const token of tokens) {
+      const tokenStd = getStandardCategoryIdForText(token);
+      if (tokenStd) {
+        if (!resolvedIds.includes(tokenStd)) resolvedIds.push(tokenStd);
+        continue;
+      }
+      const norm = normalizeCategoryNameForMatch(token);
+      if (!norm) continue;
+      let catId = byNormalized.get(norm);
+      if (!catId) {
+        catId = deriveLegacyCategoryUuid(norm);
+        maxSort += 10;
+        const tone =
+          RECIPE_CATEGORY_COLORS[byNormalized.size % RECIPE_CATEGORY_COLORS.length].key;
+        await db.run(
+          `INSERT OR IGNORE INTO recipe_categories (
+            id, name, normalized_name, color, icon, sort_order,
+            is_system, system_key, archived_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, '', ?, 0, NULL, NULL, ?, ?);`,
+          [catId, token, norm, tone, maxSort, now, now],
+          false,
+        );
+        await this.syncTracking.recordRecipeCategorySnapshot(db, catId);
+        byNormalized.set(norm, catId);
+      }
+      if (!resolvedIds.includes(catId)) {
+        resolvedIds.push(catId);
+      }
+    }
+
+    return {
+      categoryText: recipe.category,
+      primaryCategoryId: resolvedIds[0] ?? null,
+      categoryIds: resolvedIds,
     };
   }
 
@@ -184,7 +352,7 @@ export class RecipeRepository {
     }
 
     const ingredientResult = await db.query(
-      `SELECT id, name, quantity, unit, position
+      `SELECT id, name, quantity, unit, position, pantry_item_id, pantry_link_mode
        FROM recipe_ingredients
        WHERE recipe_id = ?
        ORDER BY position ASC`,
@@ -199,7 +367,27 @@ export class RecipeRepository {
       [id]
     );
 
-    const ingredients = (ingredientResult.values ?? []) as RecipeIngredient[];
+    const ingredients: RecipeIngredient[] = ((ingredientResult.values ?? []) as Array<
+      Record<string, unknown>
+    >).map(ing => {
+      const linkMode: IngredientPantryLinkMode =
+        ing.pantry_link_mode === 'linked' || ing.pantry_link_mode === 'none'
+          ? ing.pantry_link_mode
+          : 'auto';
+      const pantryItemId = ing.pantry_item_id ? String(ing.pantry_item_id) : null;
+      return {
+        id: String(ing.id ?? ''),
+        name: String(ing.name ?? ''),
+        quantity:
+          ing.quantity === null || ing.quantity === undefined
+            ? null
+            : Number(ing.quantity),
+        unit: String(ing.unit ?? ''),
+        position: Number(ing.position ?? 0),
+        pantry_item_id: pantryItemId,
+        pantry_link_mode: linkMode === 'auto' && pantryItemId ? 'linked' : linkMode,
+      };
+    });
     const stepRows = (stepResult.values ?? []) as RecipeStep[];
 
     return {
@@ -224,17 +412,20 @@ export class RecipeRepository {
     await db.beginTransaction();
 
     try {
+      const resolvedCategories = await this.resolveCategoryPayload(db, recipe);
       await db.run(
         `INSERT INTO recipes (
-          id, name, description, category, suitable_meal_type_ids_json,
-          default_servings, preparation_minutes,
+          id, name, description, category, category_id, category_ids_json,
+          suitable_meal_type_ids_json, default_servings, preparation_minutes,
           cooking_minutes, is_favorite, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
           recipe.name.trim(),
           recipe.description,
-          recipe.category,
+          resolvedCategories.categoryText,
+          resolvedCategories.primaryCategoryId,
+          JSON.stringify(resolvedCategories.categoryIds),
           JSON.stringify(suitableMealIds),
           recipe.default_servings,
           recipe.preparation_minutes,
@@ -306,18 +497,22 @@ export class RecipeRepository {
       const suitableMealIds = recipe.suitable_meal_type_ids !== undefined
         ? [...new Set(recipe.suitable_meal_type_ids.map(v => v.trim()).filter(Boolean))]
         : undefined;
+      const resolvedCategories = await this.resolveCategoryPayload(db, recipe);
 
       if (suitableMealIds !== undefined) {
         await db.run(
           `UPDATE recipes SET
-            name = ?, description = ?, category = ?, suitable_meal_type_ids_json = ?,
+            name = ?, description = ?, category = ?, category_id = ?, category_ids_json = ?,
+            suitable_meal_type_ids_json = ?,
             default_servings = ?, preparation_minutes = ?,
             cooking_minutes = ?, updated_at = ?
            WHERE id = ?`,
           [
             recipe.name.trim(),
             recipe.description,
-            recipe.category,
+            resolvedCategories.categoryText,
+            resolvedCategories.primaryCategoryId,
+            JSON.stringify(resolvedCategories.categoryIds),
             JSON.stringify(suitableMealIds),
             recipe.default_servings,
             recipe.preparation_minutes,
@@ -329,14 +524,16 @@ export class RecipeRepository {
       } else {
         await db.run(
           `UPDATE recipes SET
-            name = ?, description = ?, category = ?,
+            name = ?, description = ?, category = ?, category_id = ?, category_ids_json = ?,
             default_servings = ?, preparation_minutes = ?,
             cooking_minutes = ?, updated_at = ?
            WHERE id = ?`,
           [
             recipe.name.trim(),
             recipe.description,
-            recipe.category,
+            resolvedCategories.categoryText,
+            resolvedCategories.primaryCategoryId,
+            JSON.stringify(resolvedCategories.categoryIds),
             recipe.default_servings,
             recipe.preparation_minutes,
             recipe.cooking_minutes,
@@ -416,17 +613,39 @@ export class RecipeRepository {
     for (const [index, ingredient] of recipe.ingredients.entries()) {
       if (!ingredient.name.trim()) continue;
 
+      const rawPantryId = ingredient.pantry_item_id?.trim() || null;
+      let linkMode: IngredientPantryLinkMode =
+        ingredient.pantry_link_mode === 'none'
+          ? 'none'
+          : ingredient.pantry_link_mode === 'linked' || rawPantryId
+            ? (rawPantryId ? 'linked' : 'auto')
+            : 'auto';
+      let pantryItemId: string | null = linkMode === 'linked' ? rawPantryId : null;
+
+      if (pantryItemId) {
+        const pantryCheck = await db.query(
+          'SELECT id FROM pantry_items WHERE id = ? LIMIT 1',
+          [pantryItemId],
+        );
+        if ((pantryCheck.values ?? []).length === 0) {
+          pantryItemId = null;
+          linkMode = 'auto';
+        }
+      }
+
       await db.run(
         `INSERT INTO recipe_ingredients
-         (id, recipe_id, name, quantity, unit, position)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+         (id, recipe_id, name, quantity, unit, position, pantry_item_id, pantry_link_mode)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          makeUuid(),
+          ingredient.id?.trim() || makeUuid(),
           recipeId,
           ingredient.name.trim(),
           ingredient.quantity,
           ingredient.unit.trim(),
           index,
+          pantryItemId,
+          linkMode,
         ], false
       );
     }

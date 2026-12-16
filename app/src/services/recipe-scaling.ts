@@ -49,6 +49,8 @@ export interface ScalableRecipeDraft {
   name: string;
   description: string;
   category: string;
+  category_id?: string | null;
+  category_ids?: string[];
   suitable_meal_type_ids?: string[];
   default_servings: number;
   preparation_minutes: number;
@@ -86,6 +88,9 @@ export function createScaledRecipeDraft(
 
   return {
     ...recipe,
+    ...(recipe.category_ids
+      ? { category_ids: [...recipe.category_ids] }
+      : {}),
     ...(recipe.suitable_meal_type_ids
       ? { suitable_meal_type_ids: [...recipe.suitable_meal_type_ids] }
       : {}),

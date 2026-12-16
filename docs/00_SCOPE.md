@@ -52,7 +52,7 @@ Funktionen: anlegen, ansehen, bearbeiten, löschen, suchen, nach Kategorie/Zutat
 - Geplante Gerichte und tatsächlich gekochte Gerichte getrennt betrachten.
 - Bei einem geplanten Gericht „Gekocht“ auswählen.
 - Einen Historieneintrag mit Datum, Rezept und optionaler Portionszahl erstellen.
-- Optional Person, die gekocht hat, und Foto speichern.
+- Optional Person, die gekocht hat, Kochfoto und Bemerkung speichern.
 - Falsche Gekocht-Markierung rückgängig machen; ursprünglichen Planeintrag wieder als geplant anzeigen.
 - Historieneinträge bearbeiten und löschen.
 - Gericht auch ohne vorherige Planung direkt als gekocht erfassen.
@@ -66,7 +66,7 @@ Funktionen: anlegen, ansehen, bearbeiten, löschen, suchen, nach Kategorie/Zutat
 - Optional Mindesthaltbarkeitsdatum.
 - Einträge hinzufügen, bearbeiten, löschen, suchen und nach Lagerort filtern.
 - Beim Öffnen eines Vorrats sofort den genauen Lagerort anzeigen.
-- Keine Resteverwaltung; Vorräte werden beim Übernehmen von Rezept- oder Wochenplanzutaten auf Wunsch nur nach ausdrücklicher Vorschau mit der Einkaufsliste abgeglichen (kein stiller automatischer Vorratsabzug beim Kochen).
+- Keine Resteverwaltung; beim expliziten Markieren eines Gerichts als „Gekocht“ können verknüpfte oder eindeutig zugeordnete Vorräte nach Skalierung der tatsächlichen Portionszahl und sicherer Einheitenumrechnung automatisch abgezogen werden (strikte Einwilligung bei Upgrade, manuelle Zuordnung bei Mehrdeutigkeit, nachvollziehbares Rückgängigmachen, niemals Abbuchung beim bloßen Planen, Ansehen oder automatischen Archivieren). Darüber hinaus können Vorräte beim Übernehmen in die Einkaufsliste nach ausdrücklicher Vorschau abgeglichen werden.
 
 ### 2.7 Import und Export (manuelles Archiv)
 - Einzelne oder mehrere Rezepte einschließlich Fotos teilen.
@@ -108,28 +108,40 @@ Funktionen: anlegen, ansehen, bearbeiten, löschen, suchen, nach Kategorie/Zutat
 - Dezentrale WLAN-Synchronisierung der Einkaufsartikel und Kategoriereihenfolge auf alle aktiven Familiengeräte inkl. Konfliktbehandlung sowie vollständige Sicherung im verschlüsselten `.kochbuch`-Backup.
 - Vorbereitung zum Offline-Teilen über formatierte Textkopie/-export und strukturierten JSON-Export (inkl. Artikel-IDs und Versionsinformationen) sowie Vorschau-basierten Import-Merge ohne externe APIs oder Cloud.
 
+### 2.12 Interaktiver Schritt-für-Schritt-Kochmodus
+- Einstieg direkt aus der Rezeptdetailansicht über **„Jetzt kochen“** (sowie „Kochen fortsetzen“ / „Neu starten“ bei pausierter Sitzung oder über das globale Fortsetzen-Banner).
+- Großzügige, küchenoptimierte Einzelansicht mit genau einem Arbeitsschritt (`Schritt X von N`), zugehörigen und auf die gekochten Portionen skalierten Zutaten, erkannten Zeitangaben und großem, optional ein-/ausblendbarem Rezeptfoto.
+- Bedienung: Schritt vor/zurück, als erledigt markieren, Übersicht „Alle Schritte“ mit Direktsprung, Pausieren, Verlassen mit späterem Fortsetzen und lokaler Sitzungspersistenz über App-Neustarts.
+- Direkte Einbindung gemeinsamer Essens-Timer aus dem aktuellen Arbeitsschritt heraus (inkl. mehrerer gleichzeitiger Timer mit Live-Countdown).
+- Bildschirm wird auf Wunsch bzw. während des aktiv sichtbaren Kochmodus wachgehalten (`FLAG_KEEP_SCREEN_ON` auf Android) und bei Pause, Verlassen, Abschluss oder Hintergrundwechsel sofort wieder freigegeben.
+- Abschlussansicht (**„Rezept fertig gekocht!“**) mit anpassbarer Portionszahl, optionaler Angabe der kochenden Person, Foto, optionaler Koch-Bemerkung (`cooking_events.note`) und einmaliger Ausführung der Vorratsabbuchung beim Abschluss.
+
+### 2.13 Barcode-, QR- und Produkterkennung
+- Offline-Scan über gebündelte On-Device-Modelle (Android ML Kit Barcode-Scanning + CameraX sowie Web-Fallback) für `EAN-13`, `EAN-8`, `UPC-A`, `UPC-E` und Produkt-QR-Codes (inkl. GS1 Digital Link) – strikt getrennt vom Geräte-Pairing-QR (`fkpair://v1/`).
+- Optionaler, ausschließlich manuell per Button ausgelöster Einzelabruf von Produktmetadaten über die Open Food Facts API v3 (ODbL / DbCL 1.0 / CC BY-SA, niemals automatisch bei App-Start oder Scan, niemals mit Nutzerfoto-Upload).
+- Offline-Texterkennung auf Verpackungsfotos (`ML Kit Text Recognition`) für Produktname, Marke/Hersteller, Nettofüllmenge/Multipacks, Mindesthaltbarkeitsdatum und Zutaten mit Qualitäts-/Unsicherheitshinweisen und editierbarer Übernahme.
+- Lokaler Produktkatalog (`product_catalog`), Duplikaterkennung (`product_id`, äquivalente UPC-A-/EAN-13-Barcodes, Name), Aufstockung vorhandener Vorräte, schnelle Wiederholungsbuchung bekannter Produkte, Einkaufslisten-Kaufintegration, WLAN-Synchronisierung und `.kochbuch`-Backup.
+
 ## 3. Ausdrücklich zurückgestellt bzw. nicht Teil der App
 
 ### Ausdrücklich zurückgestellt
 - Direkte Übergabe aus der App heraus über das native Android-Teilen-Menü (`Share Sheet` / `ACTION_SEND`) an WhatsApp oder E-Mail-Apps *(Text-/JSON-Export und Import-Merge mit Vorschau sind lokal bereits vorbereitet; die native Android-Share-Sheet-Einbindung bleibt ohne WhatsApp-/E-Mail-APIs optional vorgemerkt)*.
 - KI-Funktionen.
 - Automatischer Rezeptimport.
-- Barcode-Scanner.
-- Kochmodus als zusätzliche Schritt-für-Schritt-Funktion (gemeinsame Essens-Timer sind zulässig und ausdrücklich Teil des Umfangs).
 - Integration von Mealie oder Tandoor.
 
-### Verbindliche Abgrenzungen beim externen Teilen der Einkaufsliste
+### Verbindliche Abgrenzungen beim externen Teilen der Einkaufsliste & Produkterkennung
 - Keine direkte Integration von WhatsApp- oder E-Mail-APIs.
 - Keine automatische Nachrichtenüberwachung oder Hintergrundabrufe.
-- Kein eigener Server und keine Cloud-Synchronisierung.
+- Kein eigener Server und keine Cloud-Synchronisierung; der optionale Produktabruf (Open Food Facts API v3) erfolgt ausschließlich als bewusster Einzelabruf für einen erkannten Barcode ohne Upload von Nutzerfotos oder Personendaten.
 - Versand und Import erfolgen ausschließlich nach manueller Auswahl und ausdrücklicher Bestätigung durch den Benutzer.
 - Die lokale WLAN-Synchronisierung bleibt hiervon vollständig unabhängig.
 
 ### Dauerhaft ausgeschlossen
 - Allergien oder Unverträglichkeiten verwalten.
-- Sternebewertungen oder persönliche Rezeptnotizen.
+- Sternebewertungen oder separate Rezeptkommentar-Threads (optionale kurze Koch-Bemerkungen direkt am jeweiligen Kochereignis bleiben zulässig).
 - Resteplanung oder Mehrtages-Resteverwaltung.
-- Vorratsverbrauch automatisch aus Rezepten ableiten.
+- Stilles Abbuchen von Vorräten bereits beim bloßen Planen, Ansehen oder automatischen Archivieren.
 - Cloudserver, externe Synchronisierungsdienste, Relay-Server, externe APIs, externe Datenbanken, Benutzerkonten/Registrierungen oder Datenübertragung über mobile Daten.
 - Werbung, Tracking, Analyse oder Telemetrie.
 

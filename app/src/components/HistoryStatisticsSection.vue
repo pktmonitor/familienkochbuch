@@ -319,6 +319,7 @@
 import { computed, ref } from 'vue';
 import type { CookingHistoryEntry } from '../services/cooking-history-repository';
 import type { MealTypeWithSlots } from '../services/meal-config-types';
+import type { RecipeCategoryRecord } from '../services/recipe-category-types';
 import type { Recipe } from '../services/recipe-repository';
 import { computeCookingStatistics } from '../services/cooking-stats-service';
 
@@ -326,6 +327,7 @@ const props = defineProps<{
   entries: ReadonlyArray<CookingHistoryEntry>;
   allRecipes: ReadonlyArray<Recipe>;
   activeMealStructure?: ReadonlyArray<MealTypeWithSlots>;
+  recipeCategories?: ReadonlyArray<RecipeCategoryRecord>;
 }>();
 
 const emit = defineEmits<{
@@ -358,6 +360,7 @@ const stats = computed(() =>
     selectedMonth: selectedMonth.value,
     longUncookedMinDays: longUncookedDays.value,
     activeMealStructure: props.activeMealStructure,
+    categories: props.recipeCategories,
   }),
 );
 

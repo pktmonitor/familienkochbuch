@@ -1187,15 +1187,6 @@
             <button
               type="button"
               role="tab"
-              :aria-selected="weeklyPickerCategoryFilter === 'other'"
-              :class="{ 'is-active': weeklyPickerCategoryFilter === 'other' }"
-              @click="emit('update:weeklyPickerCategoryFilter', 'other')"
-            >
-              Sonstige
-            </button>
-            <button
-              type="button"
-              role="tab"
               :aria-selected="weeklyPickerCategoryFilter === 'all'"
               :class="{ 'is-active': weeklyPickerCategoryFilter === 'all' }"
               @click="emit('update:weeklyPickerCategoryFilter', 'all')"
@@ -1203,6 +1194,23 @@
               Alle Rezepte
             </button>
           </div>
+
+          <select
+            v-if="activePickerCategories.length > 0"
+            :value="selectedPickerCustomCategoryValue"
+            class="weekly-picker-category-select"
+            aria-label="Nach Kategorie filtern"
+            @change="onPickerCategorySelectChange"
+          >
+            <option value="">Kategorie direkt wählen …</option>
+            <option
+              v-for="cat in activePickerCategories"
+              :key="cat.id"
+              :value="cat.id"
+            >
+              {{ cat.name }}
+            </option>
+          </select>
         </div>
 
         <div
@@ -1228,8 +1236,8 @@
             </span>
             <div class="weekly-recipe-choice-body">
               <strong>{{ recipe.name }}</strong>
-              <small v-if="categoryLabelForCard(recipe.category)">
-                {{ categoryLabelForCard(recipe.category) }}
+              <small v-if="categoryLabelForCard(recipe)">
+                {{ categoryLabelForCard(recipe) }}
               </small>
             </div>
           </button>
@@ -1263,10 +1271,10 @@
             <div>
               <strong>{{ weeklyPickerSelectedRecipe.name }}</strong>
               <small
-                v-if="categoryLabelForCard(weeklyPickerSelectedRecipe.category)"
+                v-if="categoryLabelForCard(weeklyPickerSelectedRecipe)"
                 class="weekly-picker-selected-category"
               >
-                {{ categoryLabelForCard(weeklyPickerSelectedRecipe.category) }}
+                {{ categoryLabelForCard(weeklyPickerSelectedRecipe) }}
               </small>
             </div>
           </div>
@@ -1353,7 +1361,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import type { Recipe } from '../services/recipe-repository';
 import type { FamilyMember, MemberRecipePreference } from '../services/family-repository';
 import {
@@ -1373,6 +1381,7 @@ import type {
   ShuffleProposalKey,
   ShuffleUnavailableReason,
 } from '../services/shuffle-service';
+import type { RecipeCategoryRecord } from '../services/recipe-category-types';
 import type {
   WeekApplyPreview,
   WeekConflictStrategy,
@@ -1433,11 +1442,12 @@ const props = defineProps<{
     recipeId: string | null;
   } | null;
   weeklyPickerSearch: string;
-  weeklyPickerCategoryFilter: 'slot' | 'none' | 'other' | 'all';
+  weeklyPickerCategoryFilter: string;
   weeklyPickerSlotLabel: string;
   weeklyPickerRecipes: ReadonlyArray<Recipe>;
   weeklyPickerDay: WeeklyPlanDay | null;
   weeklyPickerSelectedRecipe: Recipe | null;
+  recipeCategories?: ReadonlyArray<RecipeCategoryRecord>;
   recipePhotoPreviews: Record<string, string>;
   weekTemplates: ReadonlyArray<WeekTemplate>;
   showTemplateModal: boolean;
@@ -1455,7 +1465,7 @@ const props = defineProps<{
   formatWeeklyDay: (isoDate: string) => string;
   formatWeeklyDayShort: (isoDate: string) => string;
   recipeNameForId: (recipeId: string) => string;
-  categoryLabelForCard: (category: string | null | undefined) => string | null;
+  categoryLabelForCard: (recipeOrCategory: Recipe | string | null | undefined) => string | null;
   getWeeklyPlanItem: (day: WeeklyPlanDay, mealSlotId: string) => PlannedItem | null;
   getWeeklyDisplayedPlanItem: (day: WeeklyPlanDay, mealSlotId: string) => PlannedItem | null;
   weeklyServingsValue: (day: WeeklyPlanDay, mealSlotId: string) => number;
@@ -1489,7 +1499,7 @@ const emit = defineEmits<{
   (e: 'open-recipe-picker', day: WeeklyPlanDay, meal: MealTypeWithSlots, slot: MealSlotRecord): void;
   (e: 'close-recipe-picker'): void;
   (e: 'update:weeklyPickerSearch', value: string): void;
-  (e: 'update:weeklyPickerCategoryFilter', value: 'slot' | 'none' | 'other' | 'all'): void;
+  (e: 'update:weeklyPickerCategoryFilter', value: string): void;
   (e: 'choose-picker-recipe', recipe: Recipe): void;
   (e: 'show-picker-choices'): void;
   (e: 'open-recipe', recipe: Recipe, initialServings?: number): void;
@@ -1516,6 +1526,21 @@ const customSourceDate = ref('');
 const renamingTemplateId = ref<string | null>(null);
 const renamingTemplateName = ref('');
 const deletingTemplateId = ref<string | null>(null);
+
+const activePickerCategories = computed(() =>
+  (props.recipeCategories ?? []).filter((cat: RecipeCategoryRecord) => cat.archived_at === null),
+);
+
+const selectedPickerCustomCategoryValue = computed(() =>
+  activePickerCategories.value.some((cat: RecipeCategoryRecord) => cat.id === props.weeklyPickerCategoryFilter)
+    ? props.weeklyPickerCategoryFilter
+    : '',
+);
+
+function onPickerCategorySelectChange(event: Event): void {
+  const val = (event.target as HTMLSelectElement).value;
+  emit('update:weeklyPickerCategoryFilter', val || 'all');
+}
 
 watch(
   () => props.showTemplateModal,
@@ -2864,6 +2889,17 @@ function conflictLabelFor(conflict: WeekPlanConflict): string {
   border-color: var(--color-primary);
   background: var(--color-primary-soft);
   color: var(--color-primary-text);
+}
+
+.weekly-picker-category-select {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font-size: var(--text-sm);
 }
 
 .weekly-recipe-picker-grid {

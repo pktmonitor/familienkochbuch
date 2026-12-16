@@ -691,7 +691,7 @@ export class SyncTrackingService {
     if (!row) return;
 
     const ingRes = await db.query(
-      `SELECT id, name, quantity, unit, position
+      `SELECT id, name, quantity, unit, position, pantry_item_id, pantry_link_mode
        FROM recipe_ingredients WHERE recipe_id = ? ORDER BY position ASC`,
       [recipeId],
     );
@@ -969,7 +969,7 @@ export class SyncTrackingService {
     const res = await db.query(
       `SELECT id, recipe_id, planned_item_id, meal_type_id, meal_slot_id,
               meal_type_name, meal_slot_name, cooked_at, servings,
-              cooked_by_member_id, photo_id, completion_type, created_at, updated_at
+              cooked_by_member_id, photo_id, completion_type, note, created_at, updated_at
        FROM cooking_events WHERE id = ?`,
       [eventId],
     );
@@ -1017,7 +1017,7 @@ export class SyncTrackingService {
     if (this.suppressDepth > 0 || !mealSlotId.trim()) return;
     const res = await db.query(
       `SELECT id, meal_type_id, name, slot_key, preferred_category_key,
-              sort_order, is_active, is_system, archived_at, created_at, updated_at
+              preferred_category_id, sort_order, is_active, is_system, archived_at, created_at, updated_at
        FROM meal_slots WHERE id = ?`,
       [mealSlotId],
     );
@@ -1029,6 +1029,7 @@ export class SyncTrackingService {
       mealSlotId,
       {
         ...row,
+        preferred_category_id: row.preferred_category_id ?? null,
         sort_order: Number(row.sort_order ?? 0),
         is_active: Number(row.is_active ?? 1) === 1 ? 1 : 0,
         is_system: Number(row.is_system ?? 0) === 1 ? 1 : 0,
@@ -1038,6 +1039,49 @@ export class SyncTrackingService {
         updatedAt: String(row.updated_at),
       },
     );
+  }
+
+  public async recordRecipeCategorySnapshot(
+    db: ISQLiteDBConnection,
+    categoryId: string,
+  ): Promise<void> {
+    if (this.suppressDepth > 0 || !categoryId.trim()) return;
+    const res = await db.query(
+      `SELECT id, name, normalized_name, color, icon, sort_order,
+              is_system, system_key, archived_at, created_at, updated_at
+       FROM recipe_categories WHERE id = ?`,
+      [categoryId],
+    );
+    const row = (res.values ?? [])[0] as Record<string, unknown> | undefined;
+    if (!row) return;
+    await this.recordUpsert(
+      db,
+      'recipe_category',
+      categoryId,
+      {
+        ...row,
+        sort_order: Number(row.sort_order ?? 0),
+        is_system: Number(row.is_system ?? 0) === 1 ? 1 : 0,
+        system_key: row.system_key ?? null,
+        archived_at: row.archived_at ?? null,
+      },
+      {
+        createdAt: String(row.created_at),
+        updatedAt: String(row.updated_at),
+      },
+    );
+  }
+
+  public async recordRecipeCategoryDelete(
+    db: ISQLiteDBConnection,
+    categoryId: string,
+    mergedIntoCategoryId?: string | null,
+  ): Promise<void> {
+    if (this.suppressDepth > 0 || !categoryId.trim()) return;
+    await this.recordDelete(db, 'recipe_category', categoryId, {
+      id: categoryId,
+      merged_into_category_id: mergedIntoCategoryId?.trim() || null,
+    });
   }
 
   public async recordMealDaySkipUpsert(
@@ -1122,6 +1166,37 @@ export class SyncTrackingService {
     };
   }
 
+  public async recordProductCatalogSnapshot(
+    db: ISQLiteDBConnection,
+    productId: string,
+  ): Promise<void> {
+    if (this.suppressDepth > 0 || !productId.trim()) return;
+    const res = await db.query(
+      `SELECT id, barcode, name, normalized_name, brand, category,
+              default_quantity, default_unit, package_label,
+              ingredients_text, allergens_json, nutriments_json,
+              product_photo_id, source, source_attribution, source_license,
+              external_product_url, default_storage_location_id, cached_at,
+              last_used_at, use_count, created_at, updated_at
+       FROM product_catalog WHERE id = ?`,
+      [productId],
+    );
+    const row = (res.values ?? [])[0] as Record<string, unknown> | undefined;
+    if (!row) return;
+    await this.recordUpsert(db, 'product_catalog', productId, row, {
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    });
+  }
+
+  public async recordProductCatalogDelete(
+    db: ISQLiteDBConnection,
+    productId: string,
+  ): Promise<void> {
+    if (this.suppressDepth > 0 || !productId.trim()) return;
+    await this.recordDelete(db, 'product_catalog', productId, { id: productId });
+  }
+
   public async recordPantryItemSnapshot(
     db: ISQLiteDBConnection,
     itemId: string,
@@ -1131,7 +1206,9 @@ export class SyncTrackingService {
       `SELECT id, name, normalized_name, quantity, unit,
               storage_location_id, product_photo_id, best_before_date,
               brand, barcode, purchase_price, last_purchased_at,
-              applied_movement_ids_json, created_at, updated_at
+              applied_movement_ids_json, product_id, category,
+              ingredients_text, allergens_json, nutriments_json,
+              source_attribution, created_at, updated_at
        FROM pantry_items WHERE id = ?`,
       [itemId],
     );
@@ -1264,6 +1341,33 @@ export class SyncTrackingService {
     });
   }
 
+  public async recordCookingPantryConsumptionSnapshot(
+    db: ISQLiteDBConnection,
+    consumptionId: string,
+  ): Promise<void> {
+    if (this.suppressDepth > 0 || !consumptionId.trim()) return;
+    const res = await db.query(
+      `SELECT * FROM cooking_pantry_consumptions WHERE id = ?`,
+      [consumptionId],
+    );
+    const row = (res.values ?? [])[0] as Record<string, unknown> | undefined;
+    if (!row) return;
+    await this.recordUpsert(db, 'cooking_pantry_consumption', consumptionId, row, {
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    });
+  }
+
+  public async recordCookingPantryConsumptionDelete(
+    db: ISQLiteDBConnection,
+    consumptionId: string,
+  ): Promise<void> {
+    if (this.suppressDepth > 0 || !consumptionId.trim()) return;
+    await this.recordDelete(db, 'cooking_pantry_consumption', consumptionId, {
+      id: consumptionId,
+    });
+  }
+
   public async recordSyncDeviceSnapshot(
     db: ISQLiteDBConnection,
     deviceId: string,
@@ -1339,6 +1443,9 @@ export class SyncTrackingService {
         createdCount += 1;
       }
 
+      await backfillIds('recipe_category', 'recipe_categories', 'id', id =>
+        this.recordRecipeCategorySnapshot(db, id),
+      );
       await backfillIds('recipe', 'recipes', 'id', id => this.recordRecipeSnapshot(db, id));
       await backfillIds('family_member', 'family_members', 'id', id =>
         this.recordFamilyMemberSnapshot(db, id),
@@ -1359,6 +1466,9 @@ export class SyncTrackingService {
 
       await backfillIds('storage_location', 'storage_locations', 'id', id =>
         this.recordStorageLocationSnapshot(db, id),
+      );
+      await backfillIds('product_catalog', 'product_catalog', 'id', id =>
+        this.recordProductCatalogSnapshot(db, id),
       );
       await backfillIds('pantry_item', 'pantry_items', 'id', id =>
         this.recordPantryItemSnapshot(db, id),
@@ -1398,6 +1508,12 @@ export class SyncTrackingService {
       );
       await backfillIds('pantry_stock_movement', 'pantry_stock_movements', 'id', id =>
         this.recordPantryStockMovementSnapshot(db, id),
+      );
+      await backfillIds(
+        'cooking_pantry_consumption',
+        'cooking_pantry_consumptions',
+        'id',
+        id => this.recordCookingPantryConsumptionSnapshot(db, id),
       );
       await backfillIds('sync_device', 'sync_devices', 'device_id', id =>
         this.recordSyncDeviceSnapshot(db, id),

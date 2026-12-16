@@ -33,13 +33,14 @@ describe('MediaRepository', () => {
 
     expect(database.run).toHaveBeenCalledWith(
       expect.stringContaining('NOT EXISTS'),
-      ['media-1', 'media-1', 'media-1', 'media-1', 'media-1']
+      ['media-1', 'media-1', 'media-1', 'media-1', 'media-1', 'media-1']
     );
     const sql = String(database.run.mock.calls[0][0]);
     expect(sql).toContain('FROM recipes');
     expect(sql).toContain('FROM cooking_events');
     expect(sql).toContain('FROM storage_locations');
     expect(sql).toContain('FROM pantry_items');
+    expect(sql).toContain('FROM product_catalog');
   });
 
   it('lehnt eine leere Medien-ID ab', async () => {
@@ -69,12 +70,13 @@ describe('MediaRepository', () => {
 
     expect(database.query).toHaveBeenCalledWith(
       expect.stringContaining('main_photo_id = ?'),
-      ['media-1', 'media-1', 'media-1', 'media-1']
+      ['media-1', 'media-1', 'media-1', 'media-1', 'media-1']
     );
     const sql = String(database.query.mock.calls[0][0]);
     expect(sql).toContain('FROM cooking_events WHERE photo_id = ?');
     expect(sql).toContain('FROM storage_locations WHERE photo_id = ?');
     expect(sql).toContain('FROM pantry_items WHERE product_photo_id = ?');
+    expect(sql).toContain('FROM product_catalog WHERE product_photo_id = ?');
   });
 
   it('erkennt ein nicht mehr referenziertes Medium', async () => {

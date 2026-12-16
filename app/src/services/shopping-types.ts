@@ -108,6 +108,8 @@ export interface ShoppingPurchaseRecord {
 export type PantryStockMovementType =
   | 'purchase'
   | 'purchase_undo'
+  | 'cooking'
+  | 'cooking_undo'
   | 'manual_adjustment'
   | 'correction';
 
@@ -115,6 +117,7 @@ export interface PantryStockMovementRecord {
   id: string;
   pantry_item_id: string;
   purchase_id: string | null;
+  cooking_consumption_id?: string | null;
   movement_type: PantryStockMovementType;
   delta_quantity: number;
   applied_delta: number;

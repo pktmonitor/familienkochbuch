@@ -516,7 +516,7 @@ describe('Phase 12 QA & Sicherheit: Vollständige Abnahme-Matrix', () => {
         steps: ['Rühren'],
       }),
     );
-    const allPendingFromC = await SyncTrackingService.getInstance().getMissingEventsForVector(nodeC.db, {}, 20);
+    const allPendingFromC = await SyncTrackingService.getInstance().getMissingEventsForVector(nodeC.db, {}, 200);
     const forbiddenRecipeEvents = allPendingFromC.filter(
       e => e.origin_device_id === idC.device_id && e.entity_type === 'recipe',
     );
@@ -619,7 +619,7 @@ describe('Phase 12 QA & Sicherheit: Vollständige Abnahme-Matrix', () => {
     // Markiere einen künstlich hängengebliebenen in_flight-Zustand und stelle über recoverInterruptedTransfers wieder her
     await reopenedDb.run(`UPDATE sync_outbox SET sync_status = 'in_flight'`);
     await tracking.recoverInterruptedTransfers(reopenedDb);
-    const pendingAfterRestart = await tracking.getMissingEventsForVector(reopenedDb, {}, 20);
+    const pendingAfterRestart = await tracking.getMissingEventsForVector(reopenedDb, {}, 200);
     expect(pendingAfterRestart.some(e => e.entity_type === 'recipe')).toBe(true);
 
     // Synchronisierung nach Reconnect ohne Internetzugang (fetch wurde 0-mal aufgerufen)

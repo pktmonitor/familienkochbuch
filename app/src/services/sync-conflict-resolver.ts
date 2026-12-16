@@ -1,11 +1,11 @@
 import type { ISQLiteDBConnection } from '@capacitor-community/sqlite';
+import {
+  applySignedPantryStockDelta,
+  areCookingUnitsCompatible,
+} from './cooking-consumption-service';
+import { PANTRY_COOKING_DEDUCTION_SETTINGS_KEY } from './cooking-consumption-types';
 import { DatabaseService } from './database-service';
 import { wouldCreateLocationCycle, type StorageLocation } from './pantry-repository';
-import {
-  areUnitsCompatible,
-  combineQuantities,
-  subtractQuantities,
-} from './shopping-planner-service';
 import { SyncTrackingService, compareHlc, parseHlc } from './sync-tracking-service';
 import type {
   SyncOperation,
@@ -17,6 +17,17 @@ import {
   normalizeMealSlotKey,
   resolveLegacyDinnerSlotId,
 } from './meal-config-types';
+import {
+  getStandardCategoryIdForText,
+  normalizeCategoryNameForMatch,
+  parseCategoryIdsJson,
+} from './recipe-categories';
+import {
+  RECIPE_CATEGORY_COLORS,
+  deriveLegacyCategoryUuid,
+  sanitizeRecipeCategoryColor,
+  sanitizeRecipeCategoryIcon,
+} from './recipe-category-types';
 
 function parseAppliedMovementIds(raw: unknown): string[] {
   if (Array.isArray(raw)) {
@@ -79,21 +90,24 @@ const ENTITY_APPLY_PRIORITY: Record<SyncableEntityType, number> = {
   media_asset: 1,
   family_member: 2,
   storage_location: 3,
-  meal_type: 4,
-  meal_slot: 5,
-  recipe: 6,
-  member_recipe_preference: 7,
+  recipe_category: 4,
+  meal_type: 5,
+  meal_slot: 6,
+  product_catalog: 7,
   pantry_item: 8,
-  weekly_plan: 9,
-  meal_day_skip: 10,
-  planned_item: 11,
-  week_template: 12,
-  cooking_event: 13,
-  shared_timer: 14,
-  shopping_category_order: 15,
-  shopping_item: 16,
-  shopping_purchase: 17,
-  pantry_stock_movement: 18,
+  recipe: 9,
+  member_recipe_preference: 10,
+  weekly_plan: 11,
+  meal_day_skip: 12,
+  planned_item: 13,
+  week_template: 14,
+  cooking_event: 15,
+  shared_timer: 16,
+  shopping_category_order: 17,
+  shopping_item: 18,
+  shopping_purchase: 19,
+  cooking_pantry_consumption: 20,
+  pantry_stock_movement: 21,
 };
 
 function computeMondayIso(dateIso: string): string {
@@ -307,7 +321,74 @@ export class SyncConflictResolver {
         return 'stale';
       }
 
+      const mergeTargetRaw =
+        event.entity_type === 'recipe_category' &&
+        typeof payload.merged_into_category_id === 'string' &&
+        payload.merged_into_category_id.trim()
+          ? payload.merged_into_category_id.trim()
+          : null;
+
+      if (event.entity_type === 'recipe_category') {
+        const catRes = await db.query(
+          `SELECT id, name, is_system FROM recipe_categories WHERE id = ? LIMIT 1`,
+          [event.entity_id],
+        );
+        const catRow = (catRes.values ?? [])[0] as
+          | { id: string; name: string; is_system: number }
+          | undefined;
+
+        if (catRow && Number(catRow.is_system) === 1 && !mergeTargetRaw) {
+          await this.logConflict(db, {
+            entityType: event.entity_type,
+            entityId: event.entity_id,
+            summary: `Standardkategorie „${catRow.name}“ kann nicht gelöscht werden`,
+            localSnapshotJson: JSON.stringify(catRow),
+            remoteSnapshotJson: event.payload_json,
+            winner: 'local',
+            localHlc: localMeta?.hlc_ts ?? now,
+            remoteHlc: event.hlc_ts,
+            localDeviceId: localMeta?.updated_by_device_id ?? '',
+            remoteDeviceId: event.origin_device_id,
+            createdAt: now,
+          }, batchConflicts);
+          await this.markEventAppliedAndRelay(db, event, now);
+          return 'conflict-local-kept';
+        }
+
+        if (!mergeTargetRaw && (await this.isRecipeCategoryReferencedLocally(db, event.entity_id))) {
+          if (catRow) {
+            await db.run(
+              `UPDATE recipe_categories
+               SET archived_at = COALESCE(archived_at, ?), updated_at = ?
+               WHERE id = ?`,
+              [now, now, event.entity_id],
+              false,
+            );
+          }
+          await this.logConflict(db, {
+            entityType: event.entity_type,
+            entityId: event.entity_id,
+            summary: `Kategorie wird lokal noch verwendet und wurde archiviert statt gelöscht`,
+            localSnapshotJson: await this.readCurrentEntityJson(
+              db,
+              event.entity_type,
+              event.entity_id,
+            ),
+            remoteSnapshotJson: event.payload_json,
+            winner: 'local',
+            localHlc: localMeta?.hlc_ts ?? now,
+            remoteHlc: event.hlc_ts,
+            localDeviceId: localMeta?.updated_by_device_id ?? '',
+            remoteDeviceId: event.origin_device_id,
+            createdAt: now,
+          }, batchConflicts);
+          await this.markEventAppliedAndRelay(db, event, now);
+          return 'conflict-local-kept';
+        }
+      }
+
       if (
+        !mergeTargetRaw &&
         localMeta &&
         !localMeta.deleted_at &&
         compareHlc(
@@ -337,6 +418,37 @@ export class SyncConflictResolver {
         }, batchConflicts);
         await this.markEventAppliedAndRelay(db, event, now);
         return 'conflict-local-kept';
+      }
+
+      if (
+        mergeTargetRaw &&
+        localMeta &&
+        !localMeta.deleted_at &&
+        compareHlc(
+          localMeta.hlc_ts,
+          localMeta.updated_by_device_id,
+          event.hlc_ts,
+          event.origin_device_id,
+        ) > 0
+      ) {
+        const localSnap = await this.readCurrentEntityJson(
+          db,
+          event.entity_type,
+          event.entity_id,
+        );
+        await this.logConflict(db, {
+          entityType: event.entity_type,
+          entityId: event.entity_id,
+          summary: `Kategorie wurde auf einem anderen Gerät zusammengeführt — Verknüpfungen wurden übertragen`,
+          localSnapshotJson: localSnap,
+          remoteSnapshotJson: event.payload_json,
+          winner: 'merged',
+          localHlc: localMeta.hlc_ts,
+          remoteHlc: event.hlc_ts,
+          localDeviceId: localMeta.updated_by_device_id,
+          remoteDeviceId: event.origin_device_id,
+          createdAt: now,
+        }, batchConflicts);
       }
 
       await this.executeDelete(db, event.entity_type, event.entity_id, payload, now);
@@ -718,6 +830,7 @@ export class SyncConflictResolver {
   ): Promise<string> {
     const tableMap: Partial<Record<SyncableEntityType, { table: string; col: string }>> = {
       recipe: { table: 'recipes', col: 'id' },
+      recipe_category: { table: 'recipe_categories', col: 'id' },
       family_member: { table: 'family_members', col: 'id' },
       member_recipe_preference: { table: 'member_recipe_preferences', col: 'id' },
       meal_type: { table: 'meal_types', col: 'id' },
@@ -728,6 +841,7 @@ export class SyncConflictResolver {
       week_template: { table: 'week_templates', col: 'id' },
       cooking_event: { table: 'cooking_events', col: 'id' },
       storage_location: { table: 'storage_locations', col: 'id' },
+      product_catalog: { table: 'product_catalog', col: 'id' },
       pantry_item: { table: 'pantry_items', col: 'id' },
       media_asset: { table: 'media_assets', col: 'id' },
       shared_timer: { table: 'shared_timers', col: 'id' },
@@ -735,6 +849,7 @@ export class SyncConflictResolver {
       shopping_category_order: { table: 'shopping_category_orders', col: 'id' },
       shopping_purchase: { table: 'shopping_purchases', col: 'id' },
       pantry_stock_movement: { table: 'pantry_stock_movements', col: 'id' },
+      cooking_pantry_consumption: { table: 'cooking_pantry_consumptions', col: 'id' },
       sync_device: { table: 'sync_devices', col: 'device_id' },
     };
     const spec = tableMap[entityType];
@@ -802,6 +917,14 @@ export class SyncConflictResolver {
         );
         await db.run(`DELETE FROM storage_locations WHERE id = ?`, [entityId], false);
         return;
+      case 'product_catalog':
+        await db.run(
+          `UPDATE pantry_items SET product_id = NULL WHERE product_id = ?`,
+          [entityId],
+          false,
+        );
+        await db.run(`DELETE FROM product_catalog WHERE id = ?`, [entityId], false);
+        return;
       case 'pantry_item':
         await db.run(`DELETE FROM pantry_items WHERE id = ?`, [entityId], false);
         return;
@@ -812,10 +935,11 @@ export class SyncConflictResolver {
              AND NOT EXISTS (SELECT 1 FROM recipes WHERE main_photo_id = ?)
              AND NOT EXISTS (SELECT 1 FROM cooking_events WHERE photo_id = ?)
              AND NOT EXISTS (SELECT 1 FROM storage_locations WHERE photo_id = ?)
+             AND NOT EXISTS (SELECT 1 FROM product_catalog WHERE product_photo_id = ?)
              AND NOT EXISTS (SELECT 1 FROM pantry_items WHERE product_photo_id = ?)
              AND NOT EXISTS (SELECT 1 FROM shopping_items WHERE product_photo_id = ?)
              AND NOT EXISTS (SELECT 1 FROM shopping_purchases WHERE product_photo_id = ?)`,
-          [entityId, entityId, entityId, entityId, entityId, entityId, entityId],
+          [entityId, entityId, entityId, entityId, entityId, entityId, entityId, entityId],
           false,
         );
         return;
@@ -834,6 +958,45 @@ export class SyncConflictResolver {
       case 'pantry_stock_movement':
         await db.run(`DELETE FROM pantry_stock_movements WHERE id = ?`, [entityId], false);
         return;
+      case 'cooking_pantry_consumption':
+        await db.run(`DELETE FROM cooking_pantry_consumptions WHERE id = ?`, [entityId], false);
+        return;
+      case 'recipe_category': {
+        const mergedTargetRaw =
+          typeof payload.merged_into_category_id === 'string' &&
+          payload.merged_into_category_id.trim()
+            ? payload.merged_into_category_id.trim()
+            : null;
+        if (mergedTargetRaw && mergedTargetRaw !== entityId) {
+          const resolvedTarget = await this.resolveCategoryRedirectTarget(db, mergedTargetRaw);
+          if (resolvedTarget !== entityId) {
+            await this.remapCategoryReferencesInTx(db, entityId, resolvedTarget, now);
+            await db.run(
+              `INSERT INTO recipe_category_merges (
+                source_category_id, target_category_id, source_name, merged_at
+              ) VALUES (?, ?, ?, ?)
+              ON CONFLICT(source_category_id) DO UPDATE SET
+                target_category_id = excluded.target_category_id,
+                merged_at = excluded.merged_at`,
+              [entityId, resolvedTarget, String(payload.name ?? ''), now],
+              false,
+            );
+            await db.run(
+              `UPDATE recipe_category_merges
+               SET target_category_id = ?, merged_at = ?
+               WHERE target_category_id = ?`,
+              [resolvedTarget, now, entityId],
+              false,
+            );
+          }
+        }
+        await db.run(
+          `DELETE FROM recipe_categories WHERE id = ? AND is_system = 0`,
+          [entityId],
+          false,
+        );
+        return;
+      }
       case 'meal_type':
         await db.run(`DELETE FROM meal_types WHERE id = ?`, [entityId], false);
         return;
@@ -845,6 +1008,161 @@ export class SyncConflictResolver {
         return;
       default:
         return;
+    }
+  }
+
+  private async resolveCategoryRedirectTarget(
+    db: ISQLiteDBConnection,
+    categoryId: string,
+  ): Promise<string> {
+    let current = categoryId.trim();
+    const visited = new Set<string>();
+    while (current && !visited.has(current)) {
+      visited.add(current);
+      const res = await db.query(
+        `SELECT target_category_id FROM recipe_category_merges WHERE source_category_id = ? LIMIT 1`,
+        [current],
+      );
+      const row = (res.values ?? [])[0] as { target_category_id?: string } | undefined;
+      if (!row?.target_category_id || row.target_category_id === current) {
+        break;
+      }
+      current = row.target_category_id;
+    }
+    return current;
+  }
+
+  private async isRecipeCategoryReferencedLocally(
+    db: ISQLiteDBConnection,
+    categoryId: string,
+  ): Promise<boolean> {
+    const slotRes = await db.query(
+      `SELECT 1 FROM meal_slots WHERE preferred_category_id = ? LIMIT 1`,
+      [categoryId],
+    );
+    if ((slotRes.values ?? []).length > 0) return true;
+
+    const recRes = await db.query(
+      `SELECT id, category_id, category_ids_json FROM recipes`,
+    );
+    for (const row of (recRes.values ?? []) as Array<{
+      id: string;
+      category_id: string | null;
+      category_ids_json: string | null;
+    }>) {
+      if (row.category_id === categoryId) return true;
+      const ids = parseCategoryIdsJson(row.category_ids_json);
+      if (ids.includes(categoryId)) return true;
+    }
+    return false;
+  }
+
+  private async refreshRecipeCategoryTextCacheLocally(
+    db: ISQLiteDBConnection,
+    changedCategoryIds: ReadonlyArray<string>,
+  ): Promise<void> {
+    if (changedCategoryIds.length === 0) return;
+    const changedSet = new Set(changedCategoryIds);
+    const catsRes = await db.query(`SELECT id, name FROM recipe_categories`);
+    const namesById = new Map<string, string>();
+    for (const row of (catsRes.values ?? []) as Array<{ id: string; name: string }>) {
+      namesById.set(row.id, row.name);
+    }
+
+    const recipesRes = await db.query(
+      `SELECT id, category_id, category_ids_json FROM recipes`,
+    );
+    for (const row of (recipesRes.values ?? []) as Array<{
+      id: string;
+      category_id: string | null;
+      category_ids_json: string | null;
+    }>) {
+      const ids = parseCategoryIdsJson(row.category_ids_json);
+      if (row.category_id && !ids.includes(row.category_id)) {
+        ids.unshift(row.category_id);
+      }
+      if (!ids.some(catId => changedSet.has(catId))) continue;
+      const nextText = ids
+        .map(catId => namesById.get(catId) ?? '')
+        .filter(Boolean)
+        .join(', ');
+      await db.run(`UPDATE recipes SET category = ? WHERE id = ?`, [nextText, row.id], false);
+    }
+  }
+
+  private async remapCategoryReferencesInTx(
+    db: ISQLiteDBConnection,
+    sourceId: string,
+    targetId: string,
+    now: string,
+  ): Promise<void> {
+    if (!sourceId || !targetId || sourceId === targetId) return;
+    const catsRes = await db.query(`SELECT id, name, system_key FROM recipe_categories`);
+    const namesById = new Map<string, string>();
+    let targetSystemKey: string | null = null;
+    for (const row of (catsRes.values ?? []) as Array<{
+      id: string;
+      name: string;
+      system_key: string | null;
+    }>) {
+      namesById.set(row.id, row.name);
+      if (row.id === targetId) {
+        targetSystemKey = row.system_key ?? null;
+      }
+    }
+
+    const recipesRes = await db.query(
+      `SELECT id, category_id, category_ids_json FROM recipes`,
+    );
+    for (const row of (recipesRes.values ?? []) as Array<{
+      id: string;
+      category_id: string | null;
+      category_ids_json: string | null;
+    }>) {
+      const currentIds = parseCategoryIdsJson(row.category_ids_json);
+      if (row.category_id && !currentIds.includes(row.category_id)) {
+        currentIds.unshift(row.category_id);
+      }
+      if (!currentIds.includes(sourceId)) continue;
+
+      const remappedIds: string[] = [];
+      for (const id of currentIds) {
+        const nextId = id === sourceId ? targetId : id;
+        if (nextId && !remappedIds.includes(nextId)) {
+          remappedIds.push(nextId);
+        }
+      }
+      const nextPrimaryId = remappedIds[0] ?? targetId;
+      const nextText = remappedIds
+        .map(id => namesById.get(id) ?? '')
+        .filter(Boolean)
+        .join(', ');
+
+      await db.run(
+        `UPDATE recipes
+         SET category_id = ?, category_ids_json = ?, category = ?, updated_at = ?
+         WHERE id = ?`,
+        [nextPrimaryId, JSON.stringify(remappedIds), nextText, now, row.id],
+        false,
+      );
+    }
+
+    const slotsRes = await db.query(
+      `SELECT id, preferred_category_key FROM meal_slots WHERE preferred_category_id = ?`,
+      [sourceId],
+    );
+    for (const slotRow of (slotsRes.values ?? []) as Array<{
+      id: string;
+      preferred_category_key: string;
+    }>) {
+      const nextKey = targetSystemKey ?? slotRow.preferred_category_key;
+      await db.run(
+        `UPDATE meal_slots
+         SET preferred_category_id = ?, preferred_category_key = ?, updated_at = ?
+         WHERE id = ?`,
+        [targetId, nextKey, now, slotRow.id],
+        false,
+      );
     }
   }
 
@@ -967,6 +1285,195 @@ export class SyncConflictResolver {
         return 'ok';
       }
 
+      case 'recipe_category': {
+        const catId = String(p.id ?? event.entity_id).trim();
+        if (!catId) return 'ok';
+
+        const redirectTarget = await this.resolveCategoryRedirectTarget(db, catId);
+        if (redirectTarget !== catId) {
+          await this.logConflict(db, {
+            entityType: 'recipe_category',
+            entityId: catId,
+            summary: `Kategorie wurde lokal bereits zusammengeführt (${catId} -> ${redirectTarget})`,
+            localSnapshotJson: JSON.stringify({ merged_into_category_id: redirectTarget }),
+            remoteSnapshotJson: event.payload_json,
+            winner: 'merged',
+            localHlc: now,
+            remoteHlc: event.hlc_ts,
+            localDeviceId: '',
+            remoteDeviceId: event.origin_device_id,
+            createdAt: now,
+          }, batchConflicts);
+          return 'merged';
+        }
+
+        const catName = String(p.name ?? 'Kategorie').trim() || 'Kategorie';
+        const normalizedName = normalizeCategoryNameForMatch(
+          String(p.normalized_name ?? catName),
+        );
+        const color = sanitizeRecipeCategoryColor(
+          typeof p.color === 'string' ? p.color : 'sage',
+          'sage',
+        );
+        const icon = sanitizeRecipeCategoryIcon(
+          typeof p.icon === 'string' ? p.icon : '',
+        );
+        const sortOrder = Number(p.sort_order ?? 40);
+        const isSystem = p.is_system === true || p.is_system === 1 ? 1 : 0;
+        const systemKey =
+          p.system_key === 'main' || p.system_key === 'soup' || p.system_key === 'side'
+            ? p.system_key
+            : null;
+        const archivedAt = p.archived_at ? String(p.archived_at) : null;
+        const createdAt = String(p.created_at ?? now);
+        const updatedAt = String(p.updated_at ?? now);
+
+        const dupRes = await db.query(
+          `SELECT id, name, is_system, created_at FROM recipe_categories
+           WHERE normalized_name = ? AND id <> ?
+           LIMIT 1`,
+          [normalizedName, catId],
+        );
+        const occupant = (dupRes.values ?? [])[0] as
+          | { id: string; name: string; is_system: number; created_at: string }
+          | undefined;
+
+        if (occupant) {
+          const occSystem = Number(occupant.is_system) === 1;
+          const remSystem = isSystem === 1;
+          let localWins = false;
+          if (occSystem !== remSystem) {
+            localWins = occSystem;
+          } else {
+            const cmpCreated = occupant.created_at.localeCompare(createdAt);
+            if (cmpCreated !== 0) {
+              localWins = cmpCreated < 0;
+            } else {
+              localWins = occupant.id.localeCompare(catId) <= 0;
+            }
+          }
+
+          if (localWins) {
+            await this.remapCategoryReferencesInTx(db, catId, occupant.id, now);
+            await db.run(
+              `INSERT INTO recipe_category_merges (
+                source_category_id, target_category_id, source_name, merged_at
+              ) VALUES (?, ?, ?, ?)
+              ON CONFLICT(source_category_id) DO UPDATE SET
+                target_category_id = excluded.target_category_id,
+                merged_at = excluded.merged_at`,
+              [catId, occupant.id, catName, now],
+              false,
+            );
+            await this.logConflict(db, {
+              entityType: 'recipe_category',
+              entityId: catId,
+              summary: `Doppelte Kategorie „${catName}“ auf bestehende Kategorie „${occupant.name}“ zusammengeführt`,
+              localSnapshotJson: JSON.stringify(occupant),
+              remoteSnapshotJson: event.payload_json,
+              winner: 'merged',
+              localHlc: now,
+              remoteHlc: event.hlc_ts,
+              localDeviceId: '',
+              remoteDeviceId: event.origin_device_id,
+              createdAt: now,
+            }, batchConflicts);
+            return 'merged';
+          }
+
+          await db.run(
+            `INSERT INTO recipe_categories (
+              id, name, normalized_name, color, icon, sort_order,
+              is_system, system_key, archived_at, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              name = excluded.name,
+              normalized_name = excluded.normalized_name,
+              color = excluded.color,
+              icon = excluded.icon,
+              sort_order = excluded.sort_order,
+              is_system = MAX(recipe_categories.is_system, excluded.is_system),
+              system_key = COALESCE(recipe_categories.system_key, excluded.system_key),
+              archived_at = excluded.archived_at,
+              updated_at = excluded.updated_at`,
+            [
+              catId,
+              catName,
+              normalizedName,
+              color,
+              icon,
+              sortOrder,
+              isSystem,
+              systemKey,
+              archivedAt,
+              createdAt,
+              updatedAt,
+            ],
+            false,
+          );
+          await this.remapCategoryReferencesInTx(db, occupant.id, catId, now);
+          await db.run(
+            `INSERT INTO recipe_category_merges (
+              source_category_id, target_category_id, source_name, merged_at
+            ) VALUES (?, ?, ?, ?)
+            ON CONFLICT(source_category_id) DO UPDATE SET
+              target_category_id = excluded.target_category_id,
+              merged_at = excluded.merged_at`,
+            [occupant.id, catId, occupant.name, now],
+            false,
+          );
+          await db.run(`DELETE FROM recipe_categories WHERE id = ?`, [occupant.id], false);
+          await this.refreshRecipeCategoryTextCacheLocally(db, [catId]);
+          await this.logConflict(db, {
+            entityType: 'recipe_category',
+            entityId: catId,
+            summary: `Doppelte Kategorie „${occupant.name}“ auf „${catName}“ zusammengeführt`,
+            localSnapshotJson: JSON.stringify(occupant),
+            remoteSnapshotJson: event.payload_json,
+            winner: 'merged',
+            localHlc: now,
+            remoteHlc: event.hlc_ts,
+            localDeviceId: '',
+            remoteDeviceId: event.origin_device_id,
+            createdAt: now,
+          }, batchConflicts);
+          return 'merged';
+        }
+
+        await db.run(
+          `INSERT INTO recipe_categories (
+            id, name, normalized_name, color, icon, sort_order,
+            is_system, system_key, archived_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            name = excluded.name,
+            normalized_name = excluded.normalized_name,
+            color = excluded.color,
+            icon = excluded.icon,
+            sort_order = excluded.sort_order,
+            is_system = MAX(recipe_categories.is_system, excluded.is_system),
+            system_key = COALESCE(recipe_categories.system_key, excluded.system_key),
+            archived_at = excluded.archived_at,
+            updated_at = excluded.updated_at`,
+          [
+            catId,
+            catName,
+            normalizedName,
+            color,
+            icon,
+            sortOrder,
+            isSystem,
+            systemKey,
+            archivedAt,
+            createdAt,
+            updatedAt,
+          ],
+          false,
+        );
+        await this.refreshRecipeCategoryTextCacheLocally(db, [catId]);
+        return 'ok';
+      }
+
       case 'meal_type': {
         const mealTypeId = String(p.id ?? event.entity_id);
         await db.run(
@@ -1009,16 +1516,21 @@ export class SyncConflictResolver {
           rawPref === 'soup' || rawPref === 'main' || rawPref === 'side' || rawPref === 'any'
             ? rawPref
             : 'any';
+        const rawPrefCatId =
+          typeof p.preferred_category_id === 'string' && p.preferred_category_id.trim()
+            ? await this.resolveCategoryRedirectTarget(db, p.preferred_category_id.trim())
+            : null;
         await db.run(
           `INSERT INTO meal_slots (
-            id, meal_type_id, name, slot_key, preferred_category_key,
+            id, meal_type_id, name, slot_key, preferred_category_key, preferred_category_id,
             sort_order, is_active, is_system, archived_at, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             meal_type_id = excluded.meal_type_id,
             name = excluded.name,
             slot_key = excluded.slot_key,
             preferred_category_key = excluded.preferred_category_key,
+            preferred_category_id = excluded.preferred_category_id,
             sort_order = excluded.sort_order,
             is_active = excluded.is_active,
             is_system = MAX(meal_slots.is_system, excluded.is_system),
@@ -1030,6 +1542,7 @@ export class SyncConflictResolver {
             slotName,
             String(p.slot_key ?? normalizeMealSlotKey(slotName)),
             preferredCategory,
+            rawPrefCatId,
             Number(p.sort_order ?? 0),
             p.is_active === false || p.is_active === 0 ? 0 : 1,
             p.is_system === true || p.is_system === 1 ? 1 : 0,
@@ -1137,16 +1650,92 @@ export class SyncConflictResolver {
           );
         }
 
+        const rawCategoryText = String(p.category ?? '').trim();
+        const rawCatIds: string[] = [];
+        const addCatId = (idVal: unknown) => {
+          const s = typeof idVal === 'string' ? idVal.trim() : '';
+          if (s && !rawCatIds.includes(s)) rawCatIds.push(s);
+        };
+        addCatId(p.category_id);
+        if (typeof p.category_ids_json === 'string' && p.category_ids_json.trim()) {
+          for (const id of parseCategoryIdsJson(p.category_ids_json)) {
+            addCatId(id);
+          }
+        } else if (Array.isArray(p.category_ids)) {
+          for (const id of p.category_ids) {
+            addCatId(id);
+          }
+        }
+
+        if (rawCatIds.length === 0 && rawCategoryText) {
+          const tokens = rawCategoryText.split(',').map(t => t.trim()).filter(Boolean);
+          for (const token of tokens) {
+            const stdId = getStandardCategoryIdForText(token);
+            if (stdId) {
+              addCatId(stdId);
+              continue;
+            }
+            const norm = normalizeCategoryNameForMatch(token);
+            if (!norm) continue;
+            const catLookup = await db.query(
+              `SELECT id FROM recipe_categories WHERE normalized_name = ? LIMIT 1`,
+              [norm],
+            );
+            const matched = (catLookup.values ?? [])[0] as { id?: string } | undefined;
+            if (matched?.id) {
+              addCatId(matched.id);
+            } else {
+              const fallbackId = deriveLegacyCategoryUuid(norm);
+              await db.run(
+                `INSERT OR IGNORE INTO recipe_categories (
+                  id, name, normalized_name, color, icon, sort_order,
+                  is_system, system_key, archived_at, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, '', 90, 0, NULL, NULL, ?, ?)`,
+                [fallbackId, token, norm, RECIPE_CATEGORY_COLORS[0].key, now, now],
+                false,
+              );
+              addCatId(fallbackId);
+            }
+          }
+        }
+
+        const resolvedCatIds: string[] = [];
+        for (const id of rawCatIds) {
+          const targetId = await this.resolveCategoryRedirectTarget(db, id);
+          if (targetId && !resolvedCatIds.includes(targetId)) {
+            resolvedCatIds.push(targetId);
+          }
+        }
+        const primaryCategoryId = resolvedCatIds[0] ?? null;
+
+        let syncedCategoryText = rawCategoryText;
+        if (resolvedCatIds.length > 0) {
+          const catNamesRes = await db.query(`SELECT id, name FROM recipe_categories`);
+          const namesMap = new Map<string, string>();
+          for (const row of (catNamesRes.values ?? []) as Array<{ id: string; name: string }>) {
+            namesMap.set(row.id, row.name);
+          }
+          const resolvedNames = resolvedCatIds
+            .map(id => namesMap.get(id) ?? '')
+            .filter(Boolean);
+          if (resolvedNames.length > 0) {
+            syncedCategoryText = resolvedNames.join(', ');
+          }
+        }
+
         await db.run(
           `INSERT INTO recipes (
-            id, name, description, category, suitable_meal_type_ids_json, main_photo_id,
+            id, name, description, category, category_id, category_ids_json,
+            suitable_meal_type_ids_json, main_photo_id,
             default_servings, preparation_minutes, cooking_minutes,
             is_favorite, created_at, updated_at, archived_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             name = excluded.name,
             description = excluded.description,
             category = excluded.category,
+            category_id = excluded.category_id,
+            category_ids_json = excluded.category_ids_json,
             suitable_meal_type_ids_json = excluded.suitable_meal_type_ids_json,
             main_photo_id = excluded.main_photo_id,
             default_servings = excluded.default_servings,
@@ -1159,7 +1748,9 @@ export class SyncConflictResolver {
             recipeId,
             String(p.name ?? 'Unbenanntes Rezept'),
             String(p.description ?? ''),
-            String(p.category ?? ''),
+            syncedCategoryText,
+            primaryCategoryId,
+            JSON.stringify(resolvedCatIds),
             suitableMealTypeIdsJson,
             p.main_photo_id ? String(p.main_photo_id) : null,
             Number(p.default_servings ?? 4),
@@ -1180,9 +1771,31 @@ export class SyncConflictResolver {
         for (const [idx, ing] of ingredients.entries()) {
           const name = String(ing.name ?? '').trim();
           if (!name) continue;
+          const rawPantryId =
+            typeof ing.pantry_item_id === 'string' && ing.pantry_item_id.trim()
+              ? ing.pantry_item_id.trim()
+              : null;
+          let linkMode: 'auto' | 'linked' | 'none' =
+            ing.pantry_link_mode === 'none'
+              ? 'none'
+              : ing.pantry_link_mode === 'linked' || rawPantryId
+                ? (rawPantryId ? 'linked' : 'auto')
+                : 'auto';
+          let safePantryId = linkMode === 'linked' ? rawPantryId : null;
+          if (safePantryId) {
+            const pCheck = await db.query(
+              `SELECT entity_id FROM sync_tombstones WHERE entity_type = 'pantry_item' AND entity_id = ? LIMIT 1`,
+              [safePantryId],
+            );
+            if ((pCheck.values ?? []).length > 0) {
+              safePantryId = null;
+              linkMode = 'auto';
+            }
+          }
           await db.run(
-            `INSERT INTO recipe_ingredients (id, recipe_id, name, quantity, unit, position)
-             VALUES (?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO recipe_ingredients (
+              id, recipe_id, name, quantity, unit, position, pantry_item_id, pantry_link_mode
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               String(ing.id ?? makeUuid()),
               recipeId,
@@ -1190,6 +1803,8 @@ export class SyncConflictResolver {
               ing.quantity === null || ing.quantity === undefined ? null : Number(ing.quantity),
               String(ing.unit ?? ''),
               Number(ing.position ?? idx),
+              safePantryId,
+              linkMode,
             ],
             false,
           );
@@ -1295,6 +1910,128 @@ export class SyncConflictResolver {
         return mergedCycle ? 'merged' : 'ok';
       }
 
+      case 'product_catalog': {
+        const productId = String(p.id ?? event.entity_id).trim();
+        const name = String(p.name ?? '').trim();
+        if (!productId || !name) return 'ok';
+
+        const normalizedName =
+          String(p.normalized_name ?? '').trim() ||
+          name
+            .toLowerCase()
+            .replace(/ä/g, 'ae')
+            .replace(/ö/g, 'oe')
+            .replace(/ü/g, 'ue')
+            .replace(/ß/g, 'ss')
+            .replace(/\s+/g, ' ');
+
+        let productPhotoId = p.product_photo_id ? String(p.product_photo_id) : null;
+        if (productPhotoId) {
+          const mRes = await db.query(`SELECT id FROM media_assets WHERE id = ?`, [productPhotoId]);
+          if ((mRes.values ?? []).length === 0) productPhotoId = null;
+        }
+
+        let defaultLocId = p.default_storage_location_id
+          ? String(p.default_storage_location_id)
+          : null;
+        if (defaultLocId) {
+          const locRes = await db.query(
+            `SELECT id FROM storage_locations WHERE id = ?`,
+            [defaultLocId],
+          );
+          if ((locRes.values ?? []).length === 0) defaultLocId = null;
+        }
+
+        const rawSource = String(p.source ?? 'manual');
+        const source =
+          rawSource === 'openfoodfacts' || rawSource === 'ocr' || rawSource === 'pantry'
+            ? rawSource
+            : 'manual';
+
+        const allergensJson =
+          typeof p.allergens_json === 'string' && p.allergens_json.trim()
+            ? p.allergens_json
+            : JSON.stringify(Array.isArray(p.allergens) ? p.allergens.map(String) : []);
+        const nutrimentsJson =
+          typeof p.nutriments_json === 'string' && p.nutriments_json.trim()
+            ? p.nutriments_json
+            : JSON.stringify(
+                p.nutriments && typeof p.nutriments === 'object' ? p.nutriments : {},
+              );
+
+        const defaultQtyRaw =
+          p.default_quantity === null || p.default_quantity === undefined
+            ? null
+            : Number(p.default_quantity);
+        const defaultQty =
+          defaultQtyRaw !== null && Number.isFinite(defaultQtyRaw) && defaultQtyRaw > 0
+            ? defaultQtyRaw
+            : null;
+
+        await db.run(
+          `INSERT INTO product_catalog (
+            id, barcode, name, normalized_name, brand, category,
+            default_quantity, default_unit, package_label,
+            ingredients_text, allergens_json, nutriments_json,
+            product_photo_id, source, source_attribution, source_license,
+            external_product_url, default_storage_location_id, cached_at,
+            last_used_at, use_count, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            barcode = excluded.barcode,
+            name = excluded.name,
+            normalized_name = excluded.normalized_name,
+            brand = excluded.brand,
+            category = excluded.category,
+            default_quantity = excluded.default_quantity,
+            default_unit = excluded.default_unit,
+            package_label = excluded.package_label,
+            ingredients_text = excluded.ingredients_text,
+            allergens_json = excluded.allergens_json,
+            nutriments_json = excluded.nutriments_json,
+            product_photo_id = excluded.product_photo_id,
+            source = excluded.source,
+            source_attribution = excluded.source_attribution,
+            source_license = excluded.source_license,
+            external_product_url = excluded.external_product_url,
+            default_storage_location_id = excluded.default_storage_location_id,
+            cached_at = excluded.cached_at,
+            last_used_at = CASE
+              WHEN excluded.last_used_at > product_catalog.last_used_at THEN excluded.last_used_at
+              ELSE product_catalog.last_used_at
+            END,
+            use_count = MAX(product_catalog.use_count, excluded.use_count),
+            updated_at = excluded.updated_at`,
+          [
+            productId,
+            String(p.barcode ?? '').trim(),
+            name,
+            normalizedName,
+            String(p.brand ?? '').trim(),
+            String(p.category ?? '').trim(),
+            defaultQty,
+            String(p.default_unit ?? '').trim(),
+            String(p.package_label ?? '').trim(),
+            String(p.ingredients_text ?? '').trim(),
+            allergensJson,
+            nutrimentsJson,
+            productPhotoId,
+            source,
+            String(p.source_attribution ?? '').trim(),
+            String(p.source_license ?? '').trim(),
+            String(p.external_product_url ?? '').trim(),
+            defaultLocId,
+            p.cached_at ? String(p.cached_at) : null,
+            String(p.last_used_at ?? p.updated_at ?? now),
+            Math.max(1, Number(p.use_count ?? 1)),
+            String(p.created_at ?? now),
+            String(p.updated_at ?? now),
+          ],
+          false,
+        );
+        return 'ok';
+      }
+
       case 'pantry_item': {
         const pantryId = String(p.id ?? event.entity_id);
         const locationId = p.storage_location_id ? String(p.storage_location_id) : null;
@@ -1341,6 +2078,23 @@ export class SyncConflictResolver {
         let mergedLocalMovements = false;
 
         if (existingLocal && unmergedLocalMovementIds.length > 0 && finalQty !== null) {
+          let allowNegative = false;
+          try {
+            const setRes = await db.query(
+              `SELECT value_json FROM app_settings WHERE key = ? LIMIT 1`,
+              [PANTRY_COOKING_DEDUCTION_SETTINGS_KEY],
+            );
+            const rawJson = (
+              (setRes.values ?? [])[0] as { value_json?: string } | undefined
+            )?.value_json;
+            if (rawJson) {
+              const parsed = JSON.parse(rawJson) as { allowNegativeStock?: boolean };
+              allowNegative = Boolean(parsed?.allowNegativeStock);
+            }
+          } catch {
+            allowNegative = false;
+          }
+
           const placeholders = unmergedLocalMovementIds.map(() => '?').join(', ');
           const moveRes = await db.query(
             `SELECT id, movement_type, applied_delta, unit
@@ -1359,21 +2113,18 @@ export class SyncConflictResolver {
             if (!Number.isFinite(delta) || delta === 0 || mv.movement_type === 'correction') {
               continue;
             }
-            if (!areUnitsCompatible(finalUnit, mv.unit)) continue;
-            if (delta > 0) {
-              const combined = combineQuantities(finalQty, finalUnit, delta, mv.unit);
-              if (combined.compatible && combined.quantity !== null) {
-                finalQty = combined.quantity;
-                finalUnit = combined.unit;
-                mergedLocalMovements = true;
-              }
-            } else {
-              const sub = subtractQuantities(finalQty, finalUnit, Math.abs(delta), mv.unit);
-              if (sub.compatible && sub.remainingQuantity !== null) {
-                finalQty = sub.remainingQuantity;
-                finalUnit = sub.remainingUnit || finalUnit;
-                mergedLocalMovements = true;
-              }
+            if (!areCookingUnitsCompatible(finalUnit, mv.unit)) continue;
+            const computed = applySignedPantryStockDelta(
+              finalQty,
+              finalUnit,
+              delta,
+              mv.unit,
+              delta > 0 || allowNegative,
+            );
+            if (computed.compatible && computed.nextQuantity !== null) {
+              finalQty = computed.nextQuantity;
+              finalUnit = computed.nextUnit || finalUnit;
+              mergedLocalMovements = true;
             }
           }
         }
@@ -1387,13 +2138,30 @@ export class SyncConflictResolver {
               : incomingLastPurchased
             : incomingLastPurchased ?? existingLocal?.last_purchased_at ?? null;
 
+        const productId = p.product_id ? String(p.product_id).trim() || null : null;
+        const category = String(p.category ?? '').trim();
+        const ingredientsText = String(p.ingredients_text ?? '').trim();
+        const allergensJson =
+          typeof p.allergens_json === 'string' && p.allergens_json.trim()
+            ? p.allergens_json
+            : JSON.stringify(Array.isArray(p.allergens) ? p.allergens.map(String) : []);
+        const nutrimentsJson =
+          typeof p.nutriments_json === 'string' && p.nutriments_json.trim()
+            ? p.nutriments_json
+            : JSON.stringify(
+                p.nutriments && typeof p.nutriments === 'object' ? p.nutriments : {},
+              );
+        const sourceAttribution = String(p.source_attribution ?? '').trim();
+
         await db.run(
           `INSERT INTO pantry_items (
             id, name, normalized_name, quantity, unit,
             storage_location_id, product_photo_id, best_before_date,
             brand, barcode, purchase_price, last_purchased_at,
-            applied_movement_ids_json, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            applied_movement_ids_json, product_id, category,
+            ingredients_text, allergens_json, nutriments_json,
+            source_attribution, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             name = excluded.name,
             normalized_name = excluded.normalized_name,
@@ -1407,6 +2175,12 @@ export class SyncConflictResolver {
             purchase_price = excluded.purchase_price,
             last_purchased_at = excluded.last_purchased_at,
             applied_movement_ids_json = excluded.applied_movement_ids_json,
+            product_id = COALESCE(excluded.product_id, pantry_items.product_id),
+            category = CASE WHEN excluded.category <> '' THEN excluded.category ELSE pantry_items.category END,
+            ingredients_text = CASE WHEN excluded.ingredients_text <> '' THEN excluded.ingredients_text ELSE pantry_items.ingredients_text END,
+            allergens_json = CASE WHEN excluded.allergens_json <> '[]' THEN excluded.allergens_json ELSE pantry_items.allergens_json END,
+            nutriments_json = CASE WHEN excluded.nutriments_json <> '{}' THEN excluded.nutriments_json ELSE pantry_items.nutriments_json END,
+            source_attribution = CASE WHEN excluded.source_attribution <> '' THEN excluded.source_attribution ELSE pantry_items.source_attribution END,
             updated_at = excluded.updated_at`,
           [
             pantryId,
@@ -1424,6 +2198,12 @@ export class SyncConflictResolver {
               : Number(p.purchase_price),
             mergedLastPurchased,
             JSON.stringify(unionApplied),
+            productId,
+            category,
+            ingredientsText,
+            allergensJson,
+            nutrimentsJson,
+            sourceAttribution,
             String(p.created_at ?? now),
             String(p.updated_at ?? now),
           ],
@@ -1791,8 +2571,8 @@ export class SyncConflictResolver {
           `INSERT INTO cooking_events (
             id, recipe_id, planned_item_id, meal_type_id, meal_slot_id,
             meal_type_name, meal_slot_name, cooked_at, servings,
-            cooked_by_member_id, photo_id, completion_type, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            cooked_by_member_id, photo_id, completion_type, note, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             planned_item_id = excluded.planned_item_id,
             meal_type_id = COALESCE(excluded.meal_type_id, cooking_events.meal_type_id),
@@ -1813,6 +2593,7 @@ export class SyncConflictResolver {
               WHEN cooking_events.completion_type = 'cooked' THEN 'cooked'
               ELSE excluded.completion_type
             END,
+            note = excluded.note,
             updated_at = excluded.updated_at`,
           [
             eventId,
@@ -1827,6 +2608,7 @@ export class SyncConflictResolver {
             cookedById,
             photoId,
             incomingType,
+            String(p.note ?? ''),
             String(p.created_at ?? now),
             String(p.updated_at ?? now),
           ],
@@ -2089,11 +2871,16 @@ export class SyncConflictResolver {
         const pantryItemId = String(p.pantry_item_id ?? '').trim();
         if (!pantryItemId) return 'ok';
         const purchaseId = p.purchase_id ? String(p.purchase_id) : null;
+        const cookingConsumptionId = p.cooking_consumption_id
+          ? String(p.cooking_consumption_id)
+          : null;
         const rawType = String(p.movement_type ?? 'purchase');
         const movementType =
           rawType === 'purchase_undo' ||
           rawType === 'manual_adjustment' ||
-          rawType === 'correction'
+          rawType === 'correction' ||
+          rawType === 'cooking' ||
+          rawType === 'cooking_undo'
             ? rawType
             : 'purchase';
         const deltaQty = Number(p.delta_quantity ?? 0);
@@ -2108,10 +2895,17 @@ export class SyncConflictResolver {
                LIMIT 1`,
               [movementId, purchaseId, movementType],
             )
-          : await db.query(
-              `SELECT id FROM pantry_stock_movements WHERE id = ? LIMIT 1`,
-              [movementId],
-            );
+          : cookingConsumptionId
+            ? await db.query(
+                `SELECT id FROM pantry_stock_movements
+                 WHERE id = ? OR (cooking_consumption_id = ? AND movement_type = ?)
+                 LIMIT 1`,
+                [movementId, cookingConsumptionId, movementType],
+              )
+            : await db.query(
+                `SELECT id FROM pantry_stock_movements WHERE id = ? LIMIT 1`,
+                [movementId],
+              );
         if ((dupMoveRes.values ?? []).length > 0) {
           return 'ok';
         }
@@ -2143,14 +2937,15 @@ export class SyncConflictResolver {
 
         await db.run(
           `INSERT OR IGNORE INTO pantry_stock_movements (
-            id, pantry_item_id, purchase_id, movement_type,
+            id, pantry_item_id, purchase_id, cooking_consumption_id, movement_type,
             delta_quantity, applied_delta, unit, occurred_at,
             device_id, note, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             movementId,
             pantryItemId,
             purchaseId,
+            cookingConsumptionId,
             movementType,
             deltaQty,
             appliedDelta,
@@ -2180,31 +2975,42 @@ export class SyncConflictResolver {
         let nextUnit = String(pantryRow.unit ?? '');
         let stockChanged = false;
 
+        let allowNegative = false;
+        if (appliedDelta < 0) {
+          try {
+            const setRes = await db.query(
+              `SELECT value_json FROM app_settings WHERE key = ? LIMIT 1`,
+              [PANTRY_COOKING_DEDUCTION_SETTINGS_KEY],
+            );
+            const rawJson = (
+              (setRes.values ?? [])[0] as { value_json?: string } | undefined
+            )?.value_json;
+            if (rawJson) {
+              const parsed = JSON.parse(rawJson) as { allowNegativeStock?: boolean };
+              allowNegative = Boolean(parsed?.allowNegativeStock);
+            }
+          } catch {
+            allowNegative = false;
+          }
+        }
+
         if (
           movementType !== 'correction' &&
           Number.isFinite(appliedDelta) &&
           appliedDelta !== 0 &&
-          areUnitsCompatible(nextUnit, moveUnit)
+          areCookingUnitsCompatible(nextUnit, moveUnit)
         ) {
-          if (appliedDelta > 0) {
-            const combined = combineQuantities(nextQty, nextUnit, appliedDelta, moveUnit);
-            if (combined.compatible) {
-              nextQty = combined.quantity;
-              nextUnit = combined.unit;
-              stockChanged = true;
-            }
-          } else {
-            const sub = subtractQuantities(
-              nextQty,
-              nextUnit,
-              Math.abs(appliedDelta),
-              moveUnit,
-            );
-            if (sub.compatible) {
-              nextQty = sub.remainingQuantity;
-              nextUnit = sub.remainingUnit || nextUnit;
-              stockChanged = true;
-            }
+          const computed = applySignedPantryStockDelta(
+            nextQty,
+            nextUnit,
+            appliedDelta,
+            moveUnit,
+            appliedDelta > 0 || allowNegative,
+          );
+          if (computed.compatible && computed.nextQuantity !== null) {
+            nextQty = computed.nextQuantity;
+            nextUnit = computed.nextUnit || nextUnit;
+            stockChanged = true;
           }
         }
 
@@ -2235,6 +3041,107 @@ export class SyncConflictResolver {
         );
 
         return stockChanged ? 'merged' : 'ok';
+      }
+
+      case 'cooking_pantry_consumption': {
+        const consId = String(p.id ?? event.entity_id);
+        const cookingEventId = String(p.cooking_event_id ?? '').trim();
+        const recipeId = String(p.recipe_id ?? '').trim();
+        if (!cookingEventId || !recipeId) return 'ok';
+
+        const rRes = await db.query(`SELECT id FROM recipes WHERE id = ?`, [recipeId]);
+        if ((rRes.values ?? []).length === 0) {
+          return 'missing-parent';
+        }
+
+        let pantryItemId = p.pantry_item_id ? String(p.pantry_item_id) : null;
+        if (pantryItemId) {
+          const pRes = await db.query(
+            `SELECT id FROM pantry_items WHERE id = ?`,
+            [pantryItemId],
+          );
+          if ((pRes.values ?? []).length === 0) {
+            const tombRes = await db.query(
+              `SELECT entity_id FROM sync_tombstones WHERE entity_type = 'pantry_item' AND entity_id = ?`,
+              [pantryItemId],
+            );
+            if ((tombRes.values ?? []).length === 0) {
+              return 'missing-parent';
+            }
+            pantryItemId = null;
+          }
+        }
+
+        const rawStatus = String(p.status ?? 'applied');
+        const status =
+          rawStatus === 'reverted' || rawStatus === 'skipped' ? rawStatus : 'applied';
+
+        const existingRes = await db.query(
+          `SELECT status FROM cooking_pantry_consumptions WHERE id = ? LIMIT 1`,
+          [consId],
+        );
+        const existingLocal = (existingRes.values ?? [])[0] as
+          | { status: string }
+          | undefined;
+        if (existingLocal?.status === 'reverted' && status === 'applied') {
+          return 'local-kept-by-rule';
+        }
+
+        await db.run(
+          `INSERT INTO cooking_pantry_consumptions (
+            id, cooking_event_id, recipe_id, recipe_name, recipe_ingredient_id,
+            ingredient_name, pantry_item_id, pantry_item_name,
+            planned_servings, cooked_servings, requested_quantity, requested_unit,
+            deducted_quantity, deducted_unit, shortfall_quantity,
+            stock_movement_id, undo_movement_id, status, reason,
+            device_id, reverted_at, reverted_by_device_id, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            status = CASE
+              WHEN cooking_pantry_consumptions.status = 'reverted' THEN 'reverted'
+              ELSE excluded.status
+            END,
+            undo_movement_id = COALESCE(cooking_pantry_consumptions.undo_movement_id, excluded.undo_movement_id),
+            reverted_at = COALESCE(cooking_pantry_consumptions.reverted_at, excluded.reverted_at),
+            reverted_by_device_id = CASE
+              WHEN cooking_pantry_consumptions.reverted_by_device_id <> '' THEN cooking_pantry_consumptions.reverted_by_device_id
+              ELSE excluded.reverted_by_device_id
+            END,
+            reason = excluded.reason,
+            updated_at = excluded.updated_at`,
+          [
+            consId,
+            cookingEventId,
+            recipeId,
+            String(p.recipe_name ?? ''),
+            p.recipe_ingredient_id ? String(p.recipe_ingredient_id) : null,
+            String(p.ingredient_name ?? ''),
+            pantryItemId,
+            String(p.pantry_item_name ?? ''),
+            p.planned_servings === null || p.planned_servings === undefined
+              ? null
+              : Number(p.planned_servings),
+            Number(p.cooked_servings ?? 1),
+            p.requested_quantity === null || p.requested_quantity === undefined
+              ? null
+              : Number(p.requested_quantity),
+            String(p.requested_unit ?? ''),
+            Number(p.deducted_quantity ?? 0),
+            String(p.deducted_unit ?? ''),
+            Number(p.shortfall_quantity ?? 0),
+            p.stock_movement_id ? String(p.stock_movement_id) : null,
+            p.undo_movement_id ? String(p.undo_movement_id) : null,
+            status,
+            String(p.reason ?? ''),
+            String(p.device_id ?? event.origin_device_id),
+            p.reverted_at ? String(p.reverted_at) : null,
+            String(p.reverted_by_device_id ?? ''),
+            String(p.created_at ?? now),
+            String(p.updated_at ?? now),
+          ],
+          false,
+        );
+        return 'ok';
       }
 
       case 'sync_device': {

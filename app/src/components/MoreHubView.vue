@@ -26,6 +26,27 @@
       <button
         type="button"
         class="more-hub-card"
+        @click="emit('navigate', 'categories')"
+      >
+        <div class="more-hub-icon is-accent" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
+            <circle cx="7" cy="7" r="1.5" />
+          </svg>
+        </div>
+        <div class="more-hub-body">
+          <div class="more-hub-title-row">
+            <h2>Kategorien verwalten</h2>
+            <span class="status-badge status-badge-muted tabular-nums">{{ categoryCount }} aktiv</span>
+          </div>
+          <p>Eigene Rezeptkategorien &amp; Gerichtstypen anlegen, sortieren, zusammenführen und verwalten.</p>
+        </div>
+        <span class="more-hub-chevron" aria-hidden="true">›</span>
+      </button>
+
+      <button
+        type="button"
+        class="more-hub-card"
         @click="emit('navigate', 'family')"
       >
         <div class="more-hub-icon" aria-hidden="true">
@@ -145,7 +166,7 @@
 </template>
 
 <script setup lang="ts">
-export type MoreTargetView = 'timers' | 'family' | 'history' | 'backup' | 'devices' | 'settings';
+export type MoreTargetView = 'categories' | 'timers' | 'family' | 'history' | 'backup' | 'devices' | 'settings';
 
 withDefaults(
   defineProps<{
@@ -153,9 +174,11 @@ withDefaults(
     familyCount: number;
     historyCount: number;
     timerCount?: number;
+    categoryCount?: number;
   }>(),
   {
     timerCount: 0,
+    categoryCount: 0,
   },
 );
 

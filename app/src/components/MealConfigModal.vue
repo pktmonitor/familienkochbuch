@@ -1,8 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { MealConfigRepository } from '../services/meal-config-repository';
+import { RecipeCategoryRepository } from '../services/recipe-category-repository';
+import {
+  RECIPE_CATEGORY_IDS,
+  type RecipeCategoryRecord,
+} from '../services/recipe-category-types';
 import type {
   MealSlotCategoryKey,
+  MealSlotRecord,
   MealTypeWithSlots,
 } from '../services/meal-config-types';
 
@@ -16,6 +22,7 @@ const emit = defineEmits<{
 }>();
 
 const repository = new MealConfigRepository();
+const categoryRepository = new RecipeCategoryRepository();
 
 const loading = ref(false);
 const busyKey = ref<string | null>(null);
@@ -24,6 +31,7 @@ const statusMessage = ref('');
 const mealTypes = ref<MealTypeWithSlots[]>([]);
 const archivedMealTypes = ref<MealTypeWithSlots[]>([]);
 const showArchivedMeals = ref(false);
+const recipeCategories = ref<RecipeCategoryRecord[]>([]);
 
 const newMealName = ref('');
 const newMealInitialSlots = ref('Hauptgericht');
@@ -32,12 +40,12 @@ const editingMealId = ref<string | null>(null);
 const editingMealName = ref('');
 
 const newSlotDraftByMeal = ref<
-  Record<string, { name: string; categoryKey: MealSlotCategoryKey }>
+  Record<string, { name: string; categorySelect: string }>
 >({});
 
 const editingSlotId = ref<string | null>(null);
 const editingSlotName = ref('');
-const editingSlotCategoryKey = ref<MealSlotCategoryKey>('any');
+const editingSlotCategorySelect = ref<string>('any');
 
 const confirmAction = ref<{
   kind: 'archive-meal' | 'delete-meal' | 'delete-slot';
@@ -46,12 +54,33 @@ const confirmAction = ref<{
   label: string;
 } | null>(null);
 
-const categoryOptions: Array<{ value: MealSlotCategoryKey; label: string }> = [
-  { value: 'any', label: 'Alle Kategorien' },
-  { value: 'main', label: 'Hauptgericht' },
-  { value: 'soup', label: 'Suppe / Vorspeise' },
-  { value: 'side', label: 'Beilage / Salat' },
-];
+const categoryMap = computed(() => {
+  const map = new Map<string, RecipeCategoryRecord>();
+  for (const cat of recipeCategories.value) {
+    map.set(cat.id, cat);
+  }
+  return map;
+});
+
+const categoryOptions = computed(() => {
+  const active = recipeCategories.value
+    .filter(cat => cat.archived_at === null)
+    .map(cat => ({
+      value: cat.id,
+      label: cat.name,
+    }));
+
+  if (active.length === 0) {
+    return [
+      { value: 'any', label: 'Alle Kategorien' },
+      { value: RECIPE_CATEGORY_IDS.main, label: 'Hauptgericht' },
+      { value: RECIPE_CATEGORY_IDS.soup, label: 'Suppe / Vorspeise' },
+      { value: RECIPE_CATEGORY_IDS.side, label: 'Beilage' },
+    ];
+  }
+
+  return [{ value: 'any', label: 'Alle Kategorien' }, ...active];
+});
 
 const activeMealsCount = computed(
   () => mealTypes.value.filter(meal => meal.is_active).length,
@@ -68,32 +97,78 @@ const activeSlotsTotalCount = computed(() =>
 
 function getNewSlotDraft(mealId: string): {
   name: string;
-  categoryKey: MealSlotCategoryKey;
+  categorySelect: string;
 } {
   if (!newSlotDraftByMeal.value[mealId]) {
     newSlotDraftByMeal.value[mealId] = {
       name: '',
-      categoryKey: 'any',
+      categorySelect: 'any',
     };
   }
   return newSlotDraftByMeal.value[mealId];
 }
 
-function categoryHintLabel(key: MealSlotCategoryKey): string {
-  const match = categoryOptions.find(opt => opt.value === key);
-  return match ? match.label : 'Alle Kategorien';
+function getSlotCategorySelectValue(slot: MealSlotRecord): string {
+  if (slot.preferred_category_id) {
+    return slot.preferred_category_id;
+  }
+  if (slot.preferred_category_key === 'main') return RECIPE_CATEGORY_IDS.main;
+  if (slot.preferred_category_key === 'soup') return RECIPE_CATEGORY_IDS.soup;
+  if (slot.preferred_category_key === 'side') return RECIPE_CATEGORY_IDS.side;
+  return 'any';
+}
+
+function resolveSelectionToSlotCategory(selection: string): {
+  preferredCategoryKey: MealSlotCategoryKey;
+  preferredCategoryId: string | null;
+} {
+  if (!selection || selection === 'any') {
+    return { preferredCategoryKey: 'any', preferredCategoryId: null };
+  }
+  const cat = categoryMap.value.get(selection);
+  if (cat?.system_key === 'main' || selection === RECIPE_CATEGORY_IDS.main) {
+    return { preferredCategoryKey: 'main', preferredCategoryId: selection };
+  }
+  if (cat?.system_key === 'soup' || selection === RECIPE_CATEGORY_IDS.soup) {
+    return { preferredCategoryKey: 'soup', preferredCategoryId: selection };
+  }
+  if (cat?.system_key === 'side' || selection === RECIPE_CATEGORY_IDS.side) {
+    return { preferredCategoryKey: 'side', preferredCategoryId: selection };
+  }
+  return { preferredCategoryKey: 'any', preferredCategoryId: selection };
+}
+
+function categoryHintLabel(slot: MealSlotRecord): string {
+  if (slot.preferred_category_id) {
+    const cat = categoryMap.value.get(slot.preferred_category_id);
+    if (cat) {
+      return cat.archived_at ? `${cat.name} (archiviert)` : cat.name;
+    }
+  }
+  if (slot.preferred_category_key === 'main') {
+    return categoryMap.value.get(RECIPE_CATEGORY_IDS.main)?.name ?? 'Hauptgericht';
+  }
+  if (slot.preferred_category_key === 'soup') {
+    return categoryMap.value.get(RECIPE_CATEGORY_IDS.soup)?.name ?? 'Suppe / Vorspeise';
+  }
+  if (slot.preferred_category_key === 'side') {
+    return categoryMap.value.get(RECIPE_CATEGORY_IDS.side)?.name ?? 'Beilage';
+  }
+  return 'Alle Kategorien';
 }
 
 async function loadConfig(): Promise<void> {
   loading.value = true;
   errorMessage.value = '';
   try {
-    const [activeAndInactive, withArchived] = await Promise.all([
+    const [activeAndInactive, withArchived, categories] = await Promise.all([
       repository.listMealTypesWithSlots({ includeArchived: false }),
       repository.listMealTypesWithSlots({ includeArchived: true }),
+      categoryRepository.listCategories({ includeArchived: true }).catch(() => []),
     ]);
     mealTypes.value = activeAndInactive;
     archivedMealTypes.value = withArchived.filter(m => m.archived_at !== null);
+    recipeCategories.value = categories;
   } catch (err) {
     errorMessage.value =
       err instanceof Error
@@ -262,6 +337,7 @@ async function handleAddSlot(meal: MealTypeWithSlots): Promise<void> {
     errorMessage.value = 'Bitte gib einen Namen für das neue Gerichtsfeld ein.';
     return;
   }
+  const resolved = resolveSelectionToSlotCategory(draft.categorySelect);
   await runMutation(
     `add-slot-${meal.id}`,
     `Gerichtsfeld „${name}“ wurde zu „${meal.name}“ hinzugefügt.`,
@@ -269,31 +345,28 @@ async function handleAddSlot(meal: MealTypeWithSlots): Promise<void> {
       await repository.createMealSlot({
         mealTypeId: meal.id,
         name,
-        preferredCategoryKey: draft.categoryKey,
+        preferredCategoryKey: resolved.preferredCategoryKey,
+        preferredCategoryId: resolved.preferredCategoryId,
         isActive: true,
       });
       newSlotDraftByMeal.value[meal.id] = {
         name: '',
-        categoryKey: 'any',
+        categorySelect: 'any',
       };
     },
   );
 }
 
-function startEditSlot(
-  slotId: string,
-  name: string,
-  categoryKey: MealSlotCategoryKey,
-): void {
-  editingSlotId.value = slotId;
-  editingSlotName.value = name;
-  editingSlotCategoryKey.value = categoryKey;
+function startEditSlot(slot: MealSlotRecord): void {
+  editingSlotId.value = slot.id;
+  editingSlotName.value = slot.name;
+  editingSlotCategorySelect.value = getSlotCategorySelectValue(slot);
 }
 
 function cancelEditSlot(): void {
   editingSlotId.value = null;
   editingSlotName.value = '';
-  editingSlotCategoryKey.value = 'any';
+  editingSlotCategorySelect.value = 'any';
 }
 
 async function saveEditSlot(slotId: string): Promise<void> {
@@ -302,6 +375,7 @@ async function saveEditSlot(slotId: string): Promise<void> {
     errorMessage.value = 'Der Name des Gerichtsfeldes darf nicht leer sein.';
     return;
   }
+  const resolved = resolveSelectionToSlotCategory(editingSlotCategorySelect.value);
   await runMutation(
     `rename-slot-${slotId}`,
     'Gerichtsfeld wurde aktualisiert.',
@@ -309,7 +383,8 @@ async function saveEditSlot(slotId: string): Promise<void> {
       await repository.renameMealSlot(
         slotId,
         trimmed,
-        editingSlotCategoryKey.value,
+        resolved.preferredCategoryKey,
+        resolved.preferredCategoryId,
       );
       cancelEditSlot();
     },
@@ -575,7 +650,7 @@ async function executeConfirmedAction(): Promise<void> {
                         @keyup.enter="saveEditSlot(slot.id)"
                       />
                       <select
-                        v-model="editingSlotCategoryKey"
+                        v-model="editingSlotCategorySelect"
                         aria-label="Kategoriehinweis für Shuffle"
                       >
                         <option
@@ -584,6 +659,12 @@ async function executeConfirmedAction(): Promise<void> {
                           :value="opt.value"
                         >
                           {{ opt.label }}
+                        </option>
+                        <option
+                          v-if="editingSlotCategorySelect !== 'any' && !categoryOptions.some(o => o.value === editingSlotCategorySelect)"
+                          :value="editingSlotCategorySelect"
+                        >
+                          {{ categoryMap.get(editingSlotCategorySelect)?.name ?? 'Archivierte Kategorie' }} (archiviert)
                         </option>
                       </select>
                       <button
@@ -607,7 +688,7 @@ async function executeConfirmedAction(): Promise<void> {
                     <div class="meal-slot-info">
                       <strong>{{ slot.name }}</strong>
                       <span class="meal-slot-hint">
-                        {{ categoryHintLabel(slot.preferred_category_key) }}
+                        {{ categoryHintLabel(slot) }}
                       </span>
                       <span
                         v-if="!slot.is_active"
@@ -658,13 +739,7 @@ async function executeConfirmedAction(): Promise<void> {
                         type="button"
                         class="btn btn-secondary btn-sm"
                         :disabled="busyKey !== null"
-                        @click="
-                          startEditSlot(
-                            slot.id,
-                            slot.name,
-                            slot.preferred_category_key,
-                          )
-                        "
+                        @click="startEditSlot(slot)"
                       >
                         Bearbeiten
                       </button>
@@ -699,7 +774,7 @@ async function executeConfirmedAction(): Promise<void> {
                   @keyup.enter="handleAddSlot(meal)"
                 />
                 <select
-                  v-model="getNewSlotDraft(meal.id).categoryKey"
+                  v-model="getNewSlotDraft(meal.id).categorySelect"
                   aria-label="Kategoriehinweis für neues Gerichtsfeld"
                 >
                   <option

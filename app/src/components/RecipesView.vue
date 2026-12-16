@@ -80,7 +80,8 @@
           :key="recipe.id"
           :recipe="recipe"
           :photo-url="recipePhotoPreviews[recipe.id] ?? null"
-          :category-label="categoryLabelForCard(recipe.category)"
+          :categories="categoriesForRecipe(recipe)"
+          :category-label="categoryLabelForCard(recipe)"
           :show-favorite-toggle="false"
           :is-archive="true"
           :archived-date-label="recipe.archived_at ? formatLastCookedDate(recipe.archived_at) : null"
@@ -154,6 +155,7 @@
             @change="onSortChange"
           >
             <option value="default">Sortierung: Standard</option>
+            <option value="category">Kategorie (A–Z)</option>
             <option value="lastCooked">Zuletzt gekocht</option>
             <option value="name">Name (A–Z)</option>
             <option value="favorites">Favoriten zuerst</option>
@@ -168,6 +170,14 @@
             Filter
             <span v-if="activeFilterCount">({{ activeFilterCount }})</span>
             <span aria-hidden="true">{{ showFilterPanel ? '▴' : '▾' }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="filter-toggle-btn"
+            @click="emit('open-category-manage')"
+          >
+            Kategorien
           </button>
 
           <button type="button" class="create-btn" @click="emit('open-create')">
@@ -285,7 +295,16 @@
           </fieldset>
 
           <div class="filter-panel-section">
-            <label for="recipe-category-filter">Kategorie</label>
+            <div class="filter-category-head">
+              <label for="recipe-category-filter">Kategorie</label>
+              <button
+                type="button"
+                class="filter-category-manage-link"
+                @click="emit('open-category-manage')"
+              >
+                Kategorien verwalten
+              </button>
+            </div>
             <select
               id="recipe-category-filter"
               :value="selectedCategoryFilter"
@@ -293,11 +312,35 @@
               @change="onCategoryChange"
             >
               <option value="">Alle Kategorien</option>
-              <option value="main">Hauptgericht</option>
-              <option value="soups">Suppe / Vorspeise</option>
-              <option value="sides">Beilage</option>
-              <option value="none">Ohne Kategorie</option>
-              <option value="other">Weitere Rezepte</option>
+              <template v-if="recipeCategoryRecords && recipeCategoryRecords.length > 0">
+                <option
+                  v-for="cat in activeFilterCategoryOptions"
+                  :key="cat.id"
+                  :value="cat.id"
+                >
+                  {{ cat.name }}
+                </option>
+                <optgroup
+                  v-if="archivedFilterCategoryOptions.length > 0"
+                  label="Archivierte Kategorien"
+                >
+                  <option
+                    v-for="cat in archivedFilterCategoryOptions"
+                    :key="cat.id"
+                    :value="cat.id"
+                  >
+                    {{ cat.name }} (archiviert)
+                  </option>
+                </optgroup>
+                <option value="none">Ohne Kategorie</option>
+              </template>
+              <template v-else>
+                <option value="main">Hauptgericht</option>
+                <option value="soups">Suppe / Vorspeise</option>
+                <option value="sides">Beilage</option>
+                <option value="none">Ohne Kategorie</option>
+                <option value="other">Weitere Rezepte</option>
+              </template>
             </select>
           </div>
 
@@ -407,7 +450,8 @@
               :key="recipe.id"
               :recipe="recipe"
               :photo-url="recipePhotoPreviews[recipe.id] ?? null"
-              :category-label="categoryLabelForCard(recipe.category)"
+              :categories="categoriesForRecipe(recipe)"
+              :category-label="categoryLabelForCard(recipe)"
               :favorite-busy="favoriteBusyId === recipe.id"
               :family-match-label="
                 selectedFamilyMemberIds.length > 0
@@ -445,8 +489,13 @@ import RecipeCard from './RecipeCard.vue';
 import type { Recipe } from '../services/recipe-repository';
 import type { FamilyMember } from '../services/family-repository';
 import type { MealTypeWithSlots } from '../services/meal-config-types';
+import type { RecipeCategoryRecord } from '../services/recipe-category-types';
+import {
+  buildCategoryLookupMap,
+  getRecipeCategoryRecords,
+} from '../services/recipe-categories';
 
-export type RecipeSortMode = 'default' | 'lastCooked' | 'name' | 'favorites';
+export type RecipeSortMode = 'default' | 'category' | 'lastCooked' | 'name' | 'favorites';
 
 const props = defineProps<{
   recipesCount: number;
@@ -469,6 +518,7 @@ const props = defineProps<{
   hasActiveRecipeFilters: boolean;
   filteredRecipesCount: number;
   filteredArchivedRecipes: ReadonlyArray<Recipe>;
+  recipeCategoryRecords?: ReadonlyArray<RecipeCategoryRecord>;
   recipeCategoryGroups: ReadonlyArray<{
     key: string;
     title: string;
@@ -482,12 +532,29 @@ const props = defineProps<{
   familyFilterLoading: boolean;
   familyFilterError: string | null;
   ingredientFilterOptions: ReadonlyArray<string>;
-  categoryLabelForCard: (category: string | null | undefined) => string | null;
+  categoryLabelForCard: (recipeOrCategory: Recipe | string | null | undefined) => string | null;
   categoryFilterLabel: (key: string) => string;
   formatLastCookedDate: (value: string) => string;
   familyPreferenceCountForRecipe: (recipeId: string) => number;
   ingredientMatchCountForRecipe: (recipeId: string) => number;
 }>();
+
+const categoriesById = computed(() =>
+  buildCategoryLookupMap(props.recipeCategoryRecords ?? []),
+);
+
+const activeFilterCategoryOptions = computed(() =>
+  (props.recipeCategoryRecords ?? []).filter(cat => cat.archived_at === null),
+);
+
+const archivedFilterCategoryOptions = computed(() =>
+  (props.recipeCategoryRecords ?? []).filter(cat => cat.archived_at !== null),
+);
+
+function categoriesForRecipe(recipe: Recipe): RecipeCategoryRecord[] {
+  if (categoriesById.value.size === 0) return [];
+  return getRecipeCategoryRecords(recipe, categoriesById.value);
+}
 
 const activeMealFilterLabel = computed(
   () => props.activeMealTypes.find(m => m.id === props.selectedMealTypeFilter)?.name ?? '',
@@ -513,6 +580,7 @@ const emit = defineEmits<{
   (e: 'remove-ingredient', ingredient: string): void;
   (e: 'reset-filters'): void;
   (e: 'open-create'): void;
+  (e: 'open-category-manage'): void;
   (e: 'open-recipe', recipe: Recipe): void;
   (e: 'toggle-favorite', recipeId: string): void;
 }>();
@@ -789,10 +857,26 @@ function onIngredientCheckboxChange(ingredient: string, event: Event): void {
   gap: var(--space-2);
 }
 
-.filter-panel-section > label {
+.filter-panel-section > label,
+.filter-category-head > label {
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--color-text-primary);
+}
+
+.filter-category-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.filter-category-manage-link {
+  padding: 0;
+  color: var(--color-primary-text);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  text-decoration: underline;
 }
 
 .filter-select {

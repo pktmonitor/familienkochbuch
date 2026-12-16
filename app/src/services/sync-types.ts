@@ -7,6 +7,7 @@ export type SyncableEntityType =
   | 'week_template'
   | 'cooking_event'
   | 'storage_location'
+  | 'product_catalog'
   | 'pantry_item'
   | 'media_asset'
   | 'shared_timer'
@@ -14,9 +15,11 @@ export type SyncableEntityType =
   | 'shopping_category_order'
   | 'shopping_purchase'
   | 'pantry_stock_movement'
+  | 'cooking_pantry_consumption'
   | 'meal_type'
   | 'meal_slot'
   | 'meal_day_skip'
+  | 'recipe_category'
   | 'sync_device';
 
 export type SyncOperation = 'upsert' | 'delete';

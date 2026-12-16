@@ -1,8 +1,18 @@
+import { CookingConsumptionService } from './cooking-consumption-service';
+import type { CookingIngredientMappingOverride } from './cooking-consumption-types';
 import { DatabaseService } from './database-service';
 import type { StoredMediaAsset } from './media-vault';
 import { resolveLegacySlotLabel } from './meal-config-types';
+import type { Recipe } from './recipe-repository';
 import { SyncTrackingService } from './sync-tracking-service';
 import { makeUuid } from './uuid';
+
+export interface CookingPantryDeductionRequest {
+  enabled: boolean;
+  recipe: Recipe;
+  mappings?: ReadonlyArray<CookingIngredientMappingOverride>;
+  confirmEnableSettings?: boolean;
+}
 
 export interface CookingEventOptions {
   cookedAt?: string;
@@ -14,6 +24,8 @@ export interface CookingEventOptions {
   mealSlotId?: string | null;
   mealTypeName?: string;
   mealSlotName?: string;
+  note?: string | null;
+  pantryDeduction?: CookingPantryDeductionRequest;
 }
 
 export interface CookingEventUpdate {
@@ -22,6 +34,7 @@ export interface CookingEventUpdate {
   cookedByMemberId: string | null;
   photoId?: string | null;
   photoAsset?: StoredMediaAsset | null;
+  note?: string | null;
 }
 
 export type CookingCompletionType = 'cooked' | 'auto_archived';
@@ -39,12 +52,14 @@ export interface CookingEvent {
   cooked_by_member_id: string | null;
   photo_id: string | null;
   completion_type: CookingCompletionType;
+  note?: string;
   created_at: string;
   updated_at: string;
 }
 
 export interface CookingHistoryEntry extends CookingEvent {
   recipe_name: string;
+  recipe_category?: string;
   cooked_by_member_name: string | null;
 }
 
@@ -286,13 +301,15 @@ export class CookingHistoryRepository {
       const mealTypeName = (item.meal_type_name ?? '').trim() || (mealTypeId ? 'Abendessen' : '');
       const mealSlotName = (item.meal_slot_name ?? '').trim() || (item.slot ? resolveLegacySlotLabel(item.slot) : '');
 
+      const note = typeof options.note === 'string' ? options.note.trim() : '';
+
       await db.run(
         `INSERT INTO cooking_events
          (id, recipe_id, planned_item_id, meal_type_id, meal_slot_id,
           meal_type_name, meal_slot_name, cooked_at, servings,
-          cooked_by_member_id, photo_id, completion_type,
+          cooked_by_member_id, photo_id, completion_type, note,
           created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'cooked', ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'cooked', ?, ?, ?)`,
         [
           eventId,
           item.recipe_id,
@@ -305,6 +322,7 @@ export class CookingHistoryRepository {
           servings,
           cookedByMemberId,
           photoId,
+          note,
           now,
           now,
         ],
@@ -321,6 +339,23 @@ export class CookingHistoryRepository {
 
       await this.syncTracking.recordCookingEventSnapshot(db, eventId);
       await this.syncTracking.recordPlannedItemSnapshot(db, item.id);
+
+      if (options.pantryDeduction?.enabled) {
+        const consumptionService = CookingConsumptionService.getInstance();
+        if (options.pantryDeduction.confirmEnableSettings) {
+          await consumptionService.confirmAndEnable({}, db);
+        }
+        await consumptionService.applyConsumptionForCookingEventInTx(db, {
+          cookingEventId: eventId,
+          recipe: options.pantryDeduction.recipe,
+          plannedServings: item.servings,
+          cookedServings:
+            servings ?? options.pantryDeduction.recipe.default_servings ?? 4,
+          occurredAt: cookedAt,
+          mappings: options.pantryDeduction.mappings,
+        });
+      }
+
       await db.commitTransaction();
       return eventId;
     } catch (error) {
@@ -464,6 +499,17 @@ export class CookingHistoryRepository {
   public async undoPlannedItemCooked(
     plannedItemId: string,
   ): Promise<UndoPlannedCookResult> {
+    const detailed = await this.undoPlannedItemCookedDetailed(plannedItemId);
+    return detailed.status;
+  }
+
+  public async undoPlannedItemCookedDetailed(
+    plannedItemId: string,
+  ): Promise<{
+    status: UndoPlannedCookResult;
+    revertedCount: number;
+    restoredItemNames: string[];
+  }> {
     if (!plannedItemId.trim()) {
       throw new Error('Die Planeintrag-ID darf nicht leer sein.');
     }
@@ -484,12 +530,12 @@ export class CookingHistoryRepository {
 
       if (!item) {
         await db.commitTransaction();
-        return 'plan-not-found';
+        return { status: 'plan-not-found', revertedCount: 0, restoredItemNames: [] };
       }
 
       if (item.status !== 'cooked') {
         await db.commitTransaction();
-        return 'not-cooked';
+        return { status: 'not-cooked', revertedCount: 0, restoredItemNames: [] };
       }
 
       const eventResult = await db.query(
@@ -505,6 +551,12 @@ export class CookingHistoryRepository {
           'Zum gekochten Planeintrag wurde kein Kochereignis gefunden.',
         );
       }
+
+      const revertSummary =
+        await CookingConsumptionService.getInstance().revertConsumptionsForCookingEventInTx(
+          db,
+          event.id,
+        );
 
       await db.run(
         `DELETE FROM cooking_events
@@ -524,7 +576,11 @@ export class CookingHistoryRepository {
       await this.syncTracking.recordCookingEventDelete(db, event.id);
       await this.syncTracking.recordPlannedItemSnapshot(db, plannedItemId);
       await db.commitTransaction();
-      return 'restored';
+      return {
+        status: 'restored',
+        revertedCount: revertSummary.revertedCount,
+        restoredItemNames: revertSummary.restoredItemNames,
+      };
     } catch (error) {
       await db.rollbackTransaction();
       throw error;
@@ -559,18 +615,21 @@ export class CookingHistoryRepository {
     const mealSlotId = options.mealSlotId?.trim() || null;
     const mealTypeName = (options.mealTypeName ?? '').trim();
     const mealSlotName = (options.mealSlotName ?? '').trim();
+    const note = typeof options.note === 'string' ? options.note.trim() : '';
 
-    if (options.photoAsset) {
+    if (options.photoAsset || options.pantryDeduction?.enabled) {
       await db.beginTransaction();
       try {
-        await this.saveMediaAsset(db, options.photoAsset);
+        if (options.photoAsset) {
+          await this.saveMediaAsset(db, options.photoAsset);
+        }
         await db.run(
           `INSERT INTO cooking_events
            (id, recipe_id, planned_item_id, meal_type_id, meal_slot_id,
             meal_type_name, meal_slot_name, cooked_at, servings,
-            cooked_by_member_id, photo_id, completion_type,
+            cooked_by_member_id, photo_id, completion_type, note,
             created_at, updated_at)
-           VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 'cooked', ?, ?)`,
+           VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 'cooked', ?, ?, ?)`,
           [
             id,
             recipeId.trim(),
@@ -582,12 +641,30 @@ export class CookingHistoryRepository {
             servings,
             cookedByMemberId,
             photoId,
+            note,
             now,
             now,
           ],
           false,
         );
         await this.syncTracking.recordCookingEventSnapshot(db, id);
+
+        if (options.pantryDeduction?.enabled) {
+          const consumptionService = CookingConsumptionService.getInstance();
+          if (options.pantryDeduction.confirmEnableSettings) {
+            await consumptionService.confirmAndEnable({}, db);
+          }
+          await consumptionService.applyConsumptionForCookingEventInTx(db, {
+            cookingEventId: id,
+            recipe: options.pantryDeduction.recipe,
+            plannedServings: null,
+            cookedServings:
+              servings ?? options.pantryDeduction.recipe.default_servings ?? 4,
+            occurredAt: cookedAt,
+            mappings: options.pantryDeduction.mappings,
+          });
+        }
+
         await db.commitTransaction();
         return id;
       } catch (error) {
@@ -600,9 +677,9 @@ export class CookingHistoryRepository {
       `INSERT INTO cooking_events
        (id, recipe_id, planned_item_id, meal_type_id, meal_slot_id,
         meal_type_name, meal_slot_name, cooked_at, servings,
-        cooked_by_member_id, photo_id, completion_type,
+        cooked_by_member_id, photo_id, completion_type, note,
         created_at, updated_at)
-       VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 'cooked', ?, ?)`,
+       VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 'cooked', ?, ?, ?)`,
       [
         id,
         recipeId.trim(),
@@ -614,6 +691,7 @@ export class CookingHistoryRepository {
         servings,
         cookedByMemberId,
         photoId,
+        note,
         now,
         now,
       ],
@@ -670,38 +748,36 @@ export class CookingHistoryRepository {
         await this.saveMediaAsset(db, options.photoAsset);
       }
 
+      const hasNoteUpdate = options.note !== undefined;
+      const nextNote = typeof options.note === 'string' ? options.note.trim() : '';
+      const setClauses = [
+        'cooked_at = ?',
+        'servings = ?',
+        'cooked_by_member_id = ?',
+      ];
+      const params: Array<string | number | null> = [
+        cookedAt,
+        servings,
+        cookedByMemberId,
+      ];
       if (hasPhotoUpdate) {
-        await db.run(
-          `UPDATE cooking_events
-           SET cooked_at = ?, servings = ?, cooked_by_member_id = ?,
-               photo_id = ?, updated_at = ?
-           WHERE id = ?`,
-          [
-            cookedAt,
-            servings,
-            cookedByMemberId,
-            nextPhotoId ?? null,
-            new Date().toISOString(),
-            eventId,
-          ],
-          false,
-        );
-      } else {
-        await db.run(
-          `UPDATE cooking_events
-           SET cooked_at = ?, servings = ?, cooked_by_member_id = ?,
-               updated_at = ?
-           WHERE id = ?`,
-          [
-            cookedAt,
-            servings,
-            cookedByMemberId,
-            new Date().toISOString(),
-            eventId,
-          ],
-          false,
-        );
+        setClauses.push('photo_id = ?');
+        params.push(nextPhotoId ?? null);
       }
+      if (hasNoteUpdate) {
+        setClauses.push('note = ?');
+        params.push(nextNote);
+      }
+      setClauses.push('updated_at = ?');
+      params.push(new Date().toISOString(), eventId);
+
+      await db.run(
+        `UPDATE cooking_events
+         SET ${setClauses.join(', ')}
+         WHERE id = ?`,
+        params,
+        false,
+      );
 
       await this.syncTracking.recordCookingEventSnapshot(db, eventId);
       await db.commitTransaction();
@@ -717,6 +793,15 @@ export class CookingHistoryRepository {
    * Ein noch verknüpftes Ereignis muss über undoPlannedItemCooked zurückgenommen werden.
    */
   public async deleteUnlinkedEvent(eventId: string): Promise<boolean> {
+    const detailed = await this.deleteUnlinkedEventDetailed(eventId);
+    return detailed.deleted;
+  }
+
+  public async deleteUnlinkedEventDetailed(eventId: string): Promise<{
+    deleted: boolean;
+    revertedCount: number;
+    restoredItemNames: string[];
+  }> {
     if (!eventId.trim()) {
       throw new Error('Die Ereignis-ID darf nicht leer sein.');
     }
@@ -737,7 +822,7 @@ export class CookingHistoryRepository {
 
       if (!event) {
         await db.commitTransaction();
-        return false;
+        return { deleted: false, revertedCount: 0, restoredItemNames: [] };
       }
 
       if (event.planned_item_id !== null) {
@@ -746,6 +831,12 @@ export class CookingHistoryRepository {
           'Nutze stattdessen die Rückgängig-Funktion des Wochenplans.',
         );
       }
+
+      const revertSummary =
+        await CookingConsumptionService.getInstance().revertConsumptionsForCookingEventInTx(
+          db,
+          eventId,
+        );
 
       await db.run(
         `DELETE FROM cooking_events
@@ -756,7 +847,11 @@ export class CookingHistoryRepository {
 
       await this.syncTracking.recordCookingEventDelete(db, eventId);
       await db.commitTransaction();
-      return true;
+      return {
+        deleted: true,
+        revertedCount: revertSummary.revertedCount,
+        restoredItemNames: revertSummary.restoredItemNames,
+      };
     } catch (error) {
       await db.rollbackTransaction();
       throw error;
@@ -781,8 +876,9 @@ export class CookingHistoryRepository {
         `SELECT e.id, e.recipe_id, e.planned_item_id,
                 e.meal_type_id, e.meal_slot_id, e.meal_type_name, e.meal_slot_name,
                 e.cooked_at, e.servings, e.cooked_by_member_id, e.photo_id,
-                e.completion_type, e.created_at, e.updated_at,
+                e.completion_type, e.note, e.created_at, e.updated_at,
                 r.name AS recipe_name,
+                r.category AS recipe_category,
                 m.name AS cooked_by_member_name
          FROM cooking_events e
          INNER JOIN recipes r ON r.id = e.recipe_id
@@ -799,8 +895,9 @@ export class CookingHistoryRepository {
       `SELECT e.id, e.recipe_id, e.planned_item_id,
               e.meal_type_id, e.meal_slot_id, e.meal_type_name, e.meal_slot_name,
               e.cooked_at, e.servings, e.cooked_by_member_id, e.photo_id,
-              e.completion_type, e.created_at, e.updated_at,
+              e.completion_type, e.note, e.created_at, e.updated_at,
               r.name AS recipe_name,
+              r.category AS recipe_category,
               m.name AS cooked_by_member_name
        FROM cooking_events e
        INNER JOIN recipes r ON r.id = e.recipe_id
@@ -827,8 +924,9 @@ export class CookingHistoryRepository {
       `SELECT e.id, e.recipe_id, e.planned_item_id,
               e.meal_type_id, e.meal_slot_id, e.meal_type_name, e.meal_slot_name,
               e.cooked_at, e.servings, e.cooked_by_member_id, e.photo_id,
-              e.completion_type, e.created_at, e.updated_at,
+              e.completion_type, e.note, e.created_at, e.updated_at,
               r.name AS recipe_name,
+              r.category AS recipe_category,
               m.name AS cooked_by_member_name
        FROM cooking_events e
        INNER JOIN recipes r ON r.id = e.recipe_id
@@ -857,8 +955,9 @@ export class CookingHistoryRepository {
       `SELECT e.id, e.recipe_id, e.planned_item_id,
               e.meal_type_id, e.meal_slot_id, e.meal_type_name, e.meal_slot_name,
               e.cooked_at, e.servings, e.cooked_by_member_id, e.photo_id,
-              e.completion_type, e.created_at, e.updated_at,
+              e.completion_type, e.note, e.created_at, e.updated_at,
               r.name AS recipe_name,
+              r.category AS recipe_category,
               m.name AS cooked_by_member_name
        FROM cooking_events e
        INNER JOIN recipes r ON r.id = e.recipe_id

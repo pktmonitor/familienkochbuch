@@ -39,6 +39,7 @@ export interface MealSlotRecord {
   name: string;
   slot_key: string;
   preferred_category_key: MealSlotCategoryKey;
+  preferred_category_id?: string | null;
   sort_order: number;
   is_active: boolean;
   is_system: boolean;
@@ -75,6 +76,7 @@ export interface SeededMealSlotDefinition {
   name: string;
   slot_key: string;
   preferred_category_key: MealSlotCategoryKey;
+  preferred_category_id?: string | null;
   sort_order: number;
   is_active: boolean;
   is_system: boolean;

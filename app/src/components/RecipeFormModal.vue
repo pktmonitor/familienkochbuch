@@ -95,8 +95,16 @@
             </section>
 
             <div class="form-group">
-              <label for="category">Kategorie</label>
-              <select id="category" v-model="form.category">
+              <label for="new-cat-search">Kategorien &amp; Gerichtstypen (optional)</label>
+              <CategorySelector
+                v-if="categoryRecords && categoryRecords.length > 0"
+                v-model="selectedCategoryIds"
+                :categories="categoryRecords"
+                :disabled="busy"
+                id-prefix="new-cat"
+                @manage="emit('open-category-manage')"
+              />
+              <select v-else id="category" v-model="form.category">
                 <option value="">Ohne Kategorie</option>
                 <option
                   v-for="category in recipeCategories"
@@ -181,57 +189,63 @@
               <textarea id="edit-description" v-model="form.description" rows="3"></textarea>
             </div>
 
-            <div class="form-row">
-              <div class="form-group">
-                <label for="edit-category">Kategorie</label>
-                <select id="edit-category" v-model="form.category">
-                  <option value="">Ohne Kategorie</option>
-                  <option
-                    v-if="form.category && !isRecipeCategory(form.category)"
-                    :value="form.category"
-                  >
-                    {{ getRecipeCategoryDisplayLabel(form.category) }} (bisherige Kategorie)
-                  </option>
-                  <option
-                    v-for="category in recipeCategories"
-                    :key="category"
-                    :value="category"
-                  >
-                    {{ category }}
-                  </option>
-                </select>
-              </div>
+            <div class="form-group">
+              <label for="edit-cat-search">Kategorien &amp; Gerichtstypen (optional)</label>
+              <CategorySelector
+                v-if="categoryRecords && categoryRecords.length > 0"
+                v-model="selectedCategoryIds"
+                :categories="categoryRecords"
+                :disabled="busy"
+                id-prefix="edit-cat"
+                @manage="emit('open-category-manage')"
+              />
+              <select v-else id="edit-category" v-model="form.category">
+                <option value="">Ohne Kategorie</option>
+                <option
+                  v-if="form.category && !isRecipeCategory(form.category)"
+                  :value="form.category"
+                >
+                  {{ getRecipeCategoryDisplayLabel(form.category) }} (bisherige Kategorie)
+                </option>
+                <option
+                  v-for="category in recipeCategories"
+                  :key="category"
+                  :value="category"
+                >
+                  {{ category }}
+                </option>
+              </select>
+            </div>
 
-              <div class="form-group">
-                <label for="edit-servings">Portionen</label>
-                <div class="servings-adjuster-controls">
-                  <button
-                    type="button"
-                    aria-label="Eine Portion weniger"
-                    :disabled="form.default_servings <= 1 || busy"
-                    @click="emit('step-servings', -1)"
-                  >
-                    −
-                  </button>
-                  <input
-                    id="edit-servings"
-                    v-model.number="form.default_servings"
-                    type="number"
-                    min="1"
-                    max="100"
-                    step="1"
-                    :disabled="busy"
-                  />
-                  <button
-                    type="button"
-                    aria-label="Eine Portion mehr"
-                    :disabled="form.default_servings >= 100 || busy"
-                    @click="emit('step-servings', 1)"
-                  >
-                    +
-                  </button>
-                  <span class="servings-unit-label">Personen</span>
-                </div>
+            <div class="form-group">
+              <label for="edit-servings">Portionen</label>
+              <div class="servings-adjuster-controls">
+                <button
+                  type="button"
+                  aria-label="Eine Portion weniger"
+                  :disabled="form.default_servings <= 1 || busy"
+                  @click="emit('step-servings', -1)"
+                >
+                  −
+                </button>
+                <input
+                  id="edit-servings"
+                  v-model.number="form.default_servings"
+                  type="number"
+                  min="1"
+                  max="100"
+                  step="1"
+                  :disabled="busy"
+                />
+                <button
+                  type="button"
+                  aria-label="Eine Portion mehr"
+                  :disabled="form.default_servings >= 100 || busy"
+                  @click="emit('step-servings', 1)"
+                >
+                  +
+                </button>
+                <span class="servings-unit-label">Personen</span>
               </div>
             </div>
 
@@ -475,35 +489,71 @@
 
             <div
               v-for="(ingredient, index) in form.ingredients"
-              :key="index"
-              class="ingredient-row"
+              :key="ingredient.id || index"
+              class="ingredient-block"
             >
-              <input
-                v-model.number="ingredient.quantity"
-                type="number"
-                step="any"
-                placeholder="Menge (optional)"
-                class="ingredient-quantity"
-              />
-              <input
-                v-model="ingredient.name"
-                type="text"
-                placeholder="Zutat"
-                class="ingredient-name"
-              />
-              <input
-                v-model="ingredient.unit"
-                type="text"
-                placeholder="Einheit (z.B. g, ml)"
-                class="ingredient-unit"
-              />
-              <button
-                type="button"
-                class="remove-btn"
-                @click="emit('remove-ingredient', index)"
+              <div class="ingredient-row">
+                <input
+                  v-model.number="ingredient.quantity"
+                  type="number"
+                  step="any"
+                  placeholder="Menge (optional)"
+                  class="ingredient-quantity"
+                />
+                <input
+                  v-model="ingredient.name"
+                  type="text"
+                  placeholder="Zutat"
+                  class="ingredient-name"
+                />
+                <input
+                  v-model="ingredient.unit"
+                  type="text"
+                  placeholder="Einheit (z.B. g, ml)"
+                  class="ingredient-unit"
+                />
+                <button
+                  type="button"
+                  class="remove-btn"
+                  @click="emit('remove-ingredient', index)"
+                >
+                  ×
+                </button>
+              </div>
+
+              <div
+                v-if="sortedPantryItems.length > 0 && ingredient.name.trim()"
+                class="ingredient-pantry-link-row"
               >
-                ×
-              </button>
+                <label :for="'ing-pantry-link-' + index" class="ingredient-pantry-label">
+                  Vorrat:
+                </label>
+                <select
+                  :id="'ing-pantry-link-' + index"
+                  class="ingredient-pantry-select"
+                  :value="getIngredientLinkSelectValue(ingredient)"
+                  :disabled="busy"
+                  @change="onIngredientLinkChange(ingredient, ($event.target as HTMLSelectElement).value)"
+                >
+                  <option value="auto">Automatisch zuordnen (exakter Name)</option>
+                  <option value="none">Nicht im Vorrat / beim Kochen überspringen</option>
+                  <option
+                    v-if="ingredient.pantry_link_mode === 'linked' && ingredient.pantry_item_id && !hasPantryItemId(ingredient.pantry_item_id)"
+                    :value="'item:' + ingredient.pantry_item_id"
+                  >
+                    Verknüpfter Vorratsartikel nicht mehr vorhanden
+                  </option>
+                  <optgroup label="Vorratsartikel direkt verknüpfen">
+                    <option
+                      v-for="pantry in sortedPantryItems"
+                      :key="pantry.id"
+                      :value="'item:' + pantry.id"
+                    >
+                      {{ formatPantryOptionLabel(pantry, ingredient.unit) }}
+                    </option>
+                  </optgroup>
+                </select>
+              </div>
             </div>
             <button
               type="button"
@@ -572,20 +622,33 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import CategorySelector from './CategorySelector.vue';
 import type { FamilyMember } from '../services/family-repository';
 import {
   parseIngredientLines,
   type ParsedIngredientLine,
 } from '../services/ingredient-parser';
 
+import { areCookingUnitsCompatible } from '../services/cooking-consumption-service';
+import type { IngredientPantryLinkMode } from '../services/cooking-consumption-types';
 import type { MealTypeWithSlots } from '../services/meal-config-types';
+import type { PantryItem } from '../services/pantry-repository';
+import type { RecipeCategoryRecord } from '../services/recipe-category-types';
+import {
+  buildCategoryLookupMap,
+  getRecipeAssignedCategoryIds,
+} from '../services/recipe-categories';
+import { formatIngredientQuantity } from '../services/recipe-scaling';
 
 type RecipePreferenceChoice = 'likes' | 'dislikes' | null;
 
 export interface FormIngredientDraft {
+  id?: string;
   name: string;
   quantity: number | null;
   unit: string;
+  pantry_item_id?: string | null;
+  pantry_link_mode?: IngredientPantryLinkMode;
 }
 
 export interface FormStepDraft {
@@ -596,6 +659,7 @@ export interface RecipeFormDraft {
   name: string;
   description: string;
   category: string;
+  category_ids?: string[];
   suitable_meal_type_ids: string[];
   default_servings: number;
   preparation_minutes: number;
@@ -622,13 +686,36 @@ const props = defineProps<{
   photoChanged?: boolean;
   photoError: string | null;
   recipeCategories: readonly string[];
+  categoryRecords?: readonly RecipeCategoryRecord[];
   mealTypes: ReadonlyArray<MealTypeWithSlots>;
+  pantryItems?: ReadonlyArray<PantryItem>;
   isRecipeCategory: (category: string | null | undefined) => boolean;
   getRecipeCategoryDisplayLabel: (category: string | null | undefined) => string;
   duplicateMatches: ReadonlyArray<DuplicateRecipeMatchItem>;
   familyMembers: ReadonlyArray<FamilyMember>;
   preferenceValues: Record<string, RecipePreferenceChoice>;
 }>();
+
+const categoryLookup = computed(() =>
+  buildCategoryLookupMap(props.categoryRecords ?? []),
+);
+
+const selectedCategoryIds = computed<string[]>({
+  get() {
+    if (!props.form) return [];
+    if (Array.isArray(props.form.category_ids) && props.form.category_ids.length > 0) {
+      return props.form.category_ids;
+    }
+    return getRecipeAssignedCategoryIds(props.form, categoryLookup.value);
+  },
+  set(ids: string[]) {
+    if (!props.form) return;
+    const cleanIds = Array.from(new Set(ids.map(id => id.trim()).filter(Boolean)));
+    props.form.category_ids = cleanIds;
+    const primary = cleanIds.length > 0 ? categoryLookup.value.get(cleanIds[0]) : undefined;
+    props.form.category = primary?.name ?? '';
+  },
+});
 
 const visibleMealTypeOptions = computed(() => {
   const selectedIds = new Set(props.form?.suitable_meal_type_ids ?? []);
@@ -645,6 +732,7 @@ const emit = defineEmits<{
   (e: 'remove-photo'): void;
   (e: 'step-servings', delta: number): void;
   (e: 'open-similar', recipeId: string): void;
+  (e: 'open-category-manage'): void;
   (e: 'toggle-suitable-meal-type', mealTypeId: string): void;
   (e: 'set-preference', memberId: string, preference: RecipePreferenceChoice): void;
   (e: 'add-ingredient'): void;
@@ -690,6 +778,8 @@ function applyQuickIngredients(applyMode: 'append' | 'replace'): void {
           ? Number(item.quantity)
           : null,
       unit: item.unit.trim(),
+      pantry_item_id: null,
+      pantry_link_mode: 'auto' as const,
     }))
     .filter(item => item.name.length > 0);
 
@@ -699,6 +789,55 @@ function applyQuickIngredients(applyMode: 'append' | 'replace'): void {
   quickEntryText.value = '';
   parsedPreview.value = [];
   quickEntryOpen.value = false;
+}
+
+const sortedPantryItems = computed(() =>
+  [...(props.pantryItems ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'de-DE')),
+);
+
+function hasPantryItemId(id: string): boolean {
+  return sortedPantryItems.value.some(item => item.id === id);
+}
+
+function getIngredientLinkSelectValue(ingredient: FormIngredientDraft): string {
+  if (ingredient.pantry_link_mode === 'none') return 'none';
+  if (ingredient.pantry_link_mode === 'linked' && ingredient.pantry_item_id) {
+    return `item:${ingredient.pantry_item_id}`;
+  }
+  return 'auto';
+}
+
+function onIngredientLinkChange(
+  ingredient: FormIngredientDraft,
+  rawValue: string,
+): void {
+  if (rawValue === 'none') {
+    ingredient.pantry_link_mode = 'none';
+    ingredient.pantry_item_id = null;
+    return;
+  }
+  if (rawValue.startsWith('item:')) {
+    ingredient.pantry_link_mode = 'linked';
+    ingredient.pantry_item_id = rawValue.slice(5) || null;
+    return;
+  }
+  ingredient.pantry_link_mode = 'auto';
+  ingredient.pantry_item_id = null;
+}
+
+function formatPantryOptionLabel(pantry: PantryItem, ingredientUnit: string): string {
+  const qtyText =
+    pantry.quantity !== null
+      ? ` (${formatIngredientQuantity(pantry.quantity)} ${pantry.unit})`.trimEnd()
+      : pantry.unit
+        ? ` (${pantry.unit})`
+        : '';
+  const compatible = areCookingUnitsCompatible(pantry.unit, ingredientUnit);
+  const compatNote =
+    ingredientUnit.trim() && pantry.unit.trim() && !compatible
+      ? ' · ⚠ Einheit abweichend'
+      : '';
+  return `${pantry.name}${qtyText}${compatNote}`;
 }
 </script>
 
@@ -911,6 +1050,42 @@ function applyQuickIngredients(applyMode: 'append' | 'replace'): void {
   color: var(--color-danger);
   font-size: var(--text-sm);
   margin-top: var(--space-2);
+}
+
+.ingredient-block {
+  display: grid;
+  gap: 6px;
+  margin-bottom: var(--space-2);
+}
+
+.ingredient-block .ingredient-row {
+  margin-bottom: 0;
+}
+
+.ingredient-pantry-link-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-left: 4px;
+}
+
+.ingredient-pantry-label {
+  flex-shrink: 0;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.ingredient-pantry-select {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 5px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  background: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+  font-size: var(--text-xs);
 }
 
 .ingredient-row,

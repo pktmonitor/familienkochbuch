@@ -16,6 +16,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(MealReminderPlugin.class);
         registerPlugin(LanSyncPlugin.class);
         registerPlugin(SharedTimerPlugin.class);
+        registerPlugin(ScreenWakePlugin.class);
+        registerPlugin(ProductScannerPlugin.class);
         super.onCreate(savedInstanceState);
         applyImmersiveMode();
     }

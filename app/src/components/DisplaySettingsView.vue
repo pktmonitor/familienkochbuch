@@ -161,6 +161,109 @@
 
     <div class="settings-card">
       <div class="settings-intro">
+        <h2>Vorratsverbrauch beim Kochen</h2>
+        <p>
+          Zutaten werden ausschließlich dann vom Vorrat abgebucht, wenn du ein Gericht ausdrücklich als „Gekocht“ markierst. Beim Planen oder Ansehen erfolgt kein Abzug.
+        </p>
+      </div>
+
+      <div class="reminder-toggle-row">
+        <div class="reminder-toggle-copy">
+          <strong>Zutaten beim Kochen automatisch abbuchen</strong>
+          <span>
+            {{
+              pantryCookingSettings.confirmedAt
+                ? 'Skaliert Mengen nach gekochten Portionen und prüft Einheiten (z. B. g/kg, l/ml).'
+                : 'Vor der ersten Nutzung auf diesem Gerät einmalig bestätigen.'
+            }}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          role="switch"
+          class="reminder-switch-btn"
+          :class="{ 'is-on': pantryCookingSettings.enabled }"
+          :aria-checked="pantryCookingSettings.enabled"
+          @click="handleTogglePantryCooking"
+        >
+          {{ pantryCookingSettings.enabled ? 'Aktiv' : 'Aus' }}
+        </button>
+      </div>
+
+      <div
+        v-if="pendingPantryEnableConfirm"
+        class="reminder-permission-box"
+        role="region"
+        aria-label="Automatischen Vorratsabzug bestätigen"
+      >
+        <p>
+          <strong>Erstmalige Bestätigung:</strong>
+          Wenn du diese Funktion aktivierst, schlägt dir die App beim Markieren als „Gekocht“ passende Vorratsartikel vor und zieht bestätigte Mengen automatisch ab. Fehlende Artikel werden niemals automatisch angelegt.
+        </p>
+        <div class="pantry-confirm-actions">
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            @click="confirmEnablePantryCooking"
+          >
+            Bestätigen &amp; aktivieren
+          </button>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            @click="pendingPantryEnableConfirm = false"
+          >
+            Abbrechen
+          </button>
+        </div>
+      </div>
+
+      <template v-if="pantryCookingSettings.enabled">
+        <div class="reminder-toggle-row">
+          <div class="reminder-toggle-copy">
+            <strong>Negativen Vorratsbestand erlauben</strong>
+            <span>
+              Aus = Bestand sinkt höchstens auf 0 und fehlende Mengen werden vermerkt.
+            </span>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            class="reminder-switch-btn"
+            :class="{ 'is-on': pantryCookingSettings.allowNegativeStock }"
+            :aria-checked="pantryCookingSettings.allowNegativeStock"
+            @click="togglePantrySubOption('allowNegativeStock')"
+          >
+            {{ pantryCookingSettings.allowNegativeStock ? 'Aktiv' : 'Aus' }}
+          </button>
+        </div>
+
+        <div class="reminder-toggle-row">
+          <div class="reminder-toggle-copy">
+            <strong>Kompakte Abzugsmeldung anzeigen</strong>
+            <span>
+              Zeigt direkt nach dem Kochen kurz an, welche Vorräte reduziert wurden.
+            </span>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            class="reminder-switch-btn"
+            :class="{ 'is-on': pantryCookingSettings.showCompactSummary }"
+            :aria-checked="pantryCookingSettings.showCompactSummary"
+            @click="togglePantrySubOption('showCompactSummary')"
+          >
+            {{ pantryCookingSettings.showCompactSummary ? 'Aktiv' : 'Aus' }}
+          </button>
+        </div>
+      </template>
+    </div>
+
+    <div class="settings-card">
+      <div class="settings-intro">
         <h2>Mahlzeiten &amp; Gerichtsfelder</h2>
         <p>
           Aktiviere oder deaktiviere ganze Mahlzeiten (z. B. Frühstück, Mittagessen, Abendessen, Snack) und passe ihre Gerichtsfelder flexibel an euren Familienalltag an.
@@ -177,11 +280,35 @@
         </button>
       </div>
     </div>
+
+    <div class="settings-card">
+      <div class="settings-intro">
+        <h2>Produkterkennung &amp; Datenquellen</h2>
+        <p>
+          Barcode-Scanner (EAN-13, EAN-8, UPC-A, UPC-E, Produkt-QR) und Verpackungs-Texterkennung arbeiten mit gebündelten Modellen vollständig offline auf diesem Gerät – getrennt vom QR-Code für die Familien-Synchronisierung.
+        </p>
+      </div>
+
+      <div class="reminder-permission-box">
+        <p>
+          <strong>Freiwilliger Online-Abruf (Open Food Facts API v3):</strong>
+          Produktinformationen werden ausschließlich nach bewusstem Antippen abgerufen. Dabei wird nur die gescannte Produktnummer übermittelt – niemals eigene Fotos oder Familiendaten.
+        </p>
+        <p>
+          <strong>Quellen- &amp; Lizenzhinweis:</strong>
+          Produktdaten stammen – sofern abgerufen – von Open Food Facts (Open Database License ODbL / Database Contents License DbCL 1.0); Produktfotos stehen unter Creative Commons Attribution-ShareAlike (CC BY-SA).
+        </p>
+      </div>
+    </div>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import {
+  DEFAULT_UPGRADED_PANTRY_COOKING_SETTINGS,
+  type PantryCookingDeductionSettings,
+} from '../services/cooking-consumption-types';
 import {
   DEFAULT_DISPLAY_SETTINGS,
   loadDisplaySettings,
@@ -204,12 +331,24 @@ import {
   type NotificationPermissionState,
 } from '../services/meal-reminder-service';
 
+const props = withDefaults(
+  defineProps<{
+    pantryCookingSettings?: PantryCookingDeductionSettings;
+  }>(),
+  {
+    pantryCookingSettings: () => ({ ...DEFAULT_UPGRADED_PANTRY_COOKING_SETTINGS }),
+  },
+);
+
 const emit = defineEmits<{
   (e: 'open-meal-config'): void;
+  (e: 'update-pantry-cooking-settings', next: PantryCookingDeductionSettings): void;
+  (e: 'confirm-enable-pantry-cooking'): void;
 }>();
 
 const settings = ref<DisplaySettings>(loadDisplaySettings());
 const savedNotice = ref(false);
+const pendingPantryEnableConfirm = ref(false);
 
 const reminderSettings = ref<MealReminderSettings>(loadMealReminderSettings());
 const reminderPermission = ref<NotificationPermissionState>('unsupported');
@@ -317,6 +456,32 @@ async function requestPermissionNow(): Promise<void> {
   } finally {
     reminderBusy.value = false;
   }
+}
+
+function handleTogglePantryCooking(): void {
+  if (!props.pantryCookingSettings.enabled && props.pantryCookingSettings.confirmedAt === null) {
+    pendingPantryEnableConfirm.value = !pendingPantryEnableConfirm.value;
+    return;
+  }
+  pendingPantryEnableConfirm.value = false;
+  emit('update-pantry-cooking-settings', {
+    ...props.pantryCookingSettings,
+    enabled: !props.pantryCookingSettings.enabled,
+  });
+}
+
+function confirmEnablePantryCooking(): void {
+  pendingPantryEnableConfirm.value = false;
+  emit('confirm-enable-pantry-cooking');
+}
+
+function togglePantrySubOption(
+  field: 'allowNegativeStock' | 'showCompactSummary',
+): void {
+  emit('update-pantry-cooking-settings', {
+    ...props.pantryCookingSettings,
+    [field]: !props.pantryCookingSettings[field],
+  });
 }
 
 onMounted(async () => {
@@ -491,5 +656,11 @@ onMounted(async () => {
   border: 1px solid var(--color-accent-border);
   background: var(--color-accent-soft);
   font-size: var(--text-sm);
+}
+
+.pantry-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 </style>

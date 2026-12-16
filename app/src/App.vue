@@ -39,6 +39,40 @@
         </div>
       </div>
 
+      <!-- Hinweis auf einen lokal gespeicherten / pausierten Kochmodus -->
+      <div
+        v-if="!loading && !error && activeCookingSession && !cookingModeOpen"
+        class="global-cooking-resume-banner"
+        role="status"
+      >
+        <div class="global-cooking-resume-copy">
+          <strong>Kochmodus pausiert: {{ activeCookingSession.recipeName }}</strong>
+          <span>
+            {{
+              activeCookingSession.stage === 'completion'
+                ? 'Abschluss „Rezept fertig gekocht!“ wartet auf Speicherung'
+                : cookingModeResumeStepLabel
+            }}
+          </span>
+        </div>
+        <div class="global-cooking-resume-actions">
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            @click="resumeCookingMode()"
+          >
+            ▶ Kochen fortsetzen
+          </button>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            @click="abortCookingMode()"
+          >
+            Verwerfen
+          </button>
+        </div>
+      </div>
+
       <!-- Ladezustand -->
       <div v-if="loading" class="loading-state">
         <p>Lade Rezepte...</p>
@@ -202,8 +236,8 @@
               </div>
               <div class="home-recipe-card-body">
                 <strong>{{ recipe.name }}</strong>
-                <span v-if="categoryLabelForCard(recipe.category)" class="home-card-meta">
-                  {{ categoryLabelForCard(recipe.category) }}
+                <span v-if="categoryLabelForCard(recipe)" class="home-card-meta">
+                  {{ categoryLabelForCard(recipe) }}
                 </span>
               </div>
             </button>
@@ -224,6 +258,7 @@
         :today-date-label="todayDateLabel"
         :weekly-loading="weeklyLoading"
         :weekly-error="weeklyError"
+        :weekly-success="weeklySuccess"
         :weekly-busy="weeklyBusy"
         :today-weekly-day="todayWeeklyDay"
         :active-meals-for-today="todayActiveMealStructure"
@@ -282,6 +317,7 @@
         :weekly-picker-recipes="weeklyPickerRecipes"
         :weekly-picker-day="weeklyPickerDay"
         :weekly-picker-selected-recipe="weeklyPickerSelectedRecipe"
+        :recipe-categories="recipeCategoryRecords"
         :recipe-photo-previews="recipePhotoPreviews"
         :week-templates="weekTemplates"
         :show-template-modal="showTemplateModal"
@@ -359,8 +395,16 @@
         :cooking-history="cookingHistory"
         :all-known-recipes="allKnownRecipes"
         :active-meal-structure="activeMealStructure"
+        :recipe-categories="recipeCategoryRecords"
         :recipes="recipes"
         :family-members="familyMembers"
+        :consumptions-by-event-id="cookingConsumptionsByEventId"
+        :pantry-items="pantryCatalog"
+        :storage-locations="storageLocationsCatalog"
+        :pantry-cooking-settings="pantryCookingSettings"
+        :manual-history-deduct-pantry="manualHistoryDeductPantry"
+        :manual-history-confirm-enable="manualHistoryConfirmEnable"
+        :manual-history-mappings="manualHistoryMappings"
         :cooking-history-loading="cookingHistoryLoading"
         :cooking-history-busy="cookingHistoryBusy"
         :cooking-history-error="cookingHistoryError"
@@ -370,6 +414,7 @@
         :manual-history-cooked-at="manualHistoryCookedAt"
         :manual-history-servings="manualHistoryServings"
         :manual-history-cooked-by-member-id="manualHistoryCookedByMemberId"
+        :manual-history-note="manualHistoryNote"
         :manual-history-photo-preview="manualHistoryPhotoPreview"
         :photo-busy="photoBusy"
         :history-search-query="historySearchQuery"
@@ -387,6 +432,7 @@
         :history-edit-cooked-at="historyEditCookedAt"
         :history-edit-servings="historyEditServings"
         :history-edit-cooked-by-member-id="historyEditCookedByMemberId"
+        :history-edit-note="historyEditNote"
         :history-edit-photo-preview="historyEditPhotoPreview"
         :history-edit-photo-changed="historyEditPhotoChanged"
         :history-delete-target-id="historyDeleteTargetId"
@@ -397,10 +443,15 @@
         @update:manual-history-cooked-at="manualHistoryCookedAt = $event"
         @update:manual-history-servings="manualHistoryServings = $event"
         @update:manual-history-cooked-by-member-id="manualHistoryCookedByMemberId = $event"
+        @update:manual-history-note="manualHistoryNote = $event"
+        @update:manual-history-deduct-pantry="manualHistoryDeductPantry = $event"
+        @update:manual-history-confirm-enable="manualHistoryConfirmEnable = $event"
+        @update:manual-history-mappings="manualHistoryMappings = $event"
         @update:history-search-query="historySearchQuery = $event"
         @update:history-edit-cooked-at="historyEditCookedAt = $event"
         @update:history-edit-servings="historyEditServings = $event"
         @update:history-edit-cooked-by-member-id="historyEditCookedByMemberId = $event"
+        @update:history-edit-note="historyEditNote = $event"
         @update:history-delete-target-id="historyDeleteTargetId = $event"
         @open-manual-form="openManualHistoryForm"
         @close-manual-form="closeManualHistoryForm"
@@ -490,6 +541,7 @@
         :family-count="familyMembers.length"
         :history-count="cookingHistory.length"
         :timer-count="activeTimerCount"
+        :category-count="activeRecipeCategoriesCount"
         @navigate="openMoreSubView"
       />
 
@@ -520,7 +572,10 @@
       <!-- Darstellungseinstellungen -->
       <DisplaySettingsView
         v-else-if="currentView === 'settings'"
+        :pantry-cooking-settings="pantryCookingSettings"
         @open-meal-config="openMealConfigModal"
+        @update-pantry-cooking-settings="updatePantryCookingSettings"
+        @confirm-enable-pantry-cooking="confirmEnablePantryCooking"
       />
 
       <!-- Rezeptübersicht & Archiv -->
@@ -546,6 +601,7 @@
         :has-active-recipe-filters="hasActiveRecipeFilters"
         :filtered-recipes-count="filteredRecipes.length"
         :filtered-archived-recipes="filteredArchivedRecipes"
+        :recipe-category-records="recipeCategoryRecords"
         :recipe-category-groups="recipeCategoryGroups"
         :recipe-photo-previews="recipePhotoPreviews"
         :favorite-busy-id="favoriteBusyId"
@@ -579,6 +635,7 @@
         @remove-ingredient="removeSelectedIngredient"
         @reset-filters="resetRecipeFilters"
         @open-create="openCreateForm"
+        @open-category-manage="openRecipeCategoryManageModal"
         @open-recipe="openRecipe"
         @toggle-favorite="toggleFavorite"
       />
@@ -599,6 +656,7 @@
       :scaled-ingredients="scaledIngredients"
       :family-members="familyMembers"
       :meal-types="mealTypesAll"
+      :category-records="recipeCategoryRecords"
       :preferences="selectedRecipePreferences"
       :preferences-busy="selectedRecipePreferencesBusy"
       :preferences-error="selectedRecipePreferencesError"
@@ -613,6 +671,7 @@
       :share-include-preferences="recipeShareIncludePreferences"
       :share-busy="recipeShareBusy"
       :share-error="recipeShareError"
+      :active-cooking-session="activeCookingSession"
       :get-recipe-category-display-label="getRecipeCategoryDisplayLabel"
       :format-last-cooked-date="formatLastCookedDate"
       @close="closeDetail"
@@ -623,6 +682,10 @@
       @reset-target-servings="resetTargetServings"
       @set-preference="setSelectedRecipePreference"
       @edit="openEditForm"
+      @start-cooking="startCookingModeForRecipe"
+      @resume-cooking="resumeCookingMode"
+      @restart-cooking="restartCookingModeForRecipe"
+      @mark-cooked-now="openCookConfirmForRecipe"
       @start-timer="startTimerForRecipe"
       @add-to-shopping="openRecipeShoppingPreview"
       @export-pdf="exportSelectedRecipePdf"
@@ -647,7 +710,9 @@
       :photo-preview="newRecipePhotoPreview"
       :photo-error="photoError"
       :recipe-categories="recipeCategories"
+      :category-records="recipeCategoryRecords"
       :meal-types="mealTypesAll"
+      :pantry-items="pantryCatalog"
       :is-recipe-category="isRecipeCategory"
       :get-recipe-category-display-label="getRecipeCategoryDisplayLabel"
       :duplicate-matches="createDuplicateMatches"
@@ -655,6 +720,7 @@
       :preference-values="newRecipePreferenceValues"
       @cancel="cancelCreate"
       @submit="createRecipe"
+      @open-category-manage="openRecipeCategoryManageModal"
       @capture-photo="captureNewPhoto"
       @select-photo="selectNewPhoto"
       @remove-photo="removeNewPhoto"
@@ -681,7 +747,9 @@
       :photo-changed="editingPhotoChanged"
       :photo-error="photoError"
       :recipe-categories="recipeCategories"
+      :category-records="recipeCategoryRecords"
       :meal-types="mealTypesAll"
+      :pantry-items="pantryCatalog"
       :is-recipe-category="isRecipeCategory"
       :get-recipe-category-display-label="getRecipeCategoryDisplayLabel"
       :duplicate-matches="[]"
@@ -689,6 +757,7 @@
       :preference-values="editingRecipePreferenceValues"
       @cancel="cancelEdit"
       @submit="updateRecipe"
+      @open-category-manage="openRecipeCategoryManageModal"
       @capture-photo="captureEditPhoto"
       @select-photo="selectEditPhoto"
       @remove-photo="removeEditPhoto"
@@ -702,99 +771,25 @@
       @remove-step="removeStep"
     />
 
-    <!-- Als gekocht markieren (mit optionaler Person & Foto) -->
-    <div
-      v-if="markCookedDialogTarget"
-      class="modal-overlay delete-confirm-overlay"
-      @click.self="closeMarkCookedDialog"
-    >
-      <div
-        class="modal-content delete-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="mark-cooked-dialog-title"
-        @click.stop
-      >
-        <h2 id="mark-cooked-dialog-title">Als gekocht markieren</h2>
-        <p>
-          {{ markCookedDialogTarget.recipeName }} ({{ markCookedDialogTarget.servings }} Portionen)
-        </p>
-
-        <div class="recipe-share-form">
-          <label for="mark-cooked-member">Wer hat gekocht? (optional)</label>
-          <select
-            id="mark-cooked-member"
-            v-model="markCookedMemberId"
-            :disabled="weeklyBusy || photoBusy"
-          >
-            <option value="">Keine Person zuordnen</option>
-            <option
-              v-for="member in familyMembers"
-              :key="member.id"
-              :value="member.id"
-            >
-              {{ member.name }}
-            </option>
-          </select>
-
-          <label>Kochfoto (optional)</label>
-          <div class="history-photo-editor">
-            <img
-              v-if="markCookedPhotoPreview"
-              class="history-form-photo-preview"
-              :src="markCookedPhotoPreview"
-              alt="Vorschau des Kochfotos"
-            />
-            <div class="history-photo-actions">
-              <button
-                type="button"
-                class="history-back-button"
-                :disabled="weeklyBusy || photoBusy"
-                @click="pickMarkCookedPhoto('camera')"
-              >
-                Foto aufnehmen
-              </button>
-              <button
-                type="button"
-                class="history-back-button"
-                :disabled="weeklyBusy || photoBusy"
-                @click="pickMarkCookedPhoto('gallery')"
-              >
-                Aus Galerie wählen
-              </button>
-              <button
-                v-if="markCookedPhotoPreview"
-                type="button"
-                class="history-back-button"
-                :disabled="weeklyBusy || photoBusy"
-                @click="clearMarkCookedPhoto"
-              >
-                Foto entfernen
-              </button>
-            </div>
-          </div>
-
-          <div class="confirm-buttons">
-            <button
-              type="button"
-              class="btn btn-secondary cancel-btn"
-              :disabled="weeklyBusy || photoBusy"
-              @click="closeMarkCookedDialog"
-            >
-              Abbrechen
-            </button>
-            <button
-              type="button"
-              class="btn btn-primary confirm-btn"
-              :disabled="weeklyBusy || photoBusy"
-              @click="confirmMarkCookedDialog"
-            >
-              {{ weeklyBusy ? 'Wird gespeichert ...' : 'Als gekocht speichern' }}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+    <!-- Als gekocht markieren (mit Portionen, Vorratsabzug, Person & Foto) -->
+    <CookConfirmationModal
+      :visible="Boolean(markCookedDialogTarget)"
+      :recipe="markCookedDialogTarget?.recipe ?? null"
+      :initial-servings="markCookedDialogTarget?.servings ?? 4"
+      :meal-label="markCookedDialogTarget?.mealLabel"
+      :family-members="familyMembers"
+      :pantry-items="pantryCatalog"
+      :storage-locations="storageLocationsCatalog"
+      :pantry-cooking-settings="pantryCookingSettings"
+      :busy="weeklyBusy"
+      :photo-busy="photoBusy"
+      :photo-preview="markCookedPhotoPreview"
+      :error="weeklyError"
+      @close="closeMarkCookedDialog"
+      @pick-photo="pickMarkCookedPhoto"
+      @clear-photo="clearMarkCookedPhoto"
+      @confirm="confirmMarkCookedDialog"
+    />
 
     <ShoppingPreviewModal
       :visible="Boolean(shoppingPreviewContext)"
@@ -815,6 +810,40 @@
       @changed="handleMealConfigChanged"
     />
 
+    <RecipeCategoryManageModal
+      :visible="showRecipeCategoryManageModal"
+      @close="showRecipeCategoryManageModal = false"
+      @changed="handleRecipeCategoriesChanged"
+    />
+
+    <!-- Interaktiver Schritt-für-Schritt-Kochmodus -->
+    <CookingModeView
+      :visible="cookingModeOpen"
+      :session="activeCookingSession"
+      :recipe="cookingModeRecipe"
+      :recipe-photo-url="cookingModeRecipePhotoPreview"
+      :wake-lock-active="cookingModeWakeLockActive"
+      :family-members="familyMembers"
+      :pantry-items="pantryCatalog"
+      :storage-locations="storageLocationsCatalog"
+      :pantry-cooking-settings="pantryCookingSettings"
+      :timer-refresh-token="timerRefreshToken"
+      :completion-busy="cookingModeBusy"
+      :photo-busy="photoBusy"
+      :completion-photo-preview="cookingModePhotoPreview"
+      :completion-error="cookingModeError"
+      @update-session="updateCookingModeSession"
+      @pause="pauseCookingMode"
+      @resume="resumeCookingMode"
+      @exit-later="exitCookingModeLater"
+      @restart="restartActiveCookingMode"
+      @abort="abortCookingMode"
+      @timers-changed="refreshTimerSummary"
+      @pick-photo="pickCookingModePhoto"
+      @clear-photo="clearCookingModePhoto"
+      @complete="completeCookingMode"
+    />
+
     <BottomNavigation
       :current-view="currentView"
       :visible="showBottomNav"
@@ -826,12 +855,20 @@
 
 <script lang="ts">
 import {
+  buildCategoryLookupMap,
+  getRecipeAssignedCategoryIds,
   getRecipeCategoryDisplayLabel,
   getRecipeCategoryGroupKey,
+  getRecipeCategoryRecords,
+  getRecipePrimaryCategorySortLabel,
   RECIPE_CATEGORY_OPTIONS,
+  recipeMatchesCategoryFilter,
+  recipeMatchesShuffleSlot,
 } from './services/recipe-categories';
+import { RecipeCategoryRepository } from './services/recipe-category-repository';
+import type { RecipeCategoryRecord } from './services/recipe-category-types';
 
-import { defineComponent, ref, computed, onMounted, onUnmounted } from 'vue';
+import { defineComponent, ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { App, type RestoredListenerEvent } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import {
@@ -885,7 +922,6 @@ import {
   createFlexibleShuffleProposals,
   reshuffleFlexibleProposalSlot,
   isRecipeSuitableForMealType,
-  getShuffleCategory,
   getShuffleUnavailableMessage,
   type FlexibleShuffleProposal,
   type ShuffleProposalKey,
@@ -902,6 +938,8 @@ import FamilyView from './components/FamilyView.vue';
 import RecipesView, { type RecipeSortMode } from './components/RecipesView.vue';
 import RecipeDetailModal from './components/RecipeDetailModal.vue';
 import RecipeFormModal, { type FormIngredientDraft } from './components/RecipeFormModal.vue';
+import RecipeCategoryManageModal from './components/RecipeCategoryManageModal.vue';
+import CookConfirmationModal, { type CookConfirmPayload } from './components/CookConfirmationModal.vue';
 import PantryView from './components/PantryView.vue';
 import ShoppingListView from './components/ShoppingListView.vue';
 import ShoppingPreviewModal from './components/ShoppingPreviewModal.vue';
@@ -910,6 +948,25 @@ import BackupRestoreView from './components/BackupRestoreView.vue';
 import DisplaySettingsView from './components/DisplaySettingsView.vue';
 import FamilyDevicesView from './components/FamilyDevicesView.vue';
 import TimersView from './components/TimersView.vue';
+import CookingModeView, { type CookingModeCompletePayload } from './components/CookingModeView.vue';
+import {
+  CookingModeService,
+  CookingWakeLockBridge,
+  type CookingModeSession,
+} from './services/cooking-mode-service';
+import { CookingConsumptionService } from './services/cooking-consumption-service';
+import {
+  DEFAULT_UPGRADED_PANTRY_COOKING_SETTINGS,
+  type CookingIngredientMappingOverride,
+  type CookingPantryConsumptionRecord,
+  type IngredientPantryLinkMode,
+  type PantryCookingDeductionSettings,
+} from './services/cooking-consumption-types';
+import {
+  PantryRepository,
+  type PantryItem,
+  type StorageLocation,
+} from './services/pantry-repository';
 import { ShoppingRepository } from './services/shopping-repository';
 import { SharedTimerService } from './services/shared-timer-service';
 import type { SharedTimerRecord } from './services/sync-types';
@@ -941,6 +998,9 @@ export default defineComponent({
     TodayView,
     WeeklyPlanView,
     MealConfigModal,
+    RecipeCategoryManageModal,
+    CookConfirmationModal,
+    CookingModeView,
     HistoryView,
     FamilyView,
     RecipesView,
@@ -957,17 +1017,26 @@ export default defineComponent({
   },
 
   setup() {
-    const isWebBrowser =
-      Capacitor.getPlatform() === 'web' && !import.meta.env.VITEST;
-    const repository = new RecipeRepository();
-    const photoService = isWebBrowser
-      ? new WebPhotoVaultService()
-      : new RecipePhotoService();
-    const mediaRepository = new MediaRepository();
-    const familyRepository = new FamilyRepository();
-    const mealConfigRepository = new MealConfigRepository();
+      const isWebBrowser =
+        Capacitor.getPlatform() === 'web' && !import.meta.env.VITEST;
+      const repository = new RecipeRepository();
+      const categoryRepository = new RecipeCategoryRepository();
+      const photoService = isWebBrowser
+        ? new WebPhotoVaultService()
+        : new RecipePhotoService();
+      const mediaRepository = new MediaRepository();
+      const familyRepository = new FamilyRepository();
+      const mealConfigRepository = new MealConfigRepository();
 
-    const recipeCategories = RECIPE_CATEGORY_OPTIONS;
+      const recipeCategories = RECIPE_CATEGORY_OPTIONS;
+      const recipeCategoryRecords = ref<RecipeCategoryRecord[]>([]);
+      const recipeCategoriesById = computed(() =>
+        buildCategoryLookupMap(recipeCategoryRecords.value),
+      );
+      const activeRecipeCategoriesCount = computed(() =>
+        recipeCategoryRecords.value.filter(c => c.archived_at === null).length,
+      );
+      const showRecipeCategoryManageModal = ref(false);
 
     // State
     const recipes = ref<Recipe[]>([]);
@@ -1053,6 +1122,16 @@ export default defineComponent({
     const timerPrefillRecipeId = ref<string | null>(null);
     const pantryViewRef = ref<{ refreshData: () => Promise<void> } | null>(null);
     const shoppingViewRef = ref<{ refreshData: () => Promise<void> } | null>(null);
+    const pantryRepository = new PantryRepository();
+    const cookingConsumptionService = CookingConsumptionService.getInstance();
+    const pantryCatalog = ref<PantryItem[]>([]);
+    const storageLocationsCatalog = ref<StorageLocation[]>([]);
+    const pantryCookingSettings = ref<PantryCookingDeductionSettings>({
+      ...DEFAULT_UPGRADED_PANTRY_COOKING_SETTINGS,
+    });
+    const cookingConsumptionsByEventId = ref<
+      Record<string, CookingPantryConsumptionRecord[]>
+    >({});
     const shoppingRepository = new ShoppingRepository();
     const openShoppingCount = ref(0);
     const shoppingPreviewContext = ref<{
@@ -1193,6 +1272,7 @@ export default defineComponent({
     const historyEditCookedAt = ref('');
     const historyEditServings = ref('');
     const historyEditCookedByMemberId = ref('');
+    const historyEditNote = ref('');
     const historyEditPhotoAsset = ref<StoredMediaAsset | null>(null);
     const historyEditPhotoPreview = ref<string | null>(null);
     const historyEditPhotoChanged = ref(false);
@@ -1200,18 +1280,38 @@ export default defineComponent({
     const manualHistoryCookedAt = ref(`${getCurrentLocalDateIso()}T12:00`);
     const manualHistoryServings = ref('');
     const manualHistoryCookedByMemberId = ref('');
+    const manualHistoryNote = ref('');
     const manualHistoryPhotoAsset = ref<StoredMediaAsset | null>(null);
     const manualHistoryPhotoPreview = ref<string | null>(null);
+    const manualHistoryDeductPantry = ref(false);
+    const manualHistoryConfirmEnable = ref(false);
+    const manualHistoryMappings = ref<Record<string, CookingIngredientMappingOverride>>({});
     const markCookedDialogTarget = ref<{
-      day: WeeklyPlanDay;
-      mealSlotId: string;
-      itemId: string;
+      mode: 'planned' | 'direct';
+      itemId: string | null;
+      recipe: Recipe;
       recipeName: string;
       servings: number;
+      mealLabel?: string;
     } | null>(null);
-    const markCookedMemberId = ref('');
     const markCookedPhotoAsset = ref<StoredMediaAsset | null>(null);
     const markCookedPhotoPreview = ref<string | null>(null);
+
+    // Interaktiver Schritt-für-Schritt-Kochmodus (PROMPT 17).
+    const cookingModeService = CookingModeService.getInstance();
+    const activeCookingSession = ref<CookingModeSession | null>(null);
+    const cookingModeOpen = ref(false);
+    const cookingModeRecipe = ref<Recipe | null>(null);
+    const cookingModeRecipePhotoPreview = ref<string | null>(null);
+    const cookingModeWakeLockActive = ref(false);
+    const cookingModeBusy = ref(false);
+    const cookingModeError = ref<string | null>(null);
+    const cookingModePhotoAsset = ref<StoredMediaAsset | null>(null);
+    const cookingModePhotoPreview = ref<string | null>(null);
+    const selectedRecipePlannedContext = ref<{
+      plannedItemId: string | null;
+      mealLabel: string;
+    } | null>(null);
 
     // Kochhistorie: Monats-, Wochen- und Tagesansicht.
     const historyViewLevel = ref<'month' | 'week' | 'day'>('month');
@@ -1353,10 +1453,28 @@ export default defineComponent({
     const historySearchResults = computed(() => {
       const query = normalizeFilterText(historySearchQuery.value);
       if (!query) return [];
-      return cookingHistory.value.filter(entry =>
-        normalizeFilterText(entry.recipe_name).includes(query) ||
-        normalizeFilterText(entry.cooked_by_member_name ?? '').includes(query),
-      );
+      return cookingHistory.value.filter(entry => {
+        if (
+          normalizeFilterText(entry.recipe_name).includes(query) ||
+          normalizeFilterText(entry.cooked_by_member_name ?? '').includes(query) ||
+          normalizeFilterText(entry.recipe_category ?? '').includes(query)
+        ) {
+          return true;
+        }
+        const matchedRecipe = allKnownRecipes.value.find(
+          r => r.id === entry.recipe_id,
+        );
+        if (matchedRecipe) {
+          const cats = getRecipeCategoryRecords(
+            matchedRecipe,
+            recipeCategoriesById.value,
+          );
+          if (cats.some(cat => normalizeFilterText(cat.name).includes(query))) {
+            return true;
+          }
+        }
+        return false;
+      });
     });
 
     const recentCookedHistoryEntries = computed(() =>
@@ -1497,7 +1615,7 @@ export default defineComponent({
       recipeId: string | null;
     } | null>(null);
     const weeklyPickerSearch = ref('');
-    const weeklyPickerCategoryFilter = ref<'slot' | 'none' | 'other' | 'all'>('slot');
+    const weeklyPickerCategoryFilter = ref<string>('slot');
 
     let weeklyTouchStartX: number | null = null;
 
@@ -1594,9 +1712,12 @@ export default defineComponent({
 
     // RecipeDraft Typ für Formular
     interface IngredientDraft {
+      id?: string;
       name: string;
       quantity: number | null;
       unit: string;
+      pantry_item_id?: string | null;
+      pantry_link_mode?: IngredientPantryLinkMode;
     }
 
     interface StepDraft {
@@ -1607,6 +1728,7 @@ export default defineComponent({
       name: string;
       description: string;
       category: string;
+      category_ids?: string[];
       suitable_meal_type_ids: string[];
       default_servings: number;
       preparation_minutes: number;
@@ -1620,35 +1742,59 @@ export default defineComponent({
       main_photo_id: string | null;
     }
 
-    const toRepositoryDraft = (form: RecipeDraft): RepositoryRecipeDraft => ({
-      name: form.name.trim(),
-      description: form.description,
-      category: form.category,
-      suitable_meal_type_ids: [...(form.suitable_meal_type_ids ?? [])],
-      default_servings: form.default_servings,
-      preparation_minutes: form.preparation_minutes,
-      cooking_minutes: form.cooking_minutes,
-      ingredients: form.ingredients
-        .filter(item => item.name.trim())
-        .map(item => ({
-          name: item.name.trim(),
-          quantity: item.quantity,
-          unit: item.unit.trim()
-        })),
-      steps: form.steps
-        .map(item => item.instruction.trim())
-        .filter(Boolean)
-    });
+    const toRepositoryDraft = (form: RecipeDraft): RepositoryRecipeDraft => {
+      const cleanCategoryIds = Array.from(
+        new Set(
+          (form.category_ids ?? [])
+            .map(id => id.trim())
+            .filter(Boolean),
+        ),
+      );
+      const primaryCategory =
+        cleanCategoryIds.length > 0
+          ? recipeCategoriesById.value.get(cleanCategoryIds[0])
+          : undefined;
+      const categoryText =
+        cleanCategoryIds.length > 0
+          ? primaryCategory?.name ?? form.category
+          : form.category;
+
+      return {
+        name: form.name.trim(),
+        description: form.description,
+        category: categoryText,
+        category_id: cleanCategoryIds[0] ?? null,
+        category_ids: cleanCategoryIds,
+        suitable_meal_type_ids: [...(form.suitable_meal_type_ids ?? [])],
+        default_servings: form.default_servings,
+        preparation_minutes: form.preparation_minutes,
+        cooking_minutes: form.cooking_minutes,
+        ingredients: form.ingredients
+          .filter(item => item.name.trim())
+          .map(item => ({
+            id: item.id,
+            name: item.name.trim(),
+            quantity: item.quantity,
+            unit: item.unit.trim(),
+            pantry_item_id: item.pantry_item_id ?? null,
+            pantry_link_mode: item.pantry_link_mode ?? 'auto',
+          })),
+        steps: form.steps
+          .map(item => item.instruction.trim())
+          .filter(Boolean)
+      };
+    };
 
     const newRecipe = ref<RecipeDraft>({
       name: '',
       description: '',
       category: '',
+      category_ids: [],
       suitable_meal_type_ids: [],
       default_servings: 4,
       preparation_minutes: 0,
       cooking_minutes: 0,
-      ingredients: [{ name: '', quantity: null, unit: '' }],
+      ingredients: [{ name: '', quantity: null, unit: '', pantry_item_id: null, pantry_link_mode: 'auto' }],
       steps: [{ instruction: '' }]
     });
 
@@ -1710,12 +1856,29 @@ export default defineComponent({
     };
 
     const categoryLabelForCard = (
-      category: string | null | undefined
+      recipeOrCategory: Recipe | string | null | undefined
     ): string | null => {
-      const groupKey = getRecipeCategoryGroupKey(category);
+      if (recipeOrCategory && typeof recipeOrCategory === 'object') {
+        const records = getRecipeCategoryRecords(
+          recipeOrCategory,
+          recipeCategoriesById.value,
+        );
+        if (records.length > 0) {
+          return records.map(cat => cat.name).join(', ');
+        }
+        const groupKey = getRecipeCategoryGroupKey(recipeOrCategory.category);
+        if (groupKey === 'none') return null;
+        return getRecipeCategoryDisplayLabel(recipeOrCategory.category);
+      }
+      const groupKey = getRecipeCategoryGroupKey(recipeOrCategory);
       if (groupKey === 'none') return null;
-      return getRecipeCategoryDisplayLabel(category);
+      return getRecipeCategoryDisplayLabel(recipeOrCategory);
     };
+
+    const recipeCategorySearchTerms = (recipe: Recipe): string[] =>
+      getRecipeCategoryRecords(recipe, recipeCategoriesById.value).map(
+        cat => cat.name,
+      );
 
     const filteredArchivedRecipes = computed(() => {
       const query = normalizeFilterText(searchQuery.value);
@@ -1726,6 +1889,7 @@ export default defineComponent({
               recipe.description ?? '',
               recipe.category ?? '',
               getRecipeCategoryDisplayLabel(recipe.category),
+              ...recipeCategorySearchTerms(recipe),
             ];
             return fields.some(value =>
               normalizeFilterText(value).includes(query),
@@ -1746,6 +1910,7 @@ export default defineComponent({
               recipe.name,
               recipe.category ?? '',
               getRecipeCategoryDisplayLabel(recipe.category),
+              ...recipeCategorySearchTerms(recipe),
             ];
             return fields.some(value =>
               normalizeFilterText(value).includes(query),
@@ -1768,10 +1933,12 @@ export default defineComponent({
 
       // Die Kategorie bleibt ebenfalls ein echter Filter.
       if (selectedCategoryFilter.value) {
-        result = result.filter(
-          recipe =>
-            getRecipeCategoryGroupKey(recipe.category) ===
-            selectedCategoryFilter.value
+        result = result.filter(recipe =>
+          recipeMatchesCategoryFilter(
+            recipe,
+            selectedCategoryFilter.value,
+            recipeCategoriesById.value,
+          ),
         );
       }
 
@@ -1792,6 +1959,7 @@ export default defineComponent({
             recipe.description ?? '',
             recipe.category ?? '',
             getRecipeCategoryDisplayLabel(recipe.category),
+            ...recipeCategorySearchTerms(recipe),
           ];
 
           const matchesRecipeFields = recipeFields.some(
@@ -1822,6 +1990,20 @@ export default defineComponent({
       );
 
       switch (recipeSortMode.value) {
+        case 'category':
+          return [...familySorted].sort(
+            (left, right) =>
+              getRecipePrimaryCategorySortLabel(
+                left,
+                recipeCategoriesById.value,
+              ).localeCompare(
+                getRecipePrimaryCategorySortLabel(
+                  right,
+                  recipeCategoriesById.value,
+                ),
+                'de-DE',
+              ) || left.name.localeCompare(right.name, 'de-DE'),
+          );
         case 'lastCooked':
           return sortRecipesByLastCooked(
             familySorted,
@@ -1844,6 +2026,10 @@ export default defineComponent({
     });
 
     const categoryFilterLabel = (key: string): string => {
+      const cat = recipeCategoriesById.value.get(key);
+      if (cat) {
+        return cat.archived_at ? `${cat.name} (archiviert)` : cat.name;
+      }
       const labels: Record<string, string> = {
         main: 'Hauptgericht',
         soups: 'Suppe / Vorspeise',
@@ -1891,7 +2077,7 @@ export default defineComponent({
     );
 
     // Bei Zutaten-Auswahl, Familienfilter oder expliziter Sortierung gibt es eine gemeinsame Liste.
-    // Ohne diese Filter bleibt die bisherige Kategorie-Gruppierung bestehen.
+    // Ohne diese Filter bleibt die Kategorie-Gruppierung dynamisch erhalten.
     const recipeCategoryGroups = computed((): {
       key: string;
       title: string;
@@ -1912,6 +2098,7 @@ export default defineComponent({
 
       if (recipeSortMode.value !== 'default') {
         const sortTitles: Record<Exclude<RecipeSortMode, 'default'>, string> = {
+          category: 'Nach Kategorie (A–Z)',
           lastCooked: 'Zuletzt gekocht',
           name: 'Alphabetisch (A–Z)',
           favorites: 'Favoriten zuerst',
@@ -1921,6 +2108,66 @@ export default defineComponent({
           title: sortTitles[recipeSortMode.value],
           recipes: filteredRecipes.value,
         }];
+      }
+
+      if (recipeCategoryRecords.value.length > 0) {
+        const grouped = new Map<string, Recipe[]>();
+        const uncategorized: Recipe[] = [];
+        const unmatchedOther: Recipe[] = [];
+
+        for (const recipe of filteredRecipes.value) {
+          const assignedIds = getRecipeAssignedCategoryIds(
+            recipe,
+            recipeCategoriesById.value,
+          );
+          const primaryId =
+            selectedCategoryFilter.value &&
+            assignedIds.includes(selectedCategoryFilter.value) &&
+            recipeCategoriesById.value.has(selectedCategoryFilter.value)
+              ? selectedCategoryFilter.value
+              : assignedIds.find(id => recipeCategoriesById.value.has(id));
+
+          if (primaryId) {
+            const list = grouped.get(primaryId) ?? [];
+            list.push(recipe);
+            grouped.set(primaryId, list);
+          } else if (getRecipeCategoryGroupKey(recipe.category) === 'other') {
+            unmatchedOther.push(recipe);
+          } else {
+            uncategorized.push(recipe);
+          }
+        }
+
+        const groups: { key: string; title: string; recipes: Recipe[] }[] = [];
+        const sortedCats = [
+          ...recipeCategoryRecords.value.filter(c => c.archived_at === null),
+          ...recipeCategoryRecords.value.filter(c => c.archived_at !== null),
+        ];
+        for (const cat of sortedCats) {
+          const list = grouped.get(cat.id);
+          if (list && list.length > 0) {
+            groups.push({
+              key: cat.id,
+              title: cat.archived_at ? `${cat.name} (archiviert)` : cat.name,
+              recipes: list,
+            });
+          }
+        }
+        if (uncategorized.length > 0) {
+          groups.push({
+            key: 'none',
+            title: 'Ohne Kategorie',
+            recipes: uncategorized,
+          });
+        }
+        if (unmatchedOther.length > 0) {
+          groups.push({
+            key: 'other',
+            title: 'Weitere Rezepte',
+            recipes: unmatchedOther,
+          });
+        }
+        return groups;
       }
 
       const definitions = [
@@ -2324,7 +2571,6 @@ export default defineComponent({
       const picker = weeklyRecipePicker.value;
       if (!picker) return [];
       const found = findMealAndSlotById(picker.mealSlotId);
-      const preferredCategory = found?.slot.preferred_category_key ?? 'any';
       const filterMode = weeklyPickerCategoryFilter.value;
 
       let list = recipes.value.filter(recipe =>
@@ -2332,18 +2578,34 @@ export default defineComponent({
       );
 
       if (filterMode === 'slot') {
-        if (preferredCategory !== 'any') {
-          list = list.filter(
-            recipe => getShuffleCategory(recipe.category) === preferredCategory,
+        if (found?.slot) {
+          list = list.filter(recipe =>
+            recipeMatchesShuffleSlot(
+              recipe,
+              found.slot,
+              recipeCategoriesById.value,
+            ),
           );
         }
       } else if (filterMode === 'none') {
-        list = list.filter(
-          recipe => getRecipeCategoryGroupKey(recipe.category) === 'none',
+        list = list.filter(recipe =>
+          recipeMatchesCategoryFilter(
+            recipe,
+            'none',
+            recipeCategoriesById.value,
+          ),
         );
       } else if (filterMode === 'other') {
         list = list.filter(
           recipe => getRecipeCategoryGroupKey(recipe.category) === 'other',
+        );
+      } else if (filterMode !== 'all') {
+        list = list.filter(recipe =>
+          recipeMatchesCategoryFilter(
+            recipe,
+            filterMode,
+            recipeCategoriesById.value,
+          ),
         );
       }
 
@@ -2355,6 +2617,7 @@ export default defineComponent({
             recipe.description ?? '',
             recipe.category ?? '',
             getRecipeCategoryDisplayLabel(recipe.category),
+            ...recipeCategorySearchTerms(recipe),
           ];
           return fields.some(value =>
             normalizeFilterText(value).includes(query),
@@ -2494,6 +2757,8 @@ export default defineComponent({
           name: recipe.name,
           description: recipe.description,
           category: recipe.category,
+          category_id: recipe.category_id ?? null,
+          category_ids: [...(recipe.category_ids ?? [])],
           suitable_meal_type_ids: [...(recipe.suitable_meal_type_ids ?? [])],
           default_servings: originalServings.value,
           preparation_minutes: recipe.preparation_minutes,
@@ -2672,7 +2937,11 @@ export default defineComponent({
     };
 
     // Open recipe detail
-    const openRecipe = async (recipe: Recipe, initialServings?: number) => {
+    const openRecipe = async (
+      recipe: Recipe,
+      initialServings?: number,
+      plannedContext?: { plannedItemId: string | null; mealLabel: string } | null,
+    ) => {
       error.value = null;
       selectedRecipePreferencesError.value = null;
       detailExportNotice.value = null;
@@ -2680,6 +2949,25 @@ export default defineComponent({
       showRecipeShareDialog.value = false;
       recipeSharePassword.value = '';
       recipeShareError.value = null;
+
+      let resolvedPlannedContext = plannedContext ?? null;
+      if (!resolvedPlannedContext && weeklyRecipePicker.value && weeklyPlan.value) {
+        const picker = weeklyRecipePicker.value;
+        const day = weeklyPlan.value.days.find(d => d.plan_date === picker.planDate);
+        const existingItem = day ? getWeeklyPlanItem(day, picker.mealSlotId) : undefined;
+        if (existingItem && existingItem.status === 'planned' && existingItem.recipe_id === recipe.id) {
+          const foundMeal = findMealAndSlotById(existingItem.meal_slot_id);
+          const mealLabel = foundMeal
+            ? `${foundMeal.meal.name} · ${foundMeal.slot.name}`
+            : resolveLegacySlotLabel(existingItem.slot);
+          resolvedPlannedContext = {
+            plannedItemId: existingItem.id,
+            mealLabel,
+          };
+        }
+      }
+      selectedRecipePlannedContext.value = resolvedPlannedContext;
+
       try {
         const fullRecipe = await repository.getById(recipe.id);
         if (!fullRecipe) {
@@ -2768,6 +3056,7 @@ export default defineComponent({
     const closeDetail = () => {
       selectedRecipe.value = null;
       selectedRecipePhotoPreview.value = null;
+      selectedRecipePlannedContext.value = null;
       selectedRecipePreferences.value = {};
       selectedRecipePreferencesError.value = null;
       detailExportNotice.value = null;
@@ -2789,7 +3078,7 @@ export default defineComponent({
       try {
         const pdfBytes = await generateRecipePdf(recipe, {
           servings: effectiveTargetServings.value,
-          categoryLabel: categoryLabelForCard(recipe.category),
+          categoryLabel: categoryLabelForCard(recipe),
           photoDataUrl: selectedRecipePhotoPreview.value,
         });
         const filename = sanitizeExportFilename(recipe.name, '.pdf');
@@ -3129,16 +3418,18 @@ export default defineComponent({
       if (familyMembers.value.length === 0) {
         void loadFamilyMembers();
       }
+      void loadPantryCatalog();
 
       newRecipe.value = {
         name: '',
         description: '',
         category: '',
+        category_ids: [],
         suitable_meal_type_ids: [],
         default_servings: 4,
         preparation_minutes: 0,
         cooking_minutes: 0,
-        ingredients: [{ name: '', quantity: null, unit: '' }],
+        ingredients: [{ name: '', quantity: null, unit: '', pantry_item_id: null, pantry_link_mode: 'auto' }],
         steps: [{ instruction: '' }]
       };
 
@@ -3170,11 +3461,12 @@ export default defineComponent({
         name: '',
         description: '',
         category: '',
+        category_ids: [],
         suitable_meal_type_ids: [],
         default_servings: 4,
         preparation_minutes: 0,
         cooking_minutes: 0,
-        ingredients: [{ name: '', quantity: null, unit: '' }],
+        ingredients: [{ name: '', quantity: null, unit: '', pantry_item_id: null, pantry_link_mode: 'auto' }],
         steps: [{ instruction: '' }]
       };
     };
@@ -3204,7 +3496,9 @@ export default defineComponent({
       activeForm().ingredients.push({
         name: '',
         quantity: null,
-        unit: ''
+        unit: '',
+        pantry_item_id: null,
+        pantry_link_mode: 'auto',
       });
     };
 
@@ -3226,6 +3520,8 @@ export default defineComponent({
         name: item.name,
         quantity: item.quantity,
         unit: item.unit,
+        pantry_item_id: item.pantry_item_id ?? null,
+        pantry_link_mode: item.pantry_link_mode ?? ('auto' as const),
       }));
 
       if (applyMode === 'replace') {
@@ -3492,14 +3788,22 @@ export default defineComponent({
       editingPhotoPreview.value = null;
       editingPhotoChanged.value = false;
       photoError.value = null;
+      void loadPantryCatalog();
 
       editingRecipe.value = {
         ...recipe,
+        category_ids: getRecipeAssignedCategoryIds(
+          recipe,
+          recipeCategoriesById.value,
+        ),
         suitable_meal_type_ids: [...(recipe.suitable_meal_type_ids ?? [])],
         ingredients: recipe.ingredients.map(i => ({
+          id: i.id,
           name: i.name,
           quantity: i.quantity,
-          unit: i.unit
+          unit: i.unit,
+          pantry_item_id: i.pantry_item_id ?? null,
+          pantry_link_mode: i.pantry_link_mode ?? 'auto',
         })),
         steps: recipe.steps.map(instruction => ({ instruction }))
       };
@@ -4049,8 +4353,43 @@ export default defineComponent({
       currentView.value = 'backup';
     };
 
+    const loadPantryCatalog = async (): Promise<void> => {
+      try {
+        const [items, locs] = await Promise.all([
+          pantryRepository.getAllItems(),
+          pantryRepository.getAllLocations(),
+        ]);
+        pantryCatalog.value = items;
+        storageLocationsCatalog.value = locs;
+      } catch {
+        // DB evtl. noch nicht bereit
+      }
+    };
+
+    const loadPantryCookingSettings = async (): Promise<void> => {
+      try {
+        pantryCookingSettings.value =
+          await cookingConsumptionService.getSettings();
+      } catch {
+        // Fallback beibehalten
+      }
+    };
+
+    const updatePantryCookingSettings = async (
+      next: PantryCookingDeductionSettings,
+    ): Promise<void> => {
+      pantryCookingSettings.value =
+        await cookingConsumptionService.saveSettings(next);
+    };
+
+    const confirmEnablePantryCooking = async (): Promise<void> => {
+      pantryCookingSettings.value =
+        await cookingConsumptionService.confirmAndEnable();
+    };
+
     const openDisplaySettingsView = (): void => {
       currentView.value = 'settings';
+      void loadPantryCookingSettings();
     };
 
     const openDevicesView = (): void => {
@@ -4125,10 +4464,501 @@ export default defineComponent({
       void openRecipeById(recipeId);
     };
 
+    // Interaktiver Kochmodus: Wake-Lock, Persistenz & Abschluss.
+    const cookingModeResumeStepLabel = computed(() => {
+      const session = activeCookingSession.value;
+      if (!session) return '';
+      const total = cookingModeRecipe.value?.steps.filter(s => s.trim()).length ?? 0;
+      if (total > 0) {
+        const step = Math.min(session.currentStepIndex + 1, total);
+        return `Schritt ${step} von ${total} · ${session.servings} Portionen`;
+      }
+      return `${session.servings} Portionen`;
+    });
+
+    const syncWakeLockState = async (): Promise<void> => {
+      const hiddenInBrowser =
+        typeof document !== 'undefined' && document.visibilityState === 'hidden';
+      const shouldKeepOn =
+        cookingModeOpen.value &&
+        activeCookingSession.value?.status === 'active' &&
+        !hiddenInBrowser;
+      const result = await CookingWakeLockBridge.setKeepScreenOn(shouldKeepOn);
+      cookingModeWakeLockActive.value = result.active;
+    };
+
+    watch(
+      [cookingModeOpen, () => activeCookingSession.value?.status],
+      () => {
+        void syncWakeLockState();
+      },
+      { immediate: true },
+    );
+
+    const handleVisibilityWakeSync = (): void => {
+      void syncWakeLockState();
+    };
+
+    const loadCookingModeRecipeAssets = async (
+      recipeId: string,
+      photoMediaId: string | null,
+    ): Promise<Recipe | null> => {
+      const loaded = await repository.getById(recipeId).catch(() => null);
+      const fallback =
+        recipes.value.find(r => r.id === recipeId) ??
+        archivedRecipes.value.find(r => r.id === recipeId) ??
+        null;
+      const resolved = loaded ?? fallback;
+      if (!resolved) {
+        return null;
+      }
+
+      cookingModeRecipe.value = resolved;
+      cookingModeRecipePhotoPreview.value = null;
+      if (resolved.main_photo_id) {
+        cookingModeRecipePhotoPreview.value = await photoService
+          .loadPhotoAsDataUrl(resolved.main_photo_id)
+          .catch(() => null);
+      }
+
+      if (photoMediaId) {
+        cookingModePhotoPreview.value = await photoService
+          .loadPhotoAsDataUrl(photoMediaId)
+          .catch(() => null);
+      } else {
+        cookingModePhotoPreview.value = null;
+      }
+
+      return resolved;
+    };
+
+    const clearCookingModeTempAssets = async (): Promise<void> => {
+      const staged = cookingModePhotoAsset.value;
+      const sessionPhotoId = activeCookingSession.value?.photoMediaId ?? null;
+      cookingModePhotoAsset.value = null;
+      cookingModePhotoPreview.value = null;
+      const idsToClean = new Set<string>();
+      if (staged?.mediaId) idsToClean.add(staged.mediaId);
+      if (sessionPhotoId) idsToClean.add(sessionPhotoId);
+      for (const mediaId of idsToClean) {
+        await photoService.deletePhoto(mediaId).catch(() => {});
+      }
+    };
+
+    const restoreSavedCookingSession = async (): Promise<void> => {
+      try {
+        const saved = await cookingModeService.loadSession();
+        if (!saved) {
+          activeCookingSession.value = null;
+          cookingModeRecipe.value = null;
+          cookingModeRecipePhotoPreview.value = null;
+          cookingModeOpen.value = false;
+          return;
+        }
+
+        const [resolved] = await Promise.all([
+          loadCookingModeRecipeAssets(saved.recipeId, saved.photoMediaId),
+          loadPantryCatalog(),
+          loadPantryCookingSettings(),
+          familyMembers.value.length === 0 ? loadFamilyMembers() : Promise.resolve(),
+        ]);
+
+        if (!resolved) {
+          await cookingModeService.clearSession();
+          activeCookingSession.value = null;
+          cookingModeRecipe.value = null;
+          cookingModeRecipePhotoPreview.value = null;
+          cookingModeOpen.value = false;
+          return;
+        }
+
+        activeCookingSession.value = saved;
+        cookingModeError.value = null;
+        if (saved.status === 'active') {
+          cookingModeOpen.value = true;
+        }
+      } catch (err) {
+        console.warn('Gespeicherter Kochmodus konnte nicht wiederhergestellt werden:', err);
+      }
+    };
+
+    const persistCookingModeSession = (session: CookingModeSession): void => {
+      activeCookingSession.value = session;
+      void cookingModeService
+        .saveSession(session)
+        .then(normalized => {
+          if (activeCookingSession.value?.startedAt === normalized.startedAt) {
+            activeCookingSession.value = normalized;
+          }
+        })
+        .catch(err => {
+          console.warn('Kochmodus-Fortschritt konnte nicht gespeichert werden:', err);
+        });
+    };
+
+    const startCookingModeForRecipe = async (recipe: Recipe): Promise<void> => {
+      if (cookingModeBusy.value) return;
+      cookingModeError.value = null;
+
+      const plannedCtx =
+        selectedRecipe.value?.id === recipe.id
+          ? selectedRecipePlannedContext.value
+          : null;
+      const requestedServings =
+        selectedRecipe.value?.id === recipe.id
+          ? effectiveTargetServings.value || recipe.default_servings || 4
+          : recipe.default_servings || 4;
+
+      await clearCookingModeTempAssets();
+      closeDetail();
+
+      await Promise.all([
+        loadPantryCatalog(),
+        loadPantryCookingSettings(),
+        familyMembers.value.length === 0 ? loadFamilyMembers() : Promise.resolve(),
+      ]);
+
+      const resolved = await loadCookingModeRecipeAssets(recipe.id, null);
+      if (!resolved) {
+        error.value = 'Das Rezept konnte für den Kochmodus nicht geladen werden.';
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const newSession: CookingModeSession = {
+        version: 1,
+        recipeId: resolved.id,
+        recipeName: resolved.name,
+        plannedItemId: plannedCtx?.plannedItemId ?? null,
+        mealLabel: plannedCtx?.mealLabel ?? '',
+        servings: clampServings(requestedServings, resolved.default_servings || 4),
+        currentStepIndex: 0,
+        completedStepIndices: [],
+        status: 'active',
+        stage: 'steps',
+        note: '',
+        cookedByMemberId: null,
+        photoMediaId: null,
+        startedAt: now,
+        updatedAt: now,
+      };
+
+      const saved = await cookingModeService.saveSession(newSession);
+      activeCookingSession.value = saved;
+      cookingModeOpen.value = true;
+      void refreshTimerSummary();
+    };
+
+    const restartCookingModeForRecipe = async (recipe: Recipe): Promise<void> => {
+      await startCookingModeForRecipe(recipe);
+    };
+
+    const restartActiveCookingMode = async (): Promise<void> => {
+      if (!activeCookingSession.value || cookingModeBusy.value) return;
+      await clearCookingModeTempAssets();
+      const now = new Date().toISOString();
+      const restarted: CookingModeSession = {
+        ...activeCookingSession.value,
+        currentStepIndex: 0,
+        completedStepIndices: [],
+        status: 'active',
+        stage: 'steps',
+        photoMediaId: null,
+        updatedAt: now,
+      };
+      persistCookingModeSession(restarted);
+    };
+
+    const resumeCookingMode = async (): Promise<void> => {
+      const session = activeCookingSession.value;
+      if (!session) return;
+      cookingModeError.value = null;
+
+      if (!cookingModeRecipe.value || cookingModeRecipe.value.id !== session.recipeId) {
+        const resolved = await loadCookingModeRecipeAssets(
+          session.recipeId,
+          session.photoMediaId,
+        );
+        if (!resolved) {
+          await cookingModeService.clearSession();
+          activeCookingSession.value = null;
+          cookingModeOpen.value = false;
+          error.value = 'Das zugehörige Rezept ist nicht mehr vorhanden.';
+          return;
+        }
+      }
+
+      await Promise.all([
+        loadPantryCatalog(),
+        loadPantryCookingSettings(),
+        familyMembers.value.length === 0 ? loadFamilyMembers() : Promise.resolve(),
+      ]);
+
+      closeDetail();
+      const activeNext: CookingModeSession = {
+        ...session,
+        status: 'active',
+        updatedAt: new Date().toISOString(),
+      };
+      persistCookingModeSession(activeNext);
+      cookingModeOpen.value = true;
+      void refreshTimerSummary();
+    };
+
+    const updateCookingModeSession = (next: CookingModeSession): void => {
+      persistCookingModeSession(next);
+    };
+
+    const pauseCookingMode = (): void => {
+      if (!activeCookingSession.value) return;
+      persistCookingModeSession({
+        ...activeCookingSession.value,
+        status: 'paused',
+        updatedAt: new Date().toISOString(),
+      });
+    };
+
+    const exitCookingModeLater = (): void => {
+      if (activeCookingSession.value) {
+        persistCookingModeSession({
+          ...activeCookingSession.value,
+          status: 'paused',
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      cookingModeOpen.value = false;
+    };
+
+    const abortCookingMode = async (): Promise<void> => {
+      if (cookingModeBusy.value) return;
+      await clearCookingModeTempAssets();
+      await cookingModeService.clearSession().catch(() => {});
+      activeCookingSession.value = null;
+      cookingModeRecipe.value = null;
+      cookingModeRecipePhotoPreview.value = null;
+      cookingModeError.value = null;
+      cookingModeOpen.value = false;
+    };
+
+    const pickCookingModePhoto = async (
+      sourceType: 'camera' | 'gallery',
+    ): Promise<void> => {
+      if (photoBusy.value || cookingModeBusy.value || !activeCookingSession.value) {
+        return;
+      }
+      photoBusy.value = true;
+      cookingModeError.value = null;
+      try {
+        const asset =
+          sourceType === 'camera'
+            ? await photoService.capturePhoto()
+            : await photoService.selectPhoto();
+        if (!asset) return;
+
+        const preview = await photoService.loadPhotoAsDataUrl(asset.mediaId);
+        await clearCookingModeTempAssets();
+        cookingModePhotoAsset.value = asset;
+        cookingModePhotoPreview.value = preview;
+        persistCookingModeSession({
+          ...activeCookingSession.value,
+          photoMediaId: asset.mediaId,
+          updatedAt: new Date().toISOString(),
+        });
+      } catch (err) {
+        cookingModeError.value =
+          'Kochfoto konnte nicht übernommen werden: ' +
+          getPhotoErrorMessage(err);
+      } finally {
+        photoBusy.value = false;
+      }
+    };
+
+    const clearCookingModePhoto = async (): Promise<void> => {
+      if (photoBusy.value || cookingModeBusy.value) return;
+      await clearCookingModeTempAssets();
+      if (activeCookingSession.value) {
+        persistCookingModeSession({
+          ...activeCookingSession.value,
+          photoMediaId: null,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    };
+
+    const completeCookingMode = async (
+      payload: CookingModeCompletePayload,
+    ): Promise<void> => {
+      const session = activeCookingSession.value;
+      const recipe = cookingModeRecipe.value;
+      if (!session || !recipe || cookingModeBusy.value || photoBusy.value) {
+        return;
+      }
+
+      cookingModeBusy.value = true;
+      cookingModeError.value = null;
+      weeklyError.value = null;
+
+      try {
+        const canDeduct =
+          payload.deductPantry &&
+          (pantryCookingSettings.value.confirmedAt !== null ||
+            payload.confirmEnableSettings);
+
+        const pantryDeductionOpt = canDeduct
+          ? {
+              enabled: true,
+              recipe,
+              mappings: payload.mappings,
+              confirmEnableSettings: payload.confirmEnableSettings,
+            }
+          : undefined;
+
+        const photoOption = cookingModePhotoAsset.value
+          ? { photoAsset: cookingModePhotoAsset.value }
+          : session.photoMediaId
+            ? { photoId: session.photoMediaId }
+            : {};
+
+        let eventId: string;
+        if (session.plannedItemId) {
+          try {
+            eventId = await cookingHistoryRepository.markPlannedItemCooked(
+              session.plannedItemId,
+              {
+                servings: payload.servings,
+                cookedByMemberId: payload.memberId,
+                note: payload.note,
+                ...photoOption,
+                pantryDeduction: pantryDeductionOpt,
+              },
+            );
+          } catch (plannedErr) {
+            const msg =
+              plannedErr instanceof Error ? plannedErr.message : String(plannedErr);
+            if (
+              msg.includes('nicht gefunden') ||
+              msg.includes('bereits als gekocht')
+            ) {
+              eventId = await cookingHistoryRepository.createManualEvent(
+                recipe.id,
+                {
+                  cookedAt: new Date().toISOString(),
+                  servings: payload.servings,
+                  cookedByMemberId: payload.memberId,
+                  note: payload.note,
+                  ...photoOption,
+                  pantryDeduction: pantryDeductionOpt,
+                },
+              );
+            } else {
+              throw plannedErr;
+            }
+          }
+        } else {
+          eventId = await cookingHistoryRepository.createManualEvent(
+            recipe.id,
+            {
+              cookedAt: new Date().toISOString(),
+              servings: payload.servings,
+              cookedByMemberId: payload.memberId,
+              note: payload.note,
+              ...photoOption,
+              pantryDeduction: pantryDeductionOpt,
+            },
+          );
+        }
+
+        // Nach erfolgreicher Übernahme verknüpfte Temp-Referenzen vor Clear zurücksetzen,
+        // damit das gespeicherte Kochfoto in der Kochhistorie erhalten bleibt.
+        cookingModePhotoAsset.value = null;
+        cookingModePhotoPreview.value = null;
+        await cookingModeService.clearSession();
+        activeCookingSession.value = null;
+        cookingModeRecipe.value = null;
+        cookingModeRecipePhotoPreview.value = null;
+        cookingModeOpen.value = false;
+
+        await loadPantryCookingSettings();
+        await loadPantryCatalog();
+        await pantryViewRef.value?.refreshData();
+        if (payload.mappings.some(m => m.persistToRecipe)) {
+          await loadRecipes();
+        }
+        await loadCookingHistory();
+        await refreshWeeklyPlan().catch(() => {});
+        void syncMealRemindersFromDatabase();
+        void refreshTimerSummary();
+
+        let feedback = `${recipe.name} wurde fertig gekocht und in der Kochhistorie gespeichert.`;
+        if (canDeduct) {
+          const summary = await cookingConsumptionService.getSummaryForEvent(eventId);
+          if (
+            summary.compactMessage &&
+            (pantryCookingSettings.value.showCompactSummary || summary.shortfallCount > 0)
+          ) {
+            feedback = `${feedback} ${summary.compactMessage}`;
+          }
+        }
+        weeklySuccess.value = feedback;
+      } catch (err) {
+        cookingModeError.value =
+          'Kochvorgang konnte nicht abgeschlossen werden: ' +
+          (err instanceof Error ? err.message : String(err));
+      } finally {
+        cookingModeBusy.value = false;
+      }
+    };
+
+    const loadRecipeCategories = async (): Promise<void> => {
+      try {
+        recipeCategoryRecords.value = await categoryRepository.listCategories({
+          includeArchived: true,
+        });
+        if (
+          selectedCategoryFilter.value &&
+          selectedCategoryFilter.value !== 'none' &&
+          selectedCategoryFilter.value !== 'other' &&
+          selectedCategoryFilter.value !== 'main' &&
+          selectedCategoryFilter.value !== 'soups' &&
+          selectedCategoryFilter.value !== 'sides' &&
+          !recipeCategoryRecords.value.some(
+            c => c.id === selectedCategoryFilter.value,
+          )
+        ) {
+          selectedCategoryFilter.value = '';
+        }
+      } catch (err) {
+        console.warn('Rezeptkategorien konnten nicht geladen werden:', err);
+      }
+    };
+
+    const openRecipeCategoryManageModal = (): void => {
+      showRecipeCategoryManageModal.value = true;
+    };
+
+    const handleRecipeCategoriesChanged = async (): Promise<void> => {
+      await loadRecipeCategories();
+      await loadMealConfig();
+      await loadRecipes();
+      if (selectedRecipe.value) {
+        const refreshed = await repository.getById(selectedRecipe.value.id).catch(() => null);
+        if (refreshed) {
+          selectedRecipe.value = refreshed;
+        }
+      }
+      if (weeklyPlan.value) {
+        await refreshWeeklyPlan().catch(() => {});
+      }
+      weeklyShuffleSessions.value = {};
+    };
+
     const openMoreSubView = (target: MoreTargetView): void => {
       switch (target) {
         case 'timers':
           openTimersView();
+          break;
+        case 'categories':
+          openRecipeCategoryManageModal();
           break;
         case 'family':
           openFamilyView();
@@ -4149,10 +4979,13 @@ export default defineComponent({
     };
 
     const handleSyncedDataRefresh = async (): Promise<void> => {
+      await loadRecipeCategories();
       await loadMealConfig();
       await loadRecipes();
       await loadFamilyMembers();
       await loadCookingHistory();
+      await loadPantryCatalog();
+      await loadPantryCookingSettings();
       await loadWeekTemplates();
       await loadWeeklyPlan(weeklyWeekStartDate.value || getCurrentLocalDateIso());
       await pantryViewRef.value?.refreshData();
@@ -4161,6 +4994,7 @@ export default defineComponent({
       timerRefreshToken.value += 1;
       void refreshTimerSummary();
       void syncMealRemindersFromDatabase();
+      void restoreSavedCookingSession();
       void syncEngine
         .getStatusSnapshot()
         .then(status => {
@@ -4171,10 +5005,13 @@ export default defineComponent({
 
     const handleBackupRestored = async (): Promise<void> => {
       await syncTracking.ensurePreSyncBaseline().catch(() => {});
+      await loadRecipeCategories();
       await loadMealConfig();
       await loadRecipes();
       await loadFamilyMembers();
       await loadCookingHistory();
+      await loadPantryCatalog();
+      await loadPantryCookingSettings();
       await loadWeekTemplates();
       weeklyWeekStartDate.value = getCurrentMondayIso();
       await loadWeeklyPlan(getCurrentLocalDateIso());
@@ -4184,6 +5021,7 @@ export default defineComponent({
       timerRefreshToken.value += 1;
       void refreshTimerSummary();
       void syncMealRemindersFromDatabase();
+      void restoreSavedCookingSession();
       void syncEngine
         .getStatusSnapshot()
         .then(status => {
@@ -4572,6 +5410,7 @@ export default defineComponent({
           {
             recentlyCookedRecipeIds,
             ignoreFamilyPreferences,
+            categoriesById: recipeCategoriesById.value,
           },
         ),
         familyMemberIds: [...memberIds],
@@ -4915,6 +5754,7 @@ export default defineComponent({
         {
           recentlyCookedRecipeIds: session.recentlyCookedRecipeIds,
           ignoreFamilyPreferences: session.ignoreFamilyPreferences,
+          categoriesById: recipeCategoriesById.value,
         },
       );
 
@@ -5086,6 +5926,10 @@ export default defineComponent({
       try {
         cookingHistory.value =
           await cookingHistoryRepository.getRecentHistory();
+        cookingConsumptionsByEventId.value =
+          await cookingConsumptionService
+            .getConsumptionsByEventIds(cookingHistory.value.map(e => e.id))
+            .catch(() => ({}));
         void loadCookingHistoryPhotos(cookingHistory.value);
         void refreshAllLatestCookedDates();
       } catch (err) {
@@ -5235,11 +6079,19 @@ export default defineComponent({
     const openManualHistoryForm = (): void => {
       cookingHistoryError.value = null;
       cookingHistorySuccess.value = null;
+      manualHistoryConfirmEnable.value = false;
+      manualHistoryMappings.value = {};
+      void loadPantryCatalog();
+      void loadPantryCookingSettings().then(() => {
+        manualHistoryDeductPantry.value = pantryCookingSettings.value.enabled;
+      });
+      manualHistoryDeductPantry.value = pantryCookingSettings.value.enabled;
       showManualHistoryForm.value = true;
     };
 
     const closeManualHistoryForm = (): void => {
       void clearManualHistoryPhoto();
+      manualHistoryMappings.value = {};
       showManualHistoryForm.value = false;
     };
 
@@ -5275,16 +6127,17 @@ export default defineComponent({
       manualHistoryServings.value = recipe
         ? String(recipe.default_servings)
         : '';
+      manualHistoryMappings.value = {};
     };
 
     const addManualCookingHistoryEntry = async (): Promise<void> => {
       if (cookingHistoryBusy.value) return;
 
-      const recipe = recipes.value.find(
+      const listRecipe = recipes.value.find(
         item => item.id === manualHistoryRecipeId.value
       );
 
-      if (!recipe) {
+      if (!listRecipe) {
         cookingHistoryError.value = 'Bitte wähle ein Rezept aus.';
         return;
       }
@@ -5317,20 +6170,48 @@ export default defineComponent({
       cookingHistorySuccess.value = null;
 
       try {
-        await cookingHistoryRepository.createManualEvent(recipe.id, {
+        const fullRecipe = (await repository.getById(listRecipe.id)) ?? listRecipe;
+        const canDeduct =
+          manualHistoryDeductPantry.value &&
+          (pantryCookingSettings.value.confirmedAt !== null ||
+            manualHistoryConfirmEnable.value);
+        const mappingList = Object.values(manualHistoryMappings.value);
+
+        const eventId = await cookingHistoryRepository.createManualEvent(fullRecipe.id, {
           cookedAt: manualHistoryCookedAt.value,
           servings,
           cookedByMemberId: manualHistoryCookedByMemberId.value || null,
+          note: manualHistoryNote.value,
           photoAsset: manualHistoryPhotoAsset.value,
+          pantryDeduction: canDeduct
+            ? {
+                enabled: true,
+                recipe: fullRecipe,
+                mappings: mappingList,
+                confirmEnableSettings: manualHistoryConfirmEnable.value,
+              }
+            : undefined,
         });
 
-        cookingHistory.value =
-          await cookingHistoryRepository.getRecentHistory();
-        void loadCookingHistoryPhotos(cookingHistory.value);
-        void refreshAllLatestCookedDates();
+        await loadPantryCookingSettings();
+        await loadPantryCatalog();
+        await pantryViewRef.value?.refreshData();
+        if (mappingList.some(m => m.persistToRecipe)) {
+          await loadRecipes();
+        }
+        await loadCookingHistory();
 
-        cookingHistorySuccess.value =
-          `${recipe.name} wurde in der Kochhistorie gespeichert.`;
+        let successText = `${fullRecipe.name} wurde in der Kochhistorie gespeichert.`;
+        if (canDeduct) {
+          const summary = await cookingConsumptionService.getSummaryForEvent(eventId);
+          if (
+            summary.compactMessage &&
+            (pantryCookingSettings.value.showCompactSummary || summary.shortfallCount > 0)
+          ) {
+            successText = `${successText} ${summary.compactMessage}`;
+          }
+        }
+        cookingHistorySuccess.value = successText;
 
         const savedDate = manualHistoryCookedAt.value.slice(0, 10);
         historyCalendarMonth.value = savedDate.slice(0, 7);
@@ -5343,8 +6224,11 @@ export default defineComponent({
         manualHistoryCookedAt.value = `${getCurrentLocalDateIso()}T12:00`;
         manualHistoryServings.value = '';
         manualHistoryCookedByMemberId.value = '';
+        manualHistoryNote.value = '';
         manualHistoryPhotoAsset.value = null;
         manualHistoryPhotoPreview.value = null;
+        manualHistoryMappings.value = {};
+        manualHistoryConfirmEnable.value = false;
       } catch (err) {
         cookingHistoryError.value =
           'Der Historieneintrag konnte nicht gespeichert werden: ' +
@@ -5377,6 +6261,7 @@ export default defineComponent({
         entry.servings === null ? '' : String(entry.servings);
       historyEditCookedByMemberId.value =
         entry.cooked_by_member_id ?? '';
+      historyEditNote.value = entry.note ?? '';
       historyEditPhotoAsset.value = null;
       historyEditPhotoChanged.value = false;
       historyEditPhotoPreview.value = entry.photo_id
@@ -5452,6 +6337,7 @@ export default defineComponent({
       historyEditCookedAt.value = '';
       historyEditServings.value = '';
       historyEditCookedByMemberId.value = '';
+      historyEditNote.value = '';
       historyEditPhotoAsset.value = null;
       historyEditPhotoPreview.value = null;
       historyEditPhotoChanged.value = false;
@@ -5506,6 +6392,7 @@ export default defineComponent({
             servings,
             cookedByMemberId:
               historyEditCookedByMemberId.value || null,
+            note: historyEditNote.value,
             ...(photoChanged
               ? historyEditPhotoAsset.value
                 ? { photoAsset: historyEditPhotoAsset.value }
@@ -5562,24 +6449,26 @@ export default defineComponent({
       cookingHistorySuccess.value = null;
 
       try {
-        const deleted =
-          await cookingHistoryRepository.deleteUnlinkedEvent(entry.id);
+        const deleteResult =
+          await cookingHistoryRepository.deleteUnlinkedEventDetailed(entry.id);
 
-        if (!deleted) {
+        if (!deleteResult.deleted) {
           cookingHistorySuccess.value =
             'Der Eintrag war bereits nicht mehr vorhanden.';
         } else {
-          cookingHistorySuccess.value = 'Historieneintrag wurde gelöscht.';
+          cookingHistorySuccess.value =
+            deleteResult.restoredItemNames.length > 0
+              ? `Historieneintrag wurde gelöscht. Vorrat wieder gutgeschrieben: ${deleteResult.restoredItemNames.join(', ')}.`
+              : 'Historieneintrag wurde gelöscht.';
           if (entry.photo_id) {
             await cleanupDetachedPhoto(entry.photo_id).catch(() => {});
           }
         }
 
         historyDeleteTargetId.value = null;
-        cookingHistory.value =
-          await cookingHistoryRepository.getRecentHistory();
-        void loadCookingHistoryPhotos(cookingHistory.value);
-        void refreshAllLatestCookedDates();
+        await loadPantryCatalog();
+        await pantryViewRef.value?.refreshData();
+        await loadCookingHistory();
       } catch (err) {
         cookingHistoryError.value =
           'Der Historieneintrag konnte nicht gelöscht werden: ' +
@@ -5614,7 +6503,15 @@ export default defineComponent({
         return;
       }
 
-      await openRecipe(recipe, item.servings);
+      const foundMeal = findMealAndSlotById(item.meal_slot_id);
+      const mealLabel = foundMeal
+        ? `${foundMeal.meal.name} · ${foundMeal.slot.name}`
+        : resolveLegacySlotLabel(item.slot);
+
+      await openRecipe(recipe, item.servings, {
+        plannedItemId: item.status === 'planned' ? item.id : null,
+        mealLabel,
+      });
     };
 
     const loadWeekTemplates = async (): Promise<void> => {
@@ -6227,13 +7124,12 @@ export default defineComponent({
       if (weeklyBusy.value || photoBusy.value) return;
       void clearMarkCookedPhoto();
       markCookedDialogTarget.value = null;
-      markCookedMemberId.value = '';
     };
 
-    const markWeeklyPlanItemCooked = (
+    const markWeeklyPlanItemCooked = async (
       day: WeeklyPlanDay,
       mealSlotId: string,
-    ): void => {
+    ): Promise<void> => {
       if (weeklyBusy.value) return;
 
       const item = getWeeklyPlanItem(day, mealSlotId);
@@ -6245,19 +7141,65 @@ export default defineComponent({
 
       weeklyError.value = null;
       weeklySuccess.value = null;
-      markCookedMemberId.value = '';
       markCookedPhotoAsset.value = null;
       markCookedPhotoPreview.value = null;
+
+      await Promise.all([loadPantryCatalog(), loadPantryCookingSettings()]);
+      const resolvedRecipe =
+        (await repository.getById(item.recipe_id)) ??
+        recipes.value.find(r => r.id === item.recipe_id) ??
+        archivedRecipes.value.find(r => r.id === item.recipe_id);
+
+      if (!resolvedRecipe) {
+        weeklyError.value = 'Das zugehörige Rezept konnte nicht geladen werden.';
+        return;
+      }
+
+      const foundMeal = findMealAndSlotById(item.meal_slot_id);
+      const mealLabel = foundMeal
+        ? `${foundMeal.meal.name} · ${foundMeal.slot.name}`
+        : resolveLegacySlotLabel(item.slot);
+
       markCookedDialogTarget.value = {
-        day,
-        mealSlotId,
+        mode: 'planned',
         itemId: item.id,
-        recipeName: recipeNameForId(item.recipe_id),
+        recipe: resolvedRecipe,
+        recipeName: resolvedRecipe.name || recipeNameForId(item.recipe_id),
         servings: item.servings,
+        mealLabel,
       };
     };
 
-    const confirmMarkCookedDialog = async (): Promise<void> => {
+    const openCookConfirmForRecipe = async (recipe: Recipe): Promise<void> => {
+      if (weeklyBusy.value) return;
+      if (familyMembers.value.length === 0) {
+        void loadFamilyMembers();
+      }
+      weeklyError.value = null;
+      weeklySuccess.value = null;
+      detailExportNotice.value = null;
+      markCookedPhotoAsset.value = null;
+      markCookedPhotoPreview.value = null;
+
+      await Promise.all([loadPantryCatalog(), loadPantryCookingSettings()]);
+      const fullRecipe = (await repository.getById(recipe.id)) ?? recipe;
+      const initialServings =
+        selectedRecipe.value?.id === fullRecipe.id
+          ? effectiveTargetServings.value || fullRecipe.default_servings || 4
+          : fullRecipe.default_servings || 4;
+
+      markCookedDialogTarget.value = {
+        mode: 'direct',
+        itemId: null,
+        recipe: fullRecipe,
+        recipeName: fullRecipe.name,
+        servings: initialServings,
+      };
+    };
+
+    const confirmMarkCookedDialog = async (
+      payload: CookConfirmPayload,
+    ): Promise<void> => {
       const target = markCookedDialogTarget.value;
       if (!target || weeklyBusy.value || photoBusy.value) return;
 
@@ -6266,25 +7208,82 @@ export default defineComponent({
       weeklySuccess.value = null;
 
       try {
-        await cookingHistoryRepository.markPlannedItemCooked(target.itemId, {
-          servings: target.servings,
-          cookedByMemberId: markCookedMemberId.value || null,
-          photoAsset: markCookedPhotoAsset.value,
-        });
+        const canDeduct =
+          payload.deductPantry &&
+          (pantryCookingSettings.value.confirmedAt !== null ||
+            payload.confirmEnableSettings);
 
+        const pantryDeductionOpt = canDeduct
+          ? {
+              enabled: true,
+              recipe: target.recipe,
+              mappings: payload.mappings,
+              confirmEnableSettings: payload.confirmEnableSettings,
+            }
+          : undefined;
+
+        let eventId: string;
+        if (target.mode === 'planned' && target.itemId) {
+          eventId = await cookingHistoryRepository.markPlannedItemCooked(
+            target.itemId,
+            {
+              servings: payload.servings,
+              cookedByMemberId: payload.memberId,
+              photoAsset: markCookedPhotoAsset.value,
+              pantryDeduction: pantryDeductionOpt,
+            },
+          );
+        } else {
+          eventId = await cookingHistoryRepository.createManualEvent(
+            target.recipe.id,
+            {
+              cookedAt: new Date().toISOString(),
+              servings: payload.servings,
+              cookedByMemberId: payload.memberId,
+              photoAsset: markCookedPhotoAsset.value,
+              pantryDeduction: pantryDeductionOpt,
+            },
+          );
+        }
+
+        const wasDirectMode = target.mode === 'direct';
         markCookedDialogTarget.value = null;
-        markCookedMemberId.value = '';
         markCookedPhotoAsset.value = null;
         markCookedPhotoPreview.value = null;
 
-        void loadCookingHistory();
-        void refreshAllLatestCookedDates();
+        await loadPantryCookingSettings();
+        await loadPantryCatalog();
+        await pantryViewRef.value?.refreshData();
+        if (payload.mappings.some(m => m.persistToRecipe)) {
+          await loadRecipes();
+          if (selectedRecipe.value?.id === target.recipe.id) {
+            const refreshedRecipe = await repository.getById(target.recipe.id);
+            if (refreshedRecipe) {
+              selectedRecipe.value = refreshedRecipe;
+            }
+          }
+        }
+        await loadCookingHistory();
         void syncMealRemindersFromDatabase();
+
+        let feedback = `${target.recipeName} wurde als gekocht markiert.`;
+        if (canDeduct) {
+          const summary = await cookingConsumptionService.getSummaryForEvent(eventId);
+          if (
+            summary.compactMessage &&
+            (pantryCookingSettings.value.showCompactSummary || summary.shortfallCount > 0)
+          ) {
+            feedback = `${feedback} ${summary.compactMessage}`;
+          }
+        }
+
+        if (wasDirectMode && selectedRecipe.value?.id === target.recipe.id) {
+          detailExportNotice.value = feedback;
+        }
 
         try {
           await refreshWeeklyPlan();
-          weeklySuccess.value =
-            `${target.recipeName} wurde als gekocht markiert.`;
+          weeklySuccess.value = feedback;
         } catch (refreshError) {
           weeklyError.value =
             'Die Gekocht-Markierung wurde gespeichert, aber der Wochenplan ' +
@@ -6317,29 +7316,37 @@ export default defineComponent({
 
       try {
         const result =
-          await cookingHistoryRepository.undoPlannedItemCooked(item.id);
+          await cookingHistoryRepository.undoPlannedItemCookedDetailed(item.id);
 
-        if (result === 'plan-not-found') {
+        if (result.status === 'plan-not-found') {
           weeklyError.value =
             'Der ursprüngliche Planeintrag wurde nicht gefunden. ' +
             'Der Historieneintrag bleibt erhalten und wurde nicht gelöscht.';
           return;
         }
 
-        if (result === 'not-cooked') {
+        if (result.status === 'not-cooked') {
           await refreshWeeklyPlan();
           weeklySuccess.value =
             'Der Planeintrag war bereits nicht mehr als gekocht markiert.';
           return;
         }
 
+        await loadPantryCatalog();
+        await pantryViewRef.value?.refreshData();
+        await loadCookingHistory();
+
         try {
           await refreshWeeklyPlan();
-          void refreshAllLatestCookedDates();
           void syncMealRemindersFromDatabase();
+          const restoreHint =
+            result.restoredItemNames.length > 0
+              ? ` Vorrat wieder gutgeschrieben: ${result.restoredItemNames.join(', ')}.`
+              : '';
           weeklySuccess.value =
             'Die Gekocht-Markierung wurde rückgängig gemacht. ' +
-            'Das Gericht ist wieder als geplant eingetragen.';
+            'Das Gericht ist wieder als geplant eingetragen.' +
+            restoreHint;
         } catch (refreshError) {
           weeklyError.value =
             'Die Rückgängigmachung wurde gespeichert, aber der Wochenplan ' +
@@ -6366,12 +7373,31 @@ export default defineComponent({
         weeklyShuffleBusy.value ||
         weeklyTemplateBusy.value ||
         cookingHistoryBusy.value ||
+        cookingModeBusy.value ||
         servingsSaveBusy.value
       ) {
         return;
       }
 
+      if (cookingModeOpen.value && activeCookingSession.value) {
+        if (activeCookingSession.value.stage === 'completion') {
+          updateCookingModeSession({
+            ...activeCookingSession.value,
+            stage: 'steps',
+            updatedAt: new Date().toISOString(),
+          });
+        } else {
+          exitCookingModeLater();
+        }
+        return;
+      }
+
       // Zuerst das jeweils oberste Fenster schließen.
+      if (showRecipeCategoryManageModal.value) {
+        showRecipeCategoryManageModal.value = false;
+        return;
+      }
+
       if (showMealConfigModal.value) {
         showMealConfigModal.value = false;
         return;
@@ -6683,8 +7709,12 @@ export default defineComponent({
         scheduleAutomaticDayClose();
         void refreshTimerSummary();
         void syncEngine.startSyncRuntime().catch(() => {});
+        void syncWakeLockState();
       } else {
         clearAutomaticDayCloseTimer();
+        void CookingWakeLockBridge.setKeepScreenOn(false).then(() => {
+          cookingModeWakeLockActive.value = false;
+        });
       }
     })
       .then(handle => {
@@ -6748,7 +7778,9 @@ export default defineComponent({
     const showBottomNav = computed(() =>
       !loading.value &&
       !error.value &&
+      !cookingModeOpen.value &&
       !selectedRecipe.value &&
+      !showRecipeCategoryManageModal.value &&
       !showMealConfigModal.value &&
       !shoppingPreviewContext.value &&
       !showCreateForm.value &&
@@ -6795,10 +7827,12 @@ export default defineComponent({
     onUnmounted(() => {
       document.removeEventListener('focusin', handleDocumentFocusIn);
       document.removeEventListener('focusout', handleDocumentFocusOut);
+      document.removeEventListener('visibilitychange', handleVisibilityWakeSync);
       window.visualViewport?.removeEventListener(
         'resize',
         handleVisualViewportResize,
       );
+      void CookingWakeLockBridge.setKeepScreenOn(false);
 
       restoredListenerDisposed = true;
       if (restoredListenerHandle) {
@@ -6837,14 +7871,20 @@ export default defineComponent({
     onMounted(() => {
       document.addEventListener('focusin', handleDocumentFocusIn);
       document.addEventListener('focusout', handleDocumentFocusOut);
+      document.addEventListener('visibilitychange', handleVisibilityWakeSync);
       window.visualViewport?.addEventListener(
         'resize',
         handleVisualViewportResize,
       );
 
+      void loadRecipeCategories();
       void loadMealConfig();
-      void loadRecipes();
+      void loadRecipes().finally(() => {
+        void restoreSavedCookingSession();
+      });
       void loadCookingHistory();
+      void loadPantryCatalog();
+      void loadPantryCookingSettings();
       void refreshTimerSummary();
       void refreshShoppingCount();
       weeklyWeekStartDate.value = getCurrentMondayIso();
@@ -6892,6 +7932,13 @@ export default defineComponent({
     return {
       currentView,
       pantryViewRef,
+      pantryCatalog,
+      storageLocationsCatalog,
+      pantryCookingSettings,
+      cookingConsumptionsByEventId,
+      updatePantryCookingSettings,
+      confirmEnablePantryCooking,
+      openCookConfirmForRecipe,
       shoppingViewRef,
       openShoppingCount,
       shoppingPreviewContext,
@@ -6973,6 +8020,7 @@ export default defineComponent({
       historyEditCookedAt,
       historyEditServings,
       historyEditCookedByMemberId,
+      historyEditNote,
       historyEditPhotoPreview,
       historyEditPhotoChanged,
       pickEditHistoryPhoto,
@@ -6984,13 +8032,37 @@ export default defineComponent({
       manualHistoryCookedAt,
       manualHistoryServings,
       manualHistoryCookedByMemberId,
+      manualHistoryNote,
       manualHistoryPhotoPreview,
+      manualHistoryDeductPantry,
+      manualHistoryConfirmEnable,
+      manualHistoryMappings,
       pickManualHistoryPhoto,
       clearManualHistoryPhoto,
       formatCookingHistoryDate,
       updateManualHistoryRecipe,
       addManualCookingHistoryEntry,
       deleteCookingHistoryEntry,
+      activeCookingSession,
+      cookingModeOpen,
+      cookingModeRecipe,
+      cookingModeRecipePhotoPreview,
+      cookingModeWakeLockActive,
+      cookingModeBusy,
+      cookingModeError,
+      cookingModePhotoPreview,
+      cookingModeResumeStepLabel,
+      startCookingModeForRecipe,
+      restartCookingModeForRecipe,
+      restartActiveCookingMode,
+      resumeCookingMode,
+      updateCookingModeSession,
+      pauseCookingMode,
+      exitCookingModeLater,
+      abortCookingMode,
+      pickCookingModePhoto,
+      clearCookingModePhoto,
+      completeCookingMode,
       weeklyPlan,
       weeklyLoading,
       weeklyBusy,
@@ -7108,7 +8180,6 @@ export default defineComponent({
       getWeeklyDisplayedPlanItem,
       markWeeklyPlanItemCooked,
       markCookedDialogTarget,
-      markCookedMemberId,
       markCookedPhotoPreview,
       pickMarkCookedPhoto,
       clearMarkCookedPhoto,
@@ -7198,6 +8269,11 @@ export default defineComponent({
       familyPreferenceCountForRecipe,
       filteredRecipes,
       recipeCategories,
+      recipeCategoryRecords,
+      activeRecipeCategoriesCount,
+      showRecipeCategoryManageModal,
+      openRecipeCategoryManageModal,
+      handleRecipeCategoriesChanged,
       recipeCategoryGroups,
       isRecipeCategory,
       categoryLabelForCard,
@@ -7621,6 +8697,46 @@ export default defineComponent({
 }
 
 .global-timer-finished-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.global-cooking-resume-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  max-width: var(--container-max);
+  margin: 0 auto var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  border: 2px solid var(--color-primary-border);
+  background: var(--color-primary-soft);
+  box-shadow: var(--shadow-card);
+}
+
+.global-cooking-resume-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.global-cooking-resume-copy strong {
+  color: var(--color-primary-text);
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+
+.global-cooking-resume-copy span {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.global-cooking-resume-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);

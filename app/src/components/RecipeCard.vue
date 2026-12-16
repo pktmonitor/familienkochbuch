@@ -66,7 +66,19 @@
           </div>
 
           <div class="recipe-card-meta">
-            <span v-if="categoryLabel" class="recipe-card-category">
+            <div
+              v-if="categories && categories.length > 0"
+              class="recipe-card-badges"
+            >
+              <CategoryBadge
+                v-for="cat in categories"
+                :key="cat.id"
+                :category="cat"
+                compact
+                :show-archived-note="false"
+              />
+            </div>
+            <span v-else-if="categoryLabel" class="recipe-card-category">
               {{ categoryLabel }}
             </span>
 
@@ -109,11 +121,14 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
+import CategoryBadge from './CategoryBadge.vue';
 import type { Recipe } from '../services/recipe-repository';
+import type { RecipeCategoryRecord } from '../services/recipe-category-types';
 
 const props = withDefaults(defineProps<{
   recipe: Recipe;
   photoUrl?: string | null;
+  categories?: ReadonlyArray<RecipeCategoryRecord>;
   categoryLabel?: string | null;
   favoriteBusy?: boolean;
   showFavoriteToggle?: boolean;
@@ -125,6 +140,7 @@ const props = withDefaults(defineProps<{
   isArchive?: boolean;
 }>(), {
   photoUrl: null,
+  categories: () => [],
   categoryLabel: null,
   favoriteBusy: false,
   showFavoriteToggle: true,
@@ -291,6 +307,13 @@ const totalMinutes = computed(
   color: var(--color-text-secondary);
   font-size: 0.82rem;
   line-height: 1.35;
+}
+
+.recipe-card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 100%;
 }
 
 .recipe-card-category {

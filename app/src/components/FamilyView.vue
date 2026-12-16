@@ -173,8 +173,8 @@
             >
               <div class="family-pref-recipe-title">
                 <strong>{{ recipe.name }}</strong>
-                <small v-if="categoryLabelForCard(recipe.category)">
-                  {{ categoryLabelForCard(recipe.category) }}
+                <small v-if="categoryLabelForCard(recipe)">
+                  {{ categoryLabelForCard(recipe) }}
                 </small>
               </div>
 
@@ -285,7 +285,7 @@ const props = defineProps<{
   preferencesLoadingId: string | null;
   preferencesBusyKey: string | null;
   preferenceCounts: (memberId: string) => { likes: number; dislikes: number } | null;
-  categoryLabelForCard: (category: string | null | undefined) => string | null;
+  categoryLabelForCard: (recipeOrCategory: Recipe | string | null | undefined) => string | null;
 }>();
 
 const emit = defineEmits<{

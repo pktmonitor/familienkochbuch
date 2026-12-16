@@ -85,6 +85,7 @@ describe('CookingHistoryRepository', () => {
       3,
       'member-1',
       null,
+      '',
       expect.any(String),
       expect.any(String),
     ]);
@@ -443,6 +444,7 @@ describe('CookingHistoryRepository', () => {
       2,
       'member-1',
       null,
+      '',
       expect.any(String),
       expect.any(String),
     ]);
@@ -685,5 +687,30 @@ describe('CookingHistoryRepository', () => {
       false,
     );
     expect(mocks.db.commitTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('speichert und aktualisiert optionale Kochbemerkungen', async () => {
+    const manualId = await repository.createManualEvent('recipe-1', {
+      cookedAt: '2026-12-10T18:00:00Z',
+      servings: 4,
+      note: '  Knusprige Kruste  ',
+    });
+
+    expect(mocks.db.run.mock.calls[0][1]).toContain('Knusprige Kruste');
+
+    mocks.db.query.mockResolvedValueOnce({
+      values: [{ id: manualId }],
+    });
+
+    await repository.updateEvent(manualId, {
+      cookedAt: '2026-12-10T18:00:00Z',
+      servings: 4,
+      cookedByMemberId: null,
+      note: 'Beim nächsten Mal 5 Min. kürzer',
+    });
+
+    const updateSql = String(mocks.db.run.mock.calls[1][0]);
+    expect(updateSql).toContain('note = ?');
+    expect(mocks.db.run.mock.calls[1][1]).toContain('Beim nächsten Mal 5 Min. kürzer');
   });
 });

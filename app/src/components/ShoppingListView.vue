@@ -1285,15 +1285,25 @@
 
             <div class="shopping-field">
               <label for="purchase-barcode">Barcode (optional)</label>
-              <input
-                id="purchase-barcode"
-                v-model="purchaseDraft.barcode"
-                type="text"
-                maxlength="64"
-                placeholder="z. B. 4001234567890"
-                :disabled="busy"
-                @input="schedulePurchaseAnalysis"
-              />
+              <div class="shopping-barcode-scan-row">
+                <input
+                  id="purchase-barcode"
+                  v-model="purchaseDraft.barcode"
+                  type="text"
+                  maxlength="64"
+                  placeholder="z. B. 4001234567890"
+                  :disabled="busy || purchaseBarcodeScanning"
+                  @input="schedulePurchaseAnalysis"
+                />
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  :disabled="busy || purchaseBarcodeScanning"
+                  @click="scanPurchaseBarcode"
+                >
+                  {{ purchaseBarcodeScanning ? 'Scannt…' : '📷 Scannen' }}
+                </button>
+              </div>
             </div>
 
             <div v-if="hasPhotoBridge" class="shopping-field shopping-field-wide">
@@ -1387,6 +1397,9 @@ import {
   ShoppingPurchaseService,
   type CompletePurchaseRemainingMode,
 } from '../services/shopping-purchase-service';
+import { ProductCatalogRepository } from '../services/product-catalog-repository';
+import { parseAndValidateBarcode } from '../services/product-recognition-parser';
+import { scanBarcodeFromImage, scanLiveBarcode } from '../services/product-scanner-plugin';
 import {
   normalizeShoppingItemName,
   sanitizeShoppingCategoryOrder,
@@ -1414,6 +1427,7 @@ const emit = defineEmits<{
 const shoppingRepository = new ShoppingRepository();
 const pantryRepository = new PantryRepository();
 const purchaseService = new ShoppingPurchaseService();
+const productCatalogRepository = new ProductCatalogRepository();
 
 const hasPhotoBridge = computed(() =>
   Boolean(props.capturePhoto && props.selectPhoto && props.loadPhotoAsDataUrl),
@@ -1473,6 +1487,7 @@ const purchaseAnalysisLoading = ref(false);
 const purchaseResolutionKey = ref<string>('');
 const purchaseError = ref<string | null>(null);
 const purchasePhotoBusy = ref(false);
+const purchaseBarcodeScanning = ref(false);
 const stagedPurchasePhoto = ref<StoredMediaAsset | null>(null);
 const purchasePhotoPreviewUrl = ref<string | null>(null);
 let purchaseAnalysisToken = 0;
@@ -2035,6 +2050,76 @@ async function clearPurchasePhoto(): Promise<void> {
   }
   stagedPurchasePhoto.value = null;
   purchasePhotoPreviewUrl.value = null;
+}
+
+async function scanPurchaseBarcode(): Promise<void> {
+  if (purchaseBarcodeScanning.value || busy.value) return;
+  purchaseBarcodeScanning.value = true;
+  purchaseError.value = null;
+  try {
+    let rawValue = '';
+    let formatHint: 'EAN_13' | 'EAN_8' | 'UPC_A' | 'UPC_E' | 'QR_CODE' | 'UNKNOWN' = 'UNKNOWN';
+
+    const live = await scanLiveBarcode();
+    if (!live.unsupportedInWeb) {
+      if (live.cancelled || !live.rawValue) return;
+      rawValue = live.rawValue;
+      formatHint = live.format ?? 'UNKNOWN';
+    } else if (props.capturePhoto && props.loadPhotoAsDataUrl) {
+      const asset = await props.capturePhoto();
+      if (!asset) return;
+      try {
+        const dataUrl = await props.loadPhotoAsDataUrl(asset.mediaId);
+        const found = await scanBarcodeFromImage(dataUrl);
+        if (found.length === 0) {
+          purchaseError.value =
+            'Auf dem Foto wurde kein Barcode erkannt. Bitte Nummer manuell eingeben.';
+          return;
+        }
+        rawValue = found[0].rawValue;
+        formatHint = found[0].format;
+      } finally {
+        if (props.cleanupDetachedPhoto) {
+          await props.cleanupDetachedPhoto(asset.mediaId).catch(() => {});
+        }
+      }
+    } else {
+      purchaseError.value =
+        'Der Live-Kamera-Barcode-Scanner steht nativ auf Android zur Verfügung. Du kannst den Barcode direkt eintippen.';
+      return;
+    }
+
+    const validated = parseAndValidateBarcode(rawValue, formatHint);
+    if (validated.isPairingQrCode) {
+      purchaseError.value =
+        validated.warning ??
+        'Dies ist ein Gerätekopplungs-QR-Code für den Familien-Sync und kein Lebensmittel-Barcode.';
+      return;
+    }
+
+    const code = validated.extractedGtin || validated.normalizedBarcode || validated.rawValue;
+    purchaseDraft.value.barcode = code;
+    showPurchaseOptionalDetails.value = true;
+
+    const offlineMatch = await productCatalogRepository.lookupOfflineByBarcodeOrId({
+      barcode: code,
+    });
+    if (offlineMatch.catalogItem) {
+      if (!purchaseDraft.value.brand && offlineMatch.catalogItem.brand) {
+        purchaseDraft.value.brand = offlineMatch.catalogItem.brand;
+      }
+      if (!purchaseDraft.value.storageLocationId && offlineMatch.suggestedLocationId) {
+        purchaseDraft.value.storageLocationId = offlineMatch.suggestedLocationId;
+      }
+    }
+
+    await runPurchaseAnalysis();
+  } catch (err) {
+    purchaseError.value =
+      err instanceof Error ? err.message : 'Barcode konnte nicht gescannt werden.';
+  } finally {
+    purchaseBarcodeScanning.value = false;
+  }
 }
 
 async function submitPurchaseModal(): Promise<void> {
@@ -3100,6 +3185,17 @@ defineExpose({
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+.shopping-barcode-scan-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.shopping-barcode-scan-row input {
+  flex: 1 1 150px;
 }
 
 @media (max-width: 560px) {

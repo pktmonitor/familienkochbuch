@@ -83,6 +83,22 @@
         <button
           type="button"
           class="btn btn-primary"
+          @click="openScannerModal('barcode')"
+        >
+          📷 Produkt scannen
+        </button>
+
+        <button
+          type="button"
+          class="btn btn-secondary"
+          @click="openScannerModal('history')"
+        >
+          📦 Bekannte Produkte
+        </button>
+
+        <button
+          type="button"
+          class="btn btn-secondary"
           @click="openItemCreate"
         >
           + Vorrat anlegen
@@ -261,23 +277,44 @@
             </p>
 
             <p
-              v-if="item.brand || item.last_purchased_at || item.purchase_price !== null || item.barcode"
+              v-if="item.brand || item.category || item.last_purchased_at || item.purchase_price !== null || item.barcode"
               class="pantry-item-purchase-meta"
             >
               <template v-if="item.brand">
                 <span>{{ item.brand }}</span>
               </template>
-              <template v-if="item.last_purchased_at">
+              <template v-if="item.category">
                 <span v-if="item.brand" aria-hidden="true"> · </span>
+                <span>{{ item.category }}</span>
+              </template>
+              <template v-if="item.last_purchased_at">
+                <span v-if="item.brand || item.category" aria-hidden="true"> · </span>
                 <span>Gekauft {{ formatIsoTimestampDe(item.last_purchased_at) }}</span>
               </template>
               <template v-if="item.purchase_price !== null">
-                <span v-if="item.brand || item.last_purchased_at" aria-hidden="true"> · </span>
+                <span v-if="item.brand || item.category || item.last_purchased_at" aria-hidden="true"> · </span>
                 <span class="tabular-nums">{{ formatPriceEuro(item.purchase_price) }}</span>
               </template>
               <template v-if="item.barcode">
-                <span v-if="item.brand || item.last_purchased_at || item.purchase_price !== null" aria-hidden="true"> · </span>
+                <span v-if="item.brand || item.category || item.last_purchased_at || item.purchase_price !== null" aria-hidden="true"> · </span>
                 <span class="tabular-nums">EAN {{ item.barcode }}</span>
+              </template>
+            </p>
+
+            <p
+              v-if="(item.allergens && item.allergens.length > 0) || item.nutriments?.nutrition_grade || item.source_attribution"
+              class="pantry-item-purchase-meta"
+            >
+              <template v-if="item.nutriments?.nutrition_grade">
+                <span>Nutri-Score {{ item.nutriments.nutrition_grade }}</span>
+              </template>
+              <template v-if="item.allergens && item.allergens.length > 0">
+                <span v-if="item.nutriments?.nutrition_grade" aria-hidden="true"> · </span>
+                <span>Allergene: {{ item.allergens.join(', ') }}</span>
+              </template>
+              <template v-if="item.source_attribution">
+                <span v-if="item.nutriments?.nutrition_grade || (item.allergens && item.allergens.length > 0)" aria-hidden="true"> · </span>
+                <span>{{ item.source_attribution }}</span>
               </template>
             </p>
 
@@ -404,9 +441,19 @@
       @click.self="closeItemModal"
     >
       <div class="modal-card pantry-modal">
-        <h3 id="pantry-item-modal-title">
-          {{ editingItemId ? 'Vorrat bearbeiten' : 'Neuen Vorrat anlegen' }}
-        </h3>
+        <div class="pantry-modal-header-row">
+          <h3 id="pantry-item-modal-title">
+            {{ editingItemId ? 'Vorrat bearbeiten' : 'Neuen Vorrat anlegen' }}
+          </h3>
+          <button
+            v-if="!editingItemId"
+            type="button"
+            class="btn btn-secondary btn-sm"
+            @click="switchCreateModalToScanner"
+          >
+            📷 Scanner / OCR
+          </button>
+        </div>
 
         <div class="pantry-form-grid">
           <label class="pantry-field">
@@ -487,18 +534,33 @@
             </label>
           </div>
 
-          <label class="pantry-field">
-            <span>Barcode (optional)</span>
-            <input
-              v-model="itemDraft.barcode"
-              type="text"
-              maxlength="64"
-              placeholder="z. B. 4001234567890"
-            />
-          </label>
+          <div class="pantry-field-row">
+            <label class="pantry-field">
+              <span>Barcode (optional)</span>
+              <input
+                v-model="itemDraft.barcode"
+                type="text"
+                maxlength="64"
+                placeholder="z. B. 4001234567890"
+              />
+            </label>
+
+            <label class="pantry-field">
+              <span>Kategorie (optional)</span>
+              <input
+                v-model="itemDraft.category"
+                type="text"
+                maxlength="80"
+                placeholder="z. B. Getreide &amp; Mehl"
+              />
+            </label>
+          </div>
 
           <p v-if="itemDraft.last_purchased_at" class="pantry-modal-meta-note">
             Letzter Kauf: {{ formatIsoTimestampDe(itemDraft.last_purchased_at) }}
+          </p>
+          <p v-if="itemDraft.source_attribution" class="pantry-modal-meta-note">
+            Quelle: {{ itemDraft.source_attribution }}
           </p>
 
           <div class="pantry-field">
@@ -787,6 +849,18 @@
         </div>
       </div>
     </div>
+
+    <ProductScannerModal
+      v-if="showScannerModal"
+      :locations="locations"
+      :initial-mode="scannerInitialMode"
+      :capture-photo="capturePhoto"
+      :select-photo="selectPhoto"
+      :load-photo-as-data-url="loadPhotoAsDataUrl"
+      :cleanup-detached-photo="cleanupDetachedPhoto"
+      @close="showScannerModal = false"
+      @confirmed="onProductScannerConfirmed"
+    />
   </section>
 </template>
 
@@ -806,6 +880,9 @@ import {
   type PantryItem,
   type StorageLocation,
 } from '../services/pantry-repository';
+import type { ConfirmScannedProductResult } from '../services/product-catalog-repository';
+import type { ProductNutriments } from '../services/product-recognition-types';
+import ProductScannerModal from './ProductScannerModal.vue';
 
 const props = defineProps<{
   capturePhoto: () => Promise<StoredMediaAsset | null>;
@@ -823,6 +900,8 @@ const activeTab = ref<'items' | 'locations'>('items');
 const statusMessage = ref<string | null>(null);
 const errorMessage = ref<string | null>(null);
 const modalError = ref<string | null>(null);
+const showScannerModal = ref(false);
+const scannerInitialMode = ref<'barcode' | 'ocr' | 'history'>('barcode');
 
 const items = ref<PantryItem[]>([]);
 const locations = ref<StorageLocation[]>([]);
@@ -847,6 +926,12 @@ const itemDraft = ref({
   barcode: '',
   purchasePriceText: '',
   last_purchased_at: null as string | null,
+  product_id: null as string | null,
+  category: '',
+  ingredients_text: '',
+  allergens: [] as string[],
+  nutriments: {} as ProductNutriments,
+  source_attribution: '',
 });
 const stagedItemPhoto = ref<StoredMediaAsset | null | undefined>(undefined);
 const itemPhotoPreviewUrl = ref<string | null>(null);
@@ -1167,6 +1252,33 @@ async function assignSelectedUnassignedLocation(): Promise<void> {
   }
 }
 
+function openScannerModal(mode: 'barcode' | 'ocr' | 'history' = 'barcode'): void {
+  scannerInitialMode.value = mode;
+  statusMessage.value = null;
+  errorMessage.value = null;
+  showScannerModal.value = true;
+}
+
+async function switchCreateModalToScanner(): Promise<void> {
+  await closeItemModal();
+  openScannerModal('barcode');
+}
+
+async function onProductScannerConfirmed(
+  result: ConfirmScannedProductResult,
+): Promise<void> {
+  showScannerModal.value = false;
+  const qtyText =
+    result.finalQuantity !== null
+      ? `${formatQuantity(result.finalQuantity)} ${result.finalUnit}`.trim()
+      : result.finalUnit;
+  statusMessage.value =
+    result.action === 'restocked'
+      ? `Vorrat „${result.catalogItem.name}“ aufgestockt${qtyText ? ` (neu: ${qtyText})` : ''}.`
+      : `Vorrat „${result.catalogItem.name}“ wurde übernommen${qtyText ? ` (${qtyText})` : ''}.`;
+  await refreshData();
+}
+
 function openItemCreate(): void {
   editingItemId.value = null;
   itemDraft.value = {
@@ -1182,6 +1294,12 @@ function openItemCreate(): void {
     barcode: '',
     purchasePriceText: '',
     last_purchased_at: null,
+    product_id: null,
+    category: '',
+    ingredients_text: '',
+    allergens: [],
+    nutriments: {},
+    source_attribution: '',
   };
   stagedItemPhoto.value = undefined;
   itemPhotoPreviewUrl.value = null;
@@ -1204,6 +1322,12 @@ function openItemEdit(item: PantryItem): void {
         ? ''
         : String(item.purchase_price),
     last_purchased_at: item.last_purchased_at ?? null,
+    product_id: item.product_id ?? null,
+    category: item.category ?? '',
+    ingredients_text: item.ingredients_text ?? '',
+    allergens: item.allergens ? [...item.allergens] : [],
+    nutriments: item.nutriments ? { ...item.nutriments } : {},
+    source_attribution: item.source_attribution ?? '',
   };
   stagedItemPhoto.value = undefined;
   itemPhotoPreviewUrl.value =
@@ -1292,6 +1416,12 @@ async function saveItem(): Promise<void> {
       barcode: itemDraft.value.barcode.trim(),
       purchase_price: parsedPrice,
       last_purchased_at: itemDraft.value.last_purchased_at,
+      product_id: itemDraft.value.product_id,
+      category: itemDraft.value.category.trim(),
+      ingredients_text: itemDraft.value.ingredients_text,
+      allergens: itemDraft.value.allergens,
+      nutriments: itemDraft.value.nutriments,
+      source_attribution: itemDraft.value.source_attribution,
     };
 
     if (editingItemId.value) {
@@ -1960,5 +2090,13 @@ async function confirmDeleteLocation(): Promise<void> {
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
   background: var(--color-bg-surface);
+}
+
+.pantry-modal-header-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 </style>

@@ -1,7 +1,13 @@
 import type { CookingHistoryEntry } from './cooking-history-repository';
 import type { MealTypeWithSlots } from './meal-config-types';
+import type { RecipeCategoryRecord } from './recipe-category-types';
 import type { Recipe } from './recipe-repository';
-import { getRecipeCategoryDisplayLabel } from './recipe-categories';
+import {
+  buildCategoryLookupMap,
+  getRecipeCategoryDisplayLabel,
+  getRecipeCategoryDisplaySummary,
+  getRecipeCategoryRecords,
+} from './recipe-categories';
 import { isRecipeSuitableForMealType } from './shuffle-service';
 
 export interface ActiveMealSlotStat {
@@ -166,6 +172,7 @@ export function computeCookingStatistics(
     selectedMonth?: number; // 1..12
     longUncookedMinDays?: number;
     activeMealStructure?: readonly MealTypeWithSlots[];
+    categories?: readonly RecipeCategoryRecord[];
   } = {},
 ): CookingStatistics {
   const referenceDate = options.referenceDate ?? new Date();
@@ -173,6 +180,9 @@ export function computeCookingStatistics(
   const selectedMonth =
     options.selectedMonth ?? referenceDate.getMonth() + 1;
   const longUncookedMinDays = options.longUncookedMinDays ?? 30;
+  const categoriesById = options.categories
+    ? buildCategoryLookupMap(options.categories)
+    : undefined;
 
   // Ausschließlich tatsächlich gekochte Mahlzeiten zählen.
   // Automatisch abgeschlossene Einträge (completion_type === 'auto_archived')
@@ -224,18 +234,35 @@ export function computeCookingStatistics(
       }
     }
 
-    const catLabel = recipe?.category?.trim()
-      ? getRecipeCategoryDisplayLabel(recipe.category)
-      : 'Ohne Kategorie';
-    categoryCounts.set(catLabel, (categoryCounts.get(catLabel) ?? 0) + 1);
+    if (recipe && categoriesById && categoriesById.size > 0) {
+      const catRecords = getRecipeCategoryRecords(recipe, categoriesById);
+      if (catRecords.length > 0) {
+        for (const cat of catRecords) {
+          categoryCounts.set(cat.name, (categoryCounts.get(cat.name) ?? 0) + 1);
+        }
+      } else {
+        const fallbackLabel = recipe.category?.trim()
+          ? getRecipeCategoryDisplayLabel(recipe.category)
+          : 'Ohne Kategorie';
+        categoryCounts.set(fallbackLabel, (categoryCounts.get(fallbackLabel) ?? 0) + 1);
+      }
+    } else {
+      const catLabel = recipe?.category?.trim()
+        ? getRecipeCategoryDisplayLabel(recipe.category)
+        : 'Ohne Kategorie';
+      categoryCounts.set(catLabel, (categoryCounts.get(catLabel) ?? 0) + 1);
+    }
   }
+
+  const resolveSummaryLabel = (recipe: Recipe | undefined): string => {
+    if (!recipe) return 'Ohne Kategorie';
+    return getRecipeCategoryDisplaySummary(recipe, categoriesById);
+  };
 
   const allCookedRecipeStats: RecipeCookSummary[] = [...perRecipeAcc.values()]
     .map(item => {
       const recipe = recipeById.get(item.recipeId);
-      const categoryLabel = recipe?.category?.trim()
-        ? getRecipeCategoryDisplayLabel(recipe.category)
-        : 'Ohne Kategorie';
+      const categoryLabel = resolveSummaryLabel(recipe);
       return {
         recipeId: item.recipeId,
         recipeName: item.recipeName,
@@ -261,9 +288,7 @@ export function computeCookingStatistics(
     .map(recipe => ({
       recipeId: recipe.id,
       recipeName: recipe.name,
-      categoryLabel: recipe.category?.trim()
-        ? getRecipeCategoryDisplayLabel(recipe.category)
-        : 'Ohne Kategorie',
+      categoryLabel: resolveSummaryLabel(recipe),
       createdAt: recipe.created_at,
     }))
     .sort((a, b) => a.recipeName.localeCompare(b.recipeName, 'de-DE'));

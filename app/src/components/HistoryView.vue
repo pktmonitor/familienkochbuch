@@ -56,6 +56,7 @@
       :entries="cookingHistory"
       :all-recipes="allKnownRecipes"
       :active-meal-structure="activeMealStructure"
+      :recipe-categories="recipeCategories"
       @open-recipe="emit('open-recipe-by-id', $event)"
     />
 
@@ -150,6 +151,18 @@
             </option>
           </select>
 
+          <label for="history-note">Bemerkung (optional)</label>
+
+          <textarea
+            id="history-note"
+            :value="manualHistoryNote ?? ''"
+            rows="2"
+            maxlength="500"
+            placeholder="z. B. Wie ist das Gericht gelungen?"
+            :disabled="cookingHistoryBusy"
+            @input="emit('update:manualHistoryNote', ($event.target as HTMLTextAreaElement).value)"
+          />
+
           <label>Kochfoto (optional)</label>
           <div class="history-photo-editor">
             <img
@@ -184,6 +197,92 @@
               >
                 Foto entfernen
               </button>
+            </div>
+          </div>
+
+          <div
+            v-if="manualSelectedRecipe"
+            class="history-pantry-box"
+          >
+            <label class="history-pantry-toggle">
+              <input
+                type="checkbox"
+                :checked="manualHistoryDeductPantry"
+                :disabled="cookingHistoryBusy || photoBusy"
+                @change="onManualDeductToggle(($event.target as HTMLInputElement).checked)"
+              />
+              <span>Verwendete Zutaten vom Vorrat abbuchen</span>
+            </label>
+
+            <div
+              v-if="manualNeedsFirstConfirm"
+              class="history-pantry-confirm"
+            >
+              <p>
+                Automatischer Vorratsabzug ist noch nicht bestätigt. Bitte einmalig bestätigen, um Zutaten direkt abzubuchen:
+              </p>
+              <label class="history-pantry-toggle">
+                <input
+                  type="checkbox"
+                  :checked="manualHistoryConfirmEnable"
+                  :disabled="cookingHistoryBusy || photoBusy"
+                  @change="emit('update:manualHistoryConfirmEnable', ($event.target as HTMLInputElement).checked)"
+                />
+                <span>Automatische Vorratsabbuchung bestätigen &amp; aktivieren</span>
+              </label>
+            </div>
+
+            <div
+              v-if="manualHistoryDeductPantry && manualPlanPreview && manualPlanPreview.items.length > 0"
+              class="history-pantry-preview"
+            >
+              <div
+                v-for="item in manualPlanPreview.items"
+                :key="item.ingredientKey"
+                class="history-pantry-preview-row"
+              >
+                <div class="history-pantry-preview-top">
+                  <span>
+                    <strong v-if="item.scaledQuantity !== null" class="tabular-nums">
+                      {{ formatIngredientQuantity(item.scaledQuantity) }} {{ item.unit }}
+                    </strong>
+                    {{ item.ingredientName }}
+                  </span>
+                  <small>
+                    {{
+                      item.status === 'ready' && item.matchedPantryItemName
+                        ? `−${formatIngredientQuantity(item.projectedDeductedQuantity)} (${item.matchedPantryItemName})`
+                        : item.status === 'insufficient-stock'
+                          ? `knapp (${item.matchedPantryItemName})`
+                          : item.status === 'opted-out'
+                            ? 'übersprungen'
+                            : 'prüfen'
+                    }}
+                  </small>
+                </div>
+
+                <p v-if="item.warningMessage" class="history-pantry-warn">
+                  {{ item.warningMessage }}
+                </p>
+
+                <select
+                  v-if="item.status === 'needs-manual-mapping' || item.status === 'ambiguous' || item.status === 'missing-pantry-item' || item.status === 'incompatible-unit' || Boolean(manualHistoryMappings?.[item.ingredientKey])"
+                  :aria-label="'Vorratsartikel für ' + item.ingredientName"
+                  :value="getManualMappingValue(item)"
+                  :disabled="cookingHistoryBusy || photoBusy"
+                  @change="setManualMapping(item, ($event.target as HTMLSelectElement).value)"
+                >
+                  <option value="auto">Automatisch (exakter Name)</option>
+                  <option value="none">Nicht im Vorrat / überspringen</option>
+                  <option
+                    v-for="pantry in sortedPantryItems"
+                    :key="pantry.id"
+                    :value="'item:' + pantry.id"
+                  >
+                    {{ pantry.name }}{{ pantry.quantity !== null ? ` (${formatIngredientQuantity(pantry.quantity)} ${pantry.unit})` : '' }}{{ areCookingUnitsCompatible(pantry.unit, item.unit) ? '' : ' ⚠ Einheit' }}
+                  </option>
+                </select>
+              </div>
             </div>
           </div>
 
@@ -290,6 +389,13 @@
                 {{ formatEntryMealLabel(entry) }}
               </span>
 
+              <span
+                v-if="entryCategoryLabel(entry)"
+                class="history-entry-meal-tag"
+              >
+                {{ entryCategoryLabel(entry) }}
+              </span>
+
               <time :datetime="entry.cooked_at" class="tabular-nums">
                 {{ formatCookingHistoryDate(entry.cooked_at) }}
               </time>
@@ -305,6 +411,22 @@
               <span v-if="entry.cooked_by_member_name">
                 Gekocht von: {{ entry.cooked_by_member_name }}
               </span>
+
+              <p v-if="entry.note && entry.note.trim()" class="history-entry-note">
+                📝 {{ entry.note.trim() }}
+              </p>
+
+              <div
+                v-if="entryConsumptions(entry.id).length > 0"
+                class="history-consumption-summary"
+              >
+                <span v-if="entryAppliedSummary(entry.id)">
+                  🧺 {{ entryAppliedSummary(entry.id) }}
+                </span>
+                <span v-if="entryRevertedCount(entry.id) > 0" class="history-consumption-reverted">
+                  ↺ Vorratsabzug rückgängig gemacht
+                </span>
+              </div>
             </div>
 
             <button
@@ -696,6 +818,13 @@
                   {{ formatEntryMealLabel(entry) }}
                 </span>
 
+                <span
+                  v-if="entryCategoryLabel(entry)"
+                  class="history-entry-meal-tag"
+                >
+                  {{ entryCategoryLabel(entry) }}
+                </span>
+
                 <time :datetime="entry.cooked_at" class="tabular-nums">
                   {{ formatCookingHistoryDate(entry.cooked_at) }}
                 </time>
@@ -711,6 +840,25 @@
                 <span v-if="entry.cooked_by_member_name">
                   Gekocht von: {{ entry.cooked_by_member_name }}
                 </span>
+
+                <p v-if="entry.note && entry.note.trim()" class="history-entry-note">
+                  📝 {{ entry.note.trim() }}
+                </p>
+
+                <div
+                  v-if="entryConsumptions(entry.id).length > 0"
+                  class="history-consumption-summary"
+                >
+                  <span v-if="entryAppliedSummary(entry.id)">
+                    🧺 {{ entryAppliedSummary(entry.id) }}
+                  </span>
+                  <span v-if="entryShortfallCount(entry.id) > 0" class="history-consumption-warn">
+                    ⚠ {{ entryShortfallCount(entry.id) }} Zutat(en) mit geringerem Bestand
+                  </span>
+                  <span v-if="entryRevertedCount(entry.id) > 0" class="history-consumption-reverted">
+                    ↺ Vorratsabzug rückgängig gemacht
+                  </span>
+                </div>
               </div>
 
               <button
@@ -776,6 +924,20 @@
                     {{ member.name }}
                   </option>
                 </select>
+
+                <label :for="'history-edit-note-' + entry.id">
+                  Bemerkung (optional)
+                </label>
+
+                <textarea
+                  :id="'history-edit-note-' + entry.id"
+                  :value="historyEditNote ?? ''"
+                  rows="2"
+                  maxlength="500"
+                  placeholder="z. B. Weniger Salz oder etwas länger im Ofen"
+                  :disabled="cookingHistoryBusy"
+                  @input="emit('update:historyEditNote', ($event.target as HTMLTextAreaElement).value)"
+                />
 
                 <label>Kochfoto (optional)</label>
                 <div class="history-photo-editor">
@@ -853,7 +1015,12 @@
                   v-else
                   class="cooking-history-delete-confirm"
                 >
-                  <p>Diesen Historieneintrag wirklich löschen?</p>
+                  <p>
+                    Diesen Historieneintrag wirklich löschen?
+                    <template v-if="entryAppliedCount(entry.id) > 0">
+                      Abgezogene Vorratsmengen werden automatisch wieder gutgeschrieben.
+                    </template>
+                  </p>
 
                   <button
                     type="button"
@@ -891,19 +1058,48 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
 import HistoryStatisticsSection from './HistoryStatisticsSection.vue';
+import {
+  analyzeRecipeCookingConsumption,
+  areCookingUnitsCompatible,
+} from '../services/cooking-consumption-service';
+import {
+  DEFAULT_UPGRADED_PANTRY_COOKING_SETTINGS,
+  type CookingIngredientDeductionPreview,
+  type CookingIngredientMappingOverride,
+  type CookingPantryConsumptionRecord,
+  type PantryCookingDeductionSettings,
+} from '../services/cooking-consumption-types';
 import type { CookingHistoryEntry } from '../services/cooking-history-repository';
 import type { FamilyMember } from '../services/family-repository';
 import type { MealTypeWithSlots } from '../services/meal-config-types';
+import type { PantryItem, StorageLocation } from '../services/pantry-repository';
+import type { RecipeCategoryRecord } from '../services/recipe-category-types';
 import type { Recipe } from '../services/recipe-repository';
+import {
+  buildCategoryLookupMap,
+  getRecipeCategoryDisplayLabel,
+  getRecipeCategoryDisplaySummary,
+  getRecipeCategoryGroupKey,
+} from '../services/recipe-categories';
+import { formatIngredientQuantity } from '../services/recipe-scaling';
 
-defineProps<{
+const props = defineProps<{
   historySubTab: 'calendar' | 'stats';
   cookingHistory: ReadonlyArray<CookingHistoryEntry>;
   allKnownRecipes: ReadonlyArray<Recipe>;
   activeMealStructure?: ReadonlyArray<MealTypeWithSlots>;
+  recipeCategories?: ReadonlyArray<RecipeCategoryRecord>;
   recipes: ReadonlyArray<Recipe>;
   familyMembers: ReadonlyArray<FamilyMember>;
+  consumptionsByEventId?: Record<string, CookingPantryConsumptionRecord[]>;
+  pantryItems?: ReadonlyArray<PantryItem>;
+  storageLocations?: ReadonlyArray<StorageLocation>;
+  pantryCookingSettings?: PantryCookingDeductionSettings;
+  manualHistoryDeductPantry?: boolean;
+  manualHistoryConfirmEnable?: boolean;
+  manualHistoryMappings?: Record<string, CookingIngredientMappingOverride>;
   cookingHistoryLoading: boolean;
   cookingHistoryBusy: boolean;
   cookingHistoryError: string | null;
@@ -913,6 +1109,7 @@ defineProps<{
   manualHistoryCookedAt: string;
   manualHistoryServings: string;
   manualHistoryCookedByMemberId: string;
+  manualHistoryNote?: string;
   manualHistoryPhotoPreview: string | null;
   photoBusy: boolean;
   historySearchQuery: string;
@@ -944,6 +1141,7 @@ defineProps<{
   historyEditCookedAt: string;
   historyEditServings: string;
   historyEditCookedByMemberId: string;
+  historyEditNote?: string;
   historyEditPhotoPreview: string | null;
   historyEditPhotoChanged: boolean;
   historyDeleteTargetId: string | null;
@@ -957,10 +1155,15 @@ const emit = defineEmits<{
   (e: 'update:manualHistoryCookedAt', value: string): void;
   (e: 'update:manualHistoryServings', value: string): void;
   (e: 'update:manualHistoryCookedByMemberId', value: string): void;
+  (e: 'update:manualHistoryNote', value: string): void;
+  (e: 'update:manualHistoryDeductPantry', value: boolean): void;
+  (e: 'update:manualHistoryConfirmEnable', value: boolean): void;
+  (e: 'update:manualHistoryMappings', value: Record<string, CookingIngredientMappingOverride>): void;
   (e: 'update:historySearchQuery', value: string): void;
   (e: 'update:historyEditCookedAt', value: string): void;
   (e: 'update:historyEditServings', value: string): void;
   (e: 'update:historyEditCookedByMemberId', value: string): void;
+  (e: 'update:historyEditNote', value: string): void;
   (e: 'update:historyDeleteTargetId', value: string | null): void;
   (e: 'open-manual-form'): void;
   (e: 'close-manual-form'): void;
@@ -985,6 +1188,155 @@ const emit = defineEmits<{
   (e: 'clear-edit-photo'): void;
   (e: 'delete-entry', entry: CookingHistoryEntry): void;
 }>();
+
+const recipesById = computed(() => {
+  const map = new Map<string, Recipe>();
+  for (const r of props.allKnownRecipes) {
+    map.set(r.id, r);
+  }
+  return map;
+});
+
+const categoriesById = computed(() =>
+  buildCategoryLookupMap(props.recipeCategories ?? []),
+);
+
+const effectiveSettings = computed<PantryCookingDeductionSettings>(
+  () => props.pantryCookingSettings ?? DEFAULT_UPGRADED_PANTRY_COOKING_SETTINGS,
+);
+
+const sortedPantryItems = computed(() =>
+  [...(props.pantryItems ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'de-DE')),
+);
+
+const manualSelectedRecipe = computed<Recipe | null>(
+  () => recipesById.value.get(props.manualHistoryRecipeId) ?? null,
+);
+
+const manualNeedsFirstConfirm = computed(
+  () =>
+    Boolean(props.manualHistoryDeductPantry) &&
+    !effectiveSettings.value.enabled &&
+    effectiveSettings.value.confirmedAt === null,
+);
+
+const manualPlanPreview = computed(() => {
+  if (!manualSelectedRecipe.value || !props.manualHistoryDeductPantry) return null;
+  const parsedServings = Number(props.manualHistoryServings);
+  const cookedServings =
+    Number.isFinite(parsedServings) && parsedServings >= 1
+      ? Math.round(parsedServings)
+      : manualSelectedRecipe.value.default_servings || 4;
+  const overrides = new Map<string, CookingIngredientMappingOverride>();
+  for (const [k, v] of Object.entries(props.manualHistoryMappings ?? {})) {
+    overrides.set(k, v);
+  }
+  return analyzeRecipeCookingConsumption({
+    recipe: manualSelectedRecipe.value,
+    cookedServings,
+    pantryItems: props.pantryItems ?? [],
+    locations: props.storageLocations ?? [],
+    settings: effectiveSettings.value,
+    overrides,
+  });
+});
+
+function onManualDeductToggle(checked: boolean): void {
+  emit('update:manualHistoryDeductPantry', checked);
+  if (
+    checked &&
+    !effectiveSettings.value.enabled &&
+    effectiveSettings.value.confirmedAt === null
+  ) {
+    emit('update:manualHistoryConfirmEnable', true);
+  }
+}
+
+function getManualMappingValue(item: CookingIngredientDeductionPreview): string {
+  const override = props.manualHistoryMappings?.[item.ingredientKey];
+  const mode = override?.linkMode ?? item.linkMode;
+  const pantryId = override ? override.pantryItemId : item.selectedPantryItemId;
+  if (mode === 'none') return 'none';
+  if (mode === 'linked' && pantryId) return `item:${pantryId}`;
+  return 'auto';
+}
+
+function setManualMapping(
+  item: CookingIngredientDeductionPreview,
+  rawValue: string,
+): void {
+  const next = { ...(props.manualHistoryMappings ?? {}) };
+  if (rawValue === 'auto') {
+    delete next[item.ingredientKey];
+    emit('update:manualHistoryMappings', next);
+    return;
+  }
+  if (rawValue === 'none') {
+    next[item.ingredientKey] = {
+      recipeIngredientId: item.recipeIngredientId,
+      ingredientName: item.ingredientName,
+      pantryItemId: null,
+      linkMode: 'none',
+      persistToRecipe: false,
+    };
+    emit('update:manualHistoryMappings', next);
+    return;
+  }
+  if (rawValue.startsWith('item:')) {
+    next[item.ingredientKey] = {
+      recipeIngredientId: item.recipeIngredientId,
+      ingredientName: item.ingredientName,
+      pantryItemId: rawValue.slice(5) || null,
+      linkMode: 'linked',
+      persistToRecipe: true,
+    };
+    emit('update:manualHistoryMappings', next);
+  }
+}
+
+function entryConsumptions(eventId: string): CookingPantryConsumptionRecord[] {
+  return props.consumptionsByEventId?.[eventId] ?? [];
+}
+
+function entryAppliedCount(eventId: string): number {
+  return entryConsumptions(eventId).filter(c => c.status === 'applied').length;
+}
+
+function entryShortfallCount(eventId: string): number {
+  return entryConsumptions(eventId).filter(
+    c => c.status === 'applied' && c.shortfall_quantity > 0,
+  ).length;
+}
+
+function entryRevertedCount(eventId: string): number {
+  return entryConsumptions(eventId).filter(c => c.status === 'reverted').length;
+}
+
+function entryAppliedSummary(eventId: string): string {
+  const applied = entryConsumptions(eventId).filter(c => c.status === 'applied');
+  if (applied.length === 0) return '';
+  const list = applied
+    .slice(0, 3)
+    .map(
+      c =>
+        `${formatIngredientQuantity(c.deducted_quantity)} ${c.deducted_unit} ${c.pantry_item_name || c.ingredient_name}`.trim(),
+    )
+    .join(', ');
+  const extra = applied.length > 3 ? ` (+${applied.length - 3})` : '';
+  return `Vom Vorrat abgezogen: ${list}${extra}`;
+}
+
+function entryCategoryLabel(entry: CookingHistoryEntry): string {
+  const recipe = recipesById.value.get(entry.recipe_id);
+  if (recipe) {
+    const summary = getRecipeCategoryDisplaySummary(recipe, categoriesById.value);
+    return summary === 'Ohne Kategorie' ? '' : summary;
+  }
+  if (getRecipeCategoryGroupKey(entry.recipe_category) === 'none') {
+    return '';
+  }
+  return getRecipeCategoryDisplayLabel(entry.recipe_category);
+}
 
 function onManualRecipeChange(event: Event): void {
   emit('update:manualHistoryRecipeId', (event.target as HTMLSelectElement).value);
@@ -1561,5 +1913,98 @@ function formatEntryMealLabel(entry: CookingHistoryEntry): string {
     width: 84px;
     height: 84px;
   }
+}
+
+.history-pantry-box {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-elevated);
+}
+
+.history-pantry-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: 0 !important;
+  cursor: pointer;
+}
+
+.history-pantry-toggle input {
+  width: 18px !important;
+  min-height: 18px !important;
+  height: 18px;
+  accent-color: var(--color-primary);
+}
+
+.history-pantry-confirm {
+  display: grid;
+  gap: 6px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-accent-border);
+  background: var(--color-accent-soft);
+  font-size: var(--text-xs);
+}
+
+.history-pantry-preview {
+  display: grid;
+  gap: 6px;
+}
+
+.history-pantry-preview-row {
+  display: grid;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  font-size: var(--text-xs);
+}
+
+.history-pantry-preview-top {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.history-pantry-warn {
+  color: var(--color-warning-text);
+  font-size: var(--text-xs);
+}
+
+.history-consumption-summary {
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-elevated);
+  font-size: var(--text-xs);
+}
+
+.history-consumption-warn {
+  color: var(--color-warning-text) !important;
+}
+
+.history-consumption-reverted {
+  color: var(--color-text-muted) !important;
+  font-style: italic;
+}
+
+.history-entry-note {
+  margin: 2px 0 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--color-primary-border);
+  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+  background: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 </style>

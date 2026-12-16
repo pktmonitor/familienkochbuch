@@ -29,6 +29,7 @@ interface MealSlotRow {
   name: string;
   slot_key: string;
   preferred_category_key: string;
+  preferred_category_id?: string | null;
   sort_order: number;
   is_active: number;
   is_system: number;
@@ -90,6 +91,7 @@ export class MealConfigRepository {
       name: row.name,
       slot_key: row.slot_key || 'custom',
       preferred_category_key: sanitizeCategoryKey(row.preferred_category_key),
+      preferred_category_id: row.preferred_category_id ?? null,
       sort_order: Number(row.sort_order ?? 0),
       is_active: Number(row.is_active) === 1,
       is_system: Number(row.is_system) === 1,
@@ -146,7 +148,7 @@ export class MealConfigRepository {
     const slotWhere = slotConditions.length > 0 ? `WHERE ${slotConditions.join(' AND ')}` : '';
     const slotsRes = await db.query(
       `SELECT id, meal_type_id, name, slot_key, preferred_category_key,
-              sort_order, is_active, is_system, archived_at, created_at, updated_at
+              preferred_category_id, sort_order, is_active, is_system, archived_at, created_at, updated_at
        FROM meal_slots
        ${slotWhere}
        ORDER BY sort_order ASC, name COLLATE NOCASE ASC`,
@@ -186,7 +188,7 @@ export class MealConfigRepository {
 
     const slotsRes = await db.query(
       `SELECT id, meal_type_id, name, slot_key, preferred_category_key,
-              sort_order, is_active, is_system, archived_at, created_at, updated_at
+              preferred_category_id, sort_order, is_active, is_system, archived_at, created_at, updated_at
        FROM meal_slots
        WHERE meal_type_id = ?
        ORDER BY sort_order ASC, name COLLATE NOCASE ASC`,
@@ -203,7 +205,7 @@ export class MealConfigRepository {
     const db = await this.connection();
     const res = await db.query(
       `SELECT id, meal_type_id, name, slot_key, preferred_category_key,
-              sort_order, is_active, is_system, archived_at, created_at, updated_at
+              preferred_category_id, sort_order, is_active, is_system, archived_at, created_at, updated_at
        FROM meal_slots
        WHERE id = ?`,
       [mealSlotId],
@@ -242,6 +244,7 @@ export class MealConfigRepository {
     initialSlots?: Array<{
       name: string;
       preferredCategoryKey?: MealSlotCategoryKey;
+      preferredCategoryId?: string | null;
       isActive?: boolean;
     }>;
   }): Promise<MealTypeWithSlots> {
@@ -290,17 +293,19 @@ export class MealConfigRepository {
         const preferredCategory = sanitizeCategoryKey(
           slotDef.preferredCategoryKey ?? inferPreferredCategoryKey(slotName),
         );
+        const preferredCategoryId = slotDef.preferredCategoryId?.trim() || null;
         await db.run(
           `INSERT INTO meal_slots (
-            id, meal_type_id, name, slot_key, preferred_category_key,
+            id, meal_type_id, name, slot_key, preferred_category_key, preferred_category_id,
             sort_order, is_active, is_system, archived_at, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)`,
           [
             slotId,
             id,
             slotName,
             slotKey,
             preferredCategory,
+            preferredCategoryId,
             idx,
             slotDef.isActive === false ? 0 : 1,
             now,
@@ -460,6 +465,7 @@ export class MealConfigRepository {
     mealTypeId: string;
     name: string;
     preferredCategoryKey?: MealSlotCategoryKey;
+    preferredCategoryId?: string | null;
     isActive?: boolean;
   }): Promise<MealSlotRecord> {
     const db = await this.connection();
@@ -495,14 +501,26 @@ export class MealConfigRepository {
     const preferredCategory = sanitizeCategoryKey(
       input.preferredCategoryKey ?? inferPreferredCategoryKey(trimmedName),
     );
+    const preferredCategoryId = input.preferredCategoryId?.trim() || null;
     const isActive = input.isActive ?? true;
 
     await db.run(
       `INSERT INTO meal_slots (
-        id, meal_type_id, name, slot_key, preferred_category_key,
+        id, meal_type_id, name, slot_key, preferred_category_key, preferred_category_id,
         sort_order, is_active, is_system, archived_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)`,
-      [id, input.mealTypeId, trimmedName, slotKey, preferredCategory, maxOrder + 1, isActive ? 1 : 0, now, now],
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)`,
+      [
+        id,
+        input.mealTypeId,
+        trimmedName,
+        slotKey,
+        preferredCategory,
+        preferredCategoryId,
+        maxOrder + 1,
+        isActive ? 1 : 0,
+        now,
+        now,
+      ],
     );
 
     await this.syncTracking.recordMealSlotUpsert(db, id);
@@ -538,6 +556,7 @@ export class MealConfigRepository {
     mealSlotId: string,
     name: string,
     preferredCategoryKey?: MealSlotCategoryKey,
+    preferredCategoryId?: string | null,
   ): Promise<MealSlotRecord> {
     const db = await this.connection();
     const trimmedName = name.trim();
@@ -564,13 +583,17 @@ export class MealConfigRepository {
     const nextCategory = preferredCategoryKey
       ? sanitizeCategoryKey(preferredCategoryKey)
       : existing.preferred_category_key;
+    const nextCategoryId =
+      preferredCategoryId !== undefined
+        ? preferredCategoryId?.trim() || null
+        : existing.preferred_category_id ?? null;
     const nextSlotKey = existing.is_system ? existing.slot_key : normalizeMealSlotKey(trimmedName);
 
     await db.run(
       `UPDATE meal_slots
-       SET name = ?, slot_key = ?, preferred_category_key = ?, updated_at = ?
+       SET name = ?, slot_key = ?, preferred_category_key = ?, preferred_category_id = ?, updated_at = ?
        WHERE id = ?`,
-      [trimmedName, nextSlotKey, nextCategory, now, mealSlotId],
+      [trimmedName, nextSlotKey, nextCategory, nextCategoryId, now, mealSlotId],
     );
 
     await this.syncTracking.recordMealSlotUpsert(db, mealSlotId);

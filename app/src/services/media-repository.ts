@@ -30,15 +30,18 @@ export class MediaRepository {
        OR EXISTS (
          SELECT 1 FROM pantry_items WHERE product_photo_id = ?
        )
+       OR EXISTS (
+         SELECT 1 FROM product_catalog WHERE product_photo_id = ?
+       )
        LIMIT 1`,
-      [mediaId, mediaId, mediaId, mediaId],
+      [mediaId, mediaId, mediaId, mediaId, mediaId],
     );
 
     return (result.values ?? []).length > 0;
   }
 
   /**
-   * Löscht Metadaten nur, wenn weder Rezept, Kochereignis, Lagerort noch Vorrat
+   * Löscht Metadaten nur, wenn weder Rezept, Kochereignis, Lagerort, Vorrat noch Produktkatalog
    * auf das Medium verweist.
    * Die verschlüsselte Datei muss vorher erfolgreich entfernt worden sein.
    */
@@ -71,8 +74,13 @@ export class MediaRepository {
            SELECT 1
            FROM pantry_items
            WHERE product_photo_id = ?
+         )
+         AND NOT EXISTS (
+           SELECT 1
+           FROM product_catalog
+           WHERE product_photo_id = ?
          )`,
-      [mediaId, mediaId, mediaId, mediaId, mediaId],
+      [mediaId, mediaId, mediaId, mediaId, mediaId, mediaId],
     );
 
     if (Number(res.changes?.changes ?? 0) > 0) {

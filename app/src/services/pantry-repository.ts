@@ -1,5 +1,7 @@
+import { PANTRY_COOKING_DEDUCTION_SETTINGS_KEY } from './cooking-consumption-types';
 import { DatabaseService } from './database-service';
 import type { StoredMediaAsset } from './media-vault';
+import type { ProductNutriments } from './product-recognition-types';
 import { SyncTrackingService } from './sync-tracking-service';
 import { makeUuid } from './uuid';
 
@@ -35,6 +37,12 @@ export interface PantryItem {
   purchase_price: number | null;
   last_purchased_at: string | null;
   applied_movement_ids: string[];
+  product_id?: string | null;
+  category?: string;
+  ingredients_text?: string;
+  allergens?: string[];
+  nutriments?: ProductNutriments;
+  source_attribution?: string;
   created_at: string;
   updated_at: string;
 }
@@ -49,6 +57,12 @@ export interface PantryItemDraft {
   barcode?: string;
   purchase_price?: number | null;
   last_purchased_at?: string | null;
+  product_id?: string | null;
+  category?: string;
+  ingredients_text?: string;
+  allergens?: string[];
+  nutriments?: ProductNutriments;
+  source_attribution?: string;
 }
 
 export interface LocationDeleteImpact {
@@ -97,9 +111,12 @@ function normalizeBestBeforeDate(value: string | null | undefined): string | nul
   return trimmed;
 }
 
-function normalizeQuantity(value: number | null | undefined): number | null {
+function normalizeQuantity(
+  value: number | null | undefined,
+  allowNegative = false,
+): number | null {
   if (value === null || value === undefined) return null;
-  if (!Number.isFinite(value) || value < 0) {
+  if (!Number.isFinite(value) || (!allowNegative && value < 0)) {
     throw new Error('Die Menge darf nicht negativ sein.');
   }
   return Math.round(value * 1000) / 1000;
@@ -129,6 +146,40 @@ function parseAppliedMovementIds(raw: unknown): string[] {
     }
   }
   return [];
+}
+
+function parseStringArrayJson(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map(v => String(v).trim()).filter(Boolean);
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) {
+        return parsed.map(v => String(v).trim()).filter(Boolean);
+      }
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function parseNutrimentsJson(raw: unknown): ProductNutriments {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    return raw as ProductNutriments;
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as ProductNutriments;
+      }
+    } catch {
+      return {};
+    }
+  }
+  return {};
 }
 
 export function getLocalTodayIso(reference = new Date()): string {
@@ -599,6 +650,12 @@ export class PantryRepository {
           : Number(row.purchase_price),
       last_purchased_at: row.last_purchased_at ? String(row.last_purchased_at) : null,
       applied_movement_ids: parseAppliedMovementIds(row.applied_movement_ids_json),
+      product_id: row.product_id ? String(row.product_id) : null,
+      category: String(row.category ?? ''),
+      ingredients_text: String(row.ingredients_text ?? ''),
+      allergens: parseStringArrayJson(row.allergens_json ?? row.allergens),
+      nutriments: parseNutrimentsJson(row.nutriments_json ?? row.nutriments),
+      source_attribution: String(row.source_attribution ?? ''),
       created_at: String(row.created_at ?? ''),
       updated_at: String(row.updated_at ?? ''),
     };
@@ -610,7 +667,9 @@ export class PantryRepository {
       SELECT id, name, normalized_name, quantity, unit,
              storage_location_id, product_photo_id, best_before_date,
              brand, barcode, purchase_price, last_purchased_at,
-             applied_movement_ids_json, created_at, updated_at
+             applied_movement_ids_json, product_id, category,
+             ingredients_text, allergens_json, nutriments_json,
+             source_attribution, created_at, updated_at
       FROM pantry_items
       ORDER BY
         CASE WHEN best_before_date IS NULL OR best_before_date = '' THEN 1 ELSE 0 END ASC,
@@ -629,7 +688,9 @@ export class PantryRepository {
       SELECT id, name, normalized_name, quantity, unit,
              storage_location_id, product_photo_id, best_before_date,
              brand, barcode, purchase_price, last_purchased_at,
-             applied_movement_ids_json, created_at, updated_at
+             applied_movement_ids_json, product_id, category,
+             ingredients_text, allergens_json, nutriments_json,
+             source_attribution, created_at, updated_at
       FROM pantry_items
       WHERE storage_location_id IS NULL OR trim(storage_location_id) = ''
       ORDER BY
@@ -706,6 +767,16 @@ export class PantryRepository {
     const barcode = (draft.barcode ?? '').trim();
     const purchasePrice = normalizePurchasePrice(draft.purchase_price);
     const lastPurchasedAt = draft.last_purchased_at?.trim() || null;
+    const productId = draft.product_id?.trim() || null;
+    const category = (draft.category ?? '').trim();
+    const ingredientsText = (draft.ingredients_text ?? '').trim();
+    const allergensJson = JSON.stringify(
+      Array.isArray(draft.allergens)
+        ? draft.allergens.map(a => String(a).trim()).filter(Boolean)
+        : [],
+    );
+    const nutrimentsJson = JSON.stringify(draft.nutriments ?? {});
+    const sourceAttribution = (draft.source_attribution ?? '').trim();
 
     const db = await this.connection();
     const id = makeUuid();
@@ -732,8 +803,10 @@ export class PantryRepository {
          (id, name, normalized_name, quantity, unit,
           storage_location_id, product_photo_id, best_before_date,
           brand, barcode, purchase_price, last_purchased_at,
-          applied_movement_ids_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?)`,
+          applied_movement_ids_json, product_id, category,
+          ingredients_text, allergens_json, nutriments_json,
+          source_attribution, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
           name,
@@ -747,6 +820,12 @@ export class PantryRepository {
           barcode,
           purchasePrice,
           lastPurchasedAt,
+          productId,
+          category,
+          ingredientsText,
+          allergensJson,
+          nutrimentsJson,
+          sourceAttribution,
           now,
           now,
         ],
@@ -776,19 +855,39 @@ export class PantryRepository {
       throw new Error('Der Name des Vorrats darf nicht leer sein.');
     }
 
-    const quantity = normalizeQuantity(draft.quantity);
     const unit = draft.unit.trim();
     const locationId = draft.storage_location_id?.trim() || null;
     const bestBeforeDate = normalizeBestBeforeDate(draft.best_before_date);
 
     const db = await this.connection();
+    let allowNegative = false;
+    if (draft.quantity !== null && draft.quantity !== undefined && draft.quantity < 0) {
+      try {
+        const settingRes = await db.query(
+          `SELECT value_json FROM app_settings WHERE key = ? LIMIT 1`,
+          [PANTRY_COOKING_DEDUCTION_SETTINGS_KEY],
+        );
+        const rawJson = (
+          (settingRes.values ?? [])[0] as { value_json?: string } | undefined
+        )?.value_json;
+        if (rawJson) {
+          const parsed = JSON.parse(rawJson) as { allowNegativeStock?: boolean };
+          allowNegative = Boolean(parsed?.allowNegativeStock);
+        }
+      } catch {
+        allowNegative = false;
+      }
+    }
+    const quantity = normalizeQuantity(draft.quantity, allowNegative);
+
     await db.beginTransaction();
 
     let previousPhotoId: string | null = null;
 
     try {
       const existingRes = await db.query(
-        `SELECT id, product_photo_id, brand, barcode, purchase_price, last_purchased_at
+        `SELECT id, product_photo_id, brand, barcode, purchase_price, last_purchased_at,
+                product_id, category, ingredients_text, allergens_json, nutriments_json, source_attribution
          FROM pantry_items WHERE id = ?`,
         [id],
       );
@@ -800,6 +899,12 @@ export class PantryRepository {
             barcode?: string;
             purchase_price?: number | null;
             last_purchased_at?: string | null;
+            product_id?: string | null;
+            category?: string;
+            ingredients_text?: string;
+            allergens_json?: string;
+            nutriments_json?: string;
+            source_attribution?: string;
           }
         | undefined;
 
@@ -844,12 +949,36 @@ export class PantryRepository {
         draft.last_purchased_at !== undefined
           ? draft.last_purchased_at?.trim() || null
           : existing.last_purchased_at ?? null;
+      const productId =
+        draft.product_id !== undefined
+          ? draft.product_id?.trim() || null
+          : existing.product_id ?? null;
+      const category =
+        draft.category !== undefined ? draft.category.trim() : String(existing.category ?? '');
+      const ingredientsText =
+        draft.ingredients_text !== undefined
+          ? draft.ingredients_text.trim()
+          : String(existing.ingredients_text ?? '');
+      const allergensJson =
+        draft.allergens !== undefined
+          ? JSON.stringify(draft.allergens.map(a => String(a).trim()).filter(Boolean))
+          : String(existing.allergens_json ?? '[]');
+      const nutrimentsJson =
+        draft.nutriments !== undefined
+          ? JSON.stringify(draft.nutriments ?? {})
+          : String(existing.nutriments_json ?? '{}');
+      const sourceAttribution =
+        draft.source_attribution !== undefined
+          ? draft.source_attribution.trim()
+          : String(existing.source_attribution ?? '');
 
       await db.run(
         `UPDATE pantry_items
          SET name = ?, normalized_name = ?, quantity = ?, unit = ?,
              storage_location_id = ?, best_before_date = ?,
              brand = ?, barcode = ?, purchase_price = ?, last_purchased_at = ?,
+             product_id = ?, category = ?, ingredients_text = ?,
+             allergens_json = ?, nutriments_json = ?, source_attribution = ?,
              updated_at = ?
          WHERE id = ?`,
         [
@@ -863,6 +992,12 @@ export class PantryRepository {
           barcode,
           purchasePrice,
           lastPurchasedAt,
+          productId,
+          category,
+          ingredientsText,
+          allergensJson,
+          nutrimentsJson,
+          sourceAttribution,
           new Date().toISOString(),
           id,
         ],

@@ -190,7 +190,7 @@ describe('Flexible Mahlzeitenplanung v15 (Migration, Fälle A–F, Sync & Backup
     await DatabaseService.getInstance().runSchemaMigration(db);
 
     const ver = await db.getVersion();
-    expect(ver.version).toBe(16);
+    expect(ver.version).toBe(20);
 
     // 1. Standard-Mahlzeiten: Nur Abendessen mit Suppe/Hauptgericht/Beilage aktiv
     const mealTypesRes = await db.query(

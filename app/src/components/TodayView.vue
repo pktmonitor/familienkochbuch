@@ -52,6 +52,13 @@
     </p>
 
     <template v-else-if="todayWeeklyDay">
+      <p
+        v-if="weeklySuccess"
+        class="weekly-message weekly-success"
+        role="status"
+      >
+        {{ weeklySuccess }}
+      </p>
       <template v-if="hasTodayPlannedMeals">
         <div
           v-for="section in plannedMealSections"
@@ -272,6 +279,7 @@ const props = defineProps<{
   todayDateLabel: string;
   weeklyLoading: boolean;
   weeklyError: string | null;
+  weeklySuccess?: string | null;
   weeklyBusy: boolean;
   todayWeeklyDay: WeeklyPlanDay | null;
   activeMealsForToday: ReadonlyArray<MealTypeWithSlots>;

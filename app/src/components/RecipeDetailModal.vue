@@ -25,8 +25,18 @@
 
       <div class="detail-inner">
         <div class="detail-header">
+          <div
+            v-if="resolvedCategoryRecords.length > 0"
+            class="detail-category-badges"
+          >
+            <CategoryBadge
+              v-for="cat in resolvedCategoryRecords"
+              :key="cat.id"
+              :category="cat"
+            />
+          </div>
           <span
-            v-if="recipe.category && recipe.category.trim()"
+            v-else-if="recipe.category && recipe.category.trim()"
             class="detail-category-eyebrow"
           >
             {{ getRecipeCategoryDisplayLabel(recipe.category) }}
@@ -69,6 +79,53 @@
             🕒 Geeignet für: {{ suitableMealLabels.join(', ') }}
           </span>
         </div>
+
+        <section
+          class="detail-cook-mode-cta"
+          aria-label="Schritt-für-Schritt-Kochmodus"
+        >
+          <template v-if="hasMatchingCookingSession">
+            <div class="detail-cook-mode-copy">
+              <strong>Kochmodus läuft gerade</strong>
+              <span>{{ matchingSessionSummary }}</span>
+            </div>
+            <div class="detail-cook-mode-buttons">
+              <button
+                type="button"
+                class="btn btn-primary detail-cook-now-btn"
+                @click="emit('resume-cooking')"
+              >
+                ▶ Kochen fortsetzen
+              </button>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                @click="emit('restart-cooking', recipe)"
+              >
+                Neu starten
+              </button>
+            </div>
+          </template>
+          <template v-else>
+            <div class="detail-cook-mode-copy">
+              <strong>Bereit zum Kochen?</strong>
+              <span>
+                {{
+                  recipe.steps && recipe.steps.length > 0
+                    ? `Schritt für Schritt durch alle ${recipe.steps.length} Arbeitsschritte mit Zutaten & Timern.`
+                    : 'Interaktive Kochansicht mit skalierten Zutaten & Timern starten.'
+                }}
+              </span>
+            </div>
+            <button
+              type="button"
+              class="btn btn-primary detail-cook-now-btn"
+              @click="emit('start-cooking', recipe)"
+            >
+              🍳 Jetzt kochen
+            </button>
+          </template>
+        </section>
 
         <section class="servings-adjuster">
           <div class="servings-adjuster-heading">
@@ -248,6 +305,22 @@
           <button
             type="button"
             class="btn btn-primary"
+            @click="hasMatchingCookingSession ? emit('resume-cooking') : emit('start-cooking', recipe)"
+          >
+            {{ hasMatchingCookingSession ? '▶ Kochen fortsetzen' : '🍳 Jetzt kochen' }}
+          </button>
+
+          <button
+            type="button"
+            class="btn btn-secondary"
+            @click="emit('mark-cooked-now', recipe)"
+          >
+            ✓ Direkt als gekocht erfassen
+          </button>
+
+          <button
+            type="button"
+            class="btn btn-secondary"
             @click="emit('start-timer', recipe)"
           >
             Timer starten
@@ -434,9 +507,16 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
+import CategoryBadge from './CategoryBadge.vue';
 import type { Recipe } from '../services/recipe-repository';
 import type { FamilyMember } from '../services/family-repository';
 import type { MealTypeWithSlots } from '../services/meal-config-types';
+import type { RecipeCategoryRecord } from '../services/recipe-category-types';
+import type { CookingModeSession } from '../services/cooking-mode-service';
+import {
+  buildCategoryLookupMap,
+  getRecipeCategoryRecords,
+} from '../services/recipe-categories';
 
 type RecipePreferenceChoice = 'likes' | 'dislikes' | null;
 
@@ -464,6 +544,7 @@ const props = defineProps<{
   scaledIngredients: ReadonlyArray<ScaledIngredientDisplay>;
   familyMembers: ReadonlyArray<FamilyMember>;
   mealTypes?: ReadonlyArray<MealTypeWithSlots>;
+  categoryRecords?: ReadonlyArray<RecipeCategoryRecord>;
   preferences: Record<string, RecipePreferenceChoice>;
   preferencesBusy: boolean;
   preferencesError: string | null;
@@ -478,9 +559,41 @@ const props = defineProps<{
   shareIncludePreferences: boolean;
   shareBusy: boolean;
   shareError: string | null;
+  activeCookingSession?: CookingModeSession | null;
   getRecipeCategoryDisplayLabel: (category: string | null | undefined) => string;
   formatLastCookedDate: (value: string) => string;
 }>();
+
+const hasMatchingCookingSession = computed(
+  () =>
+    Boolean(props.recipe) &&
+    Boolean(props.activeCookingSession) &&
+    props.activeCookingSession?.recipeId === props.recipe?.id,
+);
+
+const matchingSessionSummary = computed(() => {
+  const session = props.activeCookingSession;
+  if (!session || !props.recipe) return '';
+  if (session.stage === 'completion') {
+    return 'Abschluss „Rezept fertig gekocht!“ wartet noch auf Speicherung.';
+  }
+  const total = props.recipe.steps.filter(s => s.trim()).length;
+  if (total > 0) {
+    const step = Math.min(session.currentStepIndex + 1, total);
+    return `Gespeichert bei Schritt ${step} von ${total} (${session.servings} Portionen).`;
+  }
+  return `Gespeichert (${session.servings} Portionen).`;
+});
+
+const resolvedCategoryRecords = computed(() => {
+  if (!props.recipe || !props.categoryRecords || props.categoryRecords.length === 0) {
+    return [];
+  }
+  return getRecipeCategoryRecords(
+    props.recipe,
+    buildCategoryLookupMap(props.categoryRecords),
+  );
+});
 
 const suitableMealLabels = computed(() => {
   const ids = props.recipe?.suitable_meal_type_ids ?? [];
@@ -506,6 +619,10 @@ const emit = defineEmits<{
   (e: 'reset-target-servings'): void;
   (e: 'set-preference', memberId: string, preference: RecipePreferenceChoice): void;
   (e: 'edit', recipe: Recipe): void;
+  (e: 'start-cooking', recipe: Recipe): void;
+  (e: 'resume-cooking'): void;
+  (e: 'restart-cooking', recipe: Recipe): void;
+  (e: 'mark-cooked-now', recipe: Recipe): void;
   (e: 'start-timer', recipe: Recipe): void;
   (e: 'add-to-shopping', recipe: Recipe): void;
   (e: 'export-pdf'): void;
@@ -538,6 +655,12 @@ function onServingsInput(event: Event): void {
   align-items: flex-start;
   gap: 6px;
   margin-bottom: var(--space-4);
+}
+
+.detail-category-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .detail-category-eyebrow {
@@ -800,6 +923,47 @@ function onServingsInput(event: Event): void {
 
 .detail-actions-bar .btn {
   flex: 1 1 180px;
+}
+
+.detail-cook-mode-cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-5);
+  padding: var(--space-4);
+  border: 2px solid var(--color-primary-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-primary-soft);
+}
+
+.detail-cook-mode-copy {
+  display: grid;
+  gap: 3px;
+  flex: 1 1 210px;
+}
+
+.detail-cook-mode-copy strong {
+  color: var(--color-primary-text);
+  font-size: var(--text-md);
+}
+
+.detail-cook-mode-copy span {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.detail-cook-mode-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.detail-cook-now-btn {
+  min-height: 48px;
+  padding: 10px 20px;
+  font-size: var(--text-base);
 }
 
 @media (max-width: 600px) {

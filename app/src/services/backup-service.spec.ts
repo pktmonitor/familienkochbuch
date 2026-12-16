@@ -268,7 +268,13 @@ describe('BackupService – Export, Konfliktvorschau & Wiederherstellung', () =>
           },
         ],
       }) // shopping_items
-      .mockResolvedValueOnce({ values: [] }); // shopping_category_orders
+      .mockResolvedValueOnce({ values: [] }) // shopping_category_orders
+      .mockResolvedValueOnce({ values: [] }) // shopping_purchases
+      .mockResolvedValueOnce({ values: [] }) // pantry_stock_movements
+      .mockResolvedValueOnce({ values: [] }) // recipe_categories
+      .mockResolvedValueOnce({ values: [] }) // recipe_category_merges
+      .mockResolvedValueOnce({ values: [] }) // cooking_pantry_consumptions
+      .mockResolvedValueOnce({ values: [] }); // app_settings (pantry_cooking_deduction_settings)
 
     const { bytes, payload } = await service.exportFullBackup('Sicher123!', {
       iterations: 100_000,

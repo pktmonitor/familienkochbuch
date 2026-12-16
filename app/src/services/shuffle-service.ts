@@ -4,7 +4,8 @@ import {
 } from './recipe-filtering';
 
 import type { MealSlotCategoryKey, MealTypeWithSlots } from './meal-config-types';
-import { getShuffleCategory } from './recipe-categories';
+import type { RecipeCategoryRecord } from './recipe-category-types';
+import { recipeMatchesShuffleSlot } from './recipe-categories';
 export { getShuffleCategory } from './recipe-categories';
 
 export type ShuffleCategory = 'soup' | 'main' | 'side';
@@ -13,6 +14,8 @@ export type ShuffleProposalKey = 'A' | 'B' | 'C';
 export interface ShuffleRecipe {
   id: string;
   category: string | null | undefined;
+  category_id?: string | null;
+  category_ids?: readonly string[];
   suitable_meal_type_ids?: readonly string[];
 }
 
@@ -38,6 +41,8 @@ export interface ShuffleOptions {
   recentlyCookedRecipeIds?: readonly string[];
   /** Ignoriert Likes und Dislikes vollständig. */
   ignoreFamilyPreferences?: boolean;
+  /** Optionale Kategorien-Zuordnungstabelle für benutzerdefinierte Kategorien. */
+  categoriesById?: ReadonlyMap<string, RecipeCategoryRecord>;
 }
 
 interface Candidate<T extends ShuffleRecipe> {
@@ -122,6 +127,7 @@ function prepareCandidatePools<T extends ShuffleRecipe>(
   preferences: readonly FamilyRecipePreferenceRow[],
   recentlyCookedRecipeIds: readonly string[] = [],
   ignoreFamilyPreferences = false,
+  categoriesById?: ReadonlyMap<string, RecipeCategoryRecord>,
 ): Record<ShuffleCategory, CandidatePool<T>> {
   const pools = createEmptyPools<T>();
   const uniqueRecipes: T[] = [];
@@ -133,10 +139,16 @@ function prepareCandidatePools<T extends ShuffleRecipe>(
     seenIds.add(recipe.id);
     uniqueRecipes.push(recipe);
 
-    const category = getShuffleCategory(recipe.category);
-
-    if (category) {
-      pools[category].recipes.push(recipe);
+    for (const category of CATEGORY_ORDER) {
+      if (
+        recipeMatchesShuffleSlot(
+          recipe,
+          { preferred_category_key: category },
+          categoriesById,
+        )
+      ) {
+        pools[category].recipes.push(recipe);
+      }
     }
   }
 
@@ -288,6 +300,7 @@ export function createShuffleProposals<T extends ShuffleRecipe>(
     preferences,
     options.recentlyCookedRecipeIds ?? [],
     options.ignoreFamilyPreferences ?? false,
+    options.categoriesById,
   );
 
   const random = getRandomSource(options.seed);
@@ -316,6 +329,7 @@ export function reshuffleProposalCategory<T extends ShuffleRecipe>(
     preferences,
     options.recentlyCookedRecipeIds ?? [],
     options.ignoreFamilyPreferences ?? false,
+    options.categoriesById,
   );
 
   const currentRecipe = proposal.slots[category];
@@ -409,6 +423,7 @@ export interface FlexibleShuffleSlotSpec {
   slotKey: string;
   slotName: string;
   preferredCategoryKey: MealSlotCategoryKey;
+  preferredCategoryId?: string | null;
 }
 
 export interface FlexibleShuffleProposal<T extends ShuffleRecipe> {
@@ -453,6 +468,7 @@ export function buildActiveShuffleSlotsForDate(
         slotKey: slot.slot_key,
         slotName: slot.name,
         preferredCategoryKey: slot.preferred_category_key,
+        preferredCategoryId: slot.preferred_category_id ?? null,
       });
     }
   }
@@ -467,6 +483,7 @@ function buildFlexibleSlotPool<T extends ShuffleRecipe>(
   preferences: readonly FamilyRecipePreferenceRow[],
   recentlyCookedIds: ReadonlySet<string>,
   ignoreFamilyPreferences: boolean,
+  categoriesById?: ReadonlyMap<string, RecipeCategoryRecord>,
 ): CandidatePool<T> {
   const uniqueRecipes: T[] = [];
   const seenIds = new Set<string>();
@@ -479,11 +496,17 @@ function buildFlexibleSlotPool<T extends ShuffleRecipe>(
       continue;
     }
 
-    if (spec.preferredCategoryKey !== 'any') {
-      const cat = getShuffleCategory(recipe.category);
-      if (cat !== spec.preferredCategoryKey) {
-        continue;
-      }
+    if (
+      !recipeMatchesShuffleSlot(
+        recipe,
+        {
+          preferred_category_key: spec.preferredCategoryKey,
+          preferred_category_id: spec.preferredCategoryId,
+        },
+        categoriesById,
+      )
+    ) {
+      continue;
     }
 
     uniqueRecipes.push(recipe);
@@ -545,6 +568,7 @@ export function createFlexibleShuffleProposals<T extends ShuffleRecipe>(
         preferences,
         recentlyCookedIds,
         ignoreFamily,
+        options.categoriesById,
       ),
     );
   }
@@ -596,6 +620,7 @@ export function reshuffleFlexibleProposalSlot<T extends ShuffleRecipe>(
     preferences,
     recentlyCookedIds,
     ignoreFamily,
+    options.categoriesById,
   );
 
   const currentRecipe = proposal.recipesBySlotId[mealSlotId] ?? null;

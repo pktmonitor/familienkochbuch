@@ -11,9 +11,20 @@ import {
   MEAL_SLOT_IDS,
   MEAL_TYPE_IDS,
 } from './meal-config-types';
+import {
+  DEFAULT_SEEDED_RECIPE_CATEGORIES,
+  RECIPE_CATEGORY_COLORS,
+  deriveLegacyCategoryUuid,
+} from './recipe-category-types';
+import {
+  getRecipeCategoryGroupKey,
+  getStandardCategoryIdForText,
+  normalizeCategoryNameForMatch,
+  parseCategoryIdsJson,
+} from './recipe-categories';
 
 const DATABASE_NAME = 'familienkochbuch';
-const DATABASE_VERSION = 16;
+const DATABASE_VERSION = 20;
 
 const MEDIA_ASSETS_SCHEMA = `
   CREATE TABLE IF NOT EXISTS media_assets (
@@ -109,6 +120,7 @@ const MEAL_SLOTS_SCHEMA = `
     slot_key TEXT NOT NULL DEFAULT 'custom',
     preferred_category_key TEXT NOT NULL DEFAULT 'any'
       CHECK (preferred_category_key IN ('soup', 'main', 'side', 'any')),
+    preferred_category_id TEXT,
     sort_order INTEGER NOT NULL DEFAULT 0,
     is_active INTEGER NOT NULL DEFAULT 1,
     is_system INTEGER NOT NULL DEFAULT 0,
@@ -123,6 +135,41 @@ const MEAL_SLOTS_SCHEMA = `
 const MEAL_SLOTS_INDEX = `
   CREATE INDEX IF NOT EXISTS idx_meal_slots_meal_type
   ON meal_slots(meal_type_id, sort_order, name);
+`;
+
+const RECIPE_CATEGORIES_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS recipe_categories (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+    normalized_name TEXT NOT NULL,
+    color TEXT NOT NULL DEFAULT 'sage',
+    icon TEXT NOT NULL DEFAULT '',
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    is_system INTEGER NOT NULL DEFAULT 0,
+    system_key TEXT CHECK (system_key IS NULL OR system_key IN ('main', 'soup', 'side')),
+    archived_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+`;
+
+const RECIPE_CATEGORIES_SORT_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_recipe_categories_sort
+  ON recipe_categories(sort_order, name);
+`;
+
+const RECIPE_CATEGORIES_NAME_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_recipe_categories_normalized_name
+  ON recipe_categories(normalized_name);
+`;
+
+const RECIPE_CATEGORY_MERGES_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS recipe_category_merges (
+    source_category_id TEXT PRIMARY KEY NOT NULL,
+    target_category_id TEXT NOT NULL,
+    source_name TEXT NOT NULL DEFAULT '',
+    merged_at TEXT NOT NULL
+  );
 `;
 
 const MEAL_DAY_SKIPS_SCHEMA = `
@@ -215,6 +262,7 @@ const COOKING_EVENTS_SCHEMA = `
     photo_id TEXT,
     completion_type TEXT NOT NULL DEFAULT 'cooked'
       CHECK (completion_type IN ('cooked', 'auto_archived')),
+    note TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     FOREIGN KEY (recipe_id) REFERENCES recipes(id),
@@ -280,7 +328,7 @@ const PANTRY_ITEMS_SCHEMA = `
     id TEXT PRIMARY KEY NOT NULL,
     name TEXT NOT NULL CHECK (length(trim(name)) > 0),
     normalized_name TEXT NOT NULL,
-    quantity REAL CHECK (quantity IS NULL OR quantity >= 0),
+    quantity REAL,
     unit TEXT NOT NULL DEFAULT '',
     storage_location_id TEXT,
     product_photo_id TEXT,
@@ -290,6 +338,12 @@ const PANTRY_ITEMS_SCHEMA = `
     purchase_price REAL CHECK (purchase_price IS NULL OR purchase_price >= 0),
     last_purchased_at TEXT,
     applied_movement_ids_json TEXT NOT NULL DEFAULT '[]',
+    product_id TEXT,
+    category TEXT NOT NULL DEFAULT '',
+    ingredients_text TEXT NOT NULL DEFAULT '',
+    allergens_json TEXT NOT NULL DEFAULT '[]',
+    nutriments_json TEXT NOT NULL DEFAULT '{}',
+    source_attribution TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     FOREIGN KEY (storage_location_id)
@@ -307,6 +361,64 @@ const PANTRY_ITEMS_NAME_INDEX = `
 const PANTRY_ITEMS_LOCATION_INDEX = `
   CREATE INDEX IF NOT EXISTS idx_pantry_items_location
   ON pantry_items(storage_location_id);
+`;
+
+const PANTRY_ITEMS_BARCODE_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_pantry_items_barcode
+  ON pantry_items(barcode);
+`;
+
+const PANTRY_ITEMS_PRODUCT_ID_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_pantry_items_product_id
+  ON pantry_items(product_id);
+`;
+
+const PRODUCT_CATALOG_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS product_catalog (
+    id TEXT PRIMARY KEY NOT NULL,
+    barcode TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+    normalized_name TEXT NOT NULL,
+    brand TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT '',
+    default_quantity REAL CHECK (default_quantity IS NULL OR default_quantity > 0),
+    default_unit TEXT NOT NULL DEFAULT '',
+    package_label TEXT NOT NULL DEFAULT '',
+    ingredients_text TEXT NOT NULL DEFAULT '',
+    allergens_json TEXT NOT NULL DEFAULT '[]',
+    nutriments_json TEXT NOT NULL DEFAULT '{}',
+    product_photo_id TEXT,
+    source TEXT NOT NULL DEFAULT 'manual'
+      CHECK (source IN ('manual', 'openfoodfacts', 'ocr', 'pantry')),
+    source_attribution TEXT NOT NULL DEFAULT '',
+    source_license TEXT NOT NULL DEFAULT '',
+    external_product_url TEXT NOT NULL DEFAULT '',
+    default_storage_location_id TEXT,
+    cached_at TEXT,
+    last_used_at TEXT NOT NULL,
+    use_count INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (product_photo_id)
+      REFERENCES media_assets(id) ON DELETE SET NULL,
+    FOREIGN KEY (default_storage_location_id)
+      REFERENCES storage_locations(id) ON DELETE SET NULL
+  );
+`;
+
+const PRODUCT_CATALOG_BARCODE_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_product_catalog_barcode
+  ON product_catalog(barcode);
+`;
+
+const PRODUCT_CATALOG_NAME_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_product_catalog_normalized_name
+  ON product_catalog(normalized_name);
+`;
+
+const PRODUCT_CATALOG_LAST_USED_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_product_catalog_last_used
+  ON product_catalog(last_used_at DESC, use_count DESC);
 `;
 
 const APP_SETTINGS_SCHEMA = `
@@ -668,8 +780,9 @@ const PANTRY_STOCK_MOVEMENTS_SCHEMA = `
     id TEXT PRIMARY KEY NOT NULL,
     pantry_item_id TEXT NOT NULL,
     purchase_id TEXT,
+    cooking_consumption_id TEXT,
     movement_type TEXT NOT NULL
-      CHECK (movement_type IN ('purchase', 'purchase_undo', 'manual_adjustment', 'correction')),
+      CHECK (movement_type IN ('purchase', 'purchase_undo', 'cooking', 'cooking_undo', 'manual_adjustment', 'correction')),
     delta_quantity REAL NOT NULL,
     applied_delta REAL NOT NULL,
     unit TEXT NOT NULL DEFAULT '',
@@ -690,6 +803,52 @@ const PANTRY_STOCK_MOVEMENTS_PURCHASE_UNIQUE_INDEX = `
   CREATE UNIQUE INDEX IF NOT EXISTS idx_pantry_stock_movements_purchase_type
   ON pantry_stock_movements(purchase_id, movement_type)
   WHERE purchase_id IS NOT NULL;
+`;
+
+const PANTRY_STOCK_MOVEMENTS_COOKING_UNIQUE_INDEX = `
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_pantry_stock_movements_cooking_type
+  ON pantry_stock_movements(cooking_consumption_id, movement_type)
+  WHERE cooking_consumption_id IS NOT NULL;
+`;
+
+const COOKING_PANTRY_CONSUMPTIONS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS cooking_pantry_consumptions (
+    id TEXT PRIMARY KEY NOT NULL,
+    cooking_event_id TEXT NOT NULL,
+    recipe_id TEXT NOT NULL,
+    recipe_name TEXT NOT NULL DEFAULT '',
+    recipe_ingredient_id TEXT,
+    ingredient_name TEXT NOT NULL DEFAULT '',
+    pantry_item_id TEXT,
+    pantry_item_name TEXT NOT NULL DEFAULT '',
+    planned_servings REAL,
+    cooked_servings REAL NOT NULL CHECK (cooked_servings > 0),
+    requested_quantity REAL,
+    requested_unit TEXT NOT NULL DEFAULT '',
+    deducted_quantity REAL NOT NULL DEFAULT 0,
+    deducted_unit TEXT NOT NULL DEFAULT '',
+    shortfall_quantity REAL NOT NULL DEFAULT 0,
+    stock_movement_id TEXT,
+    undo_movement_id TEXT,
+    status TEXT NOT NULL DEFAULT 'applied'
+      CHECK (status IN ('applied', 'reverted', 'skipped')),
+    reason TEXT NOT NULL DEFAULT '',
+    device_id TEXT NOT NULL DEFAULT '',
+    reverted_at TEXT,
+    reverted_by_device_id TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+`;
+
+const COOKING_PANTRY_CONSUMPTIONS_EVENT_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_cooking_pantry_consumptions_event
+  ON cooking_pantry_consumptions(cooking_event_id);
+`;
+
+const COOKING_PANTRY_CONSUMPTIONS_PANTRY_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_cooking_pantry_consumptions_pantry
+  ON cooking_pantry_consumptions(pantry_item_id, created_at DESC);
 `;
 
 export class DatabaseService {
@@ -907,6 +1066,36 @@ export class DatabaseService {
           PANTRY_STOCK_MOVEMENTS_PURCHASE_UNIQUE_INDEX,
         ],
       },
+      {
+        toVersion: 17,
+        statements: [
+          RECIPE_CATEGORIES_SCHEMA,
+          RECIPE_CATEGORIES_SORT_INDEX,
+          RECIPE_CATEGORIES_NAME_INDEX,
+          RECIPE_CATEGORY_MERGES_SCHEMA,
+        ],
+      },
+      {
+        toVersion: 18,
+        statements: [
+          COOKING_PANTRY_CONSUMPTIONS_SCHEMA,
+          COOKING_PANTRY_CONSUMPTIONS_EVENT_INDEX,
+          COOKING_PANTRY_CONSUMPTIONS_PANTRY_INDEX,
+        ],
+      },
+      {
+        toVersion: 19,
+        statements: [],
+      },
+      {
+        toVersion: 20,
+        statements: [
+          PRODUCT_CATALOG_SCHEMA,
+          PRODUCT_CATALOG_BARCODE_INDEX,
+          PRODUCT_CATALOG_NAME_INDEX,
+          PRODUCT_CATALOG_LAST_USED_INDEX,
+        ],
+      },
     ]);
 
     const exists = await this.sqlite.isConnection(
@@ -962,6 +1151,8 @@ export class DatabaseService {
         name TEXT NOT NULL,
         description TEXT NOT NULL DEFAULT '',
         category TEXT NOT NULL DEFAULT '',
+        category_id TEXT,
+        category_ids_json TEXT NOT NULL DEFAULT '[]',
         suitable_meal_type_ids_json TEXT NOT NULL DEFAULT '[]',
         main_photo_id TEXT,
         default_servings INTEGER NOT NULL DEFAULT 4,
@@ -989,6 +1180,9 @@ export class DatabaseService {
         quantity REAL,
         unit TEXT NOT NULL DEFAULT '',
         position INTEGER NOT NULL DEFAULT 0,
+        pantry_item_id TEXT,
+        pantry_link_mode TEXT NOT NULL DEFAULT 'auto'
+          CHECK (pantry_link_mode IN ('auto', 'linked', 'none')),
         FOREIGN KEY (recipe_id)
           REFERENCES recipes(id) ON DELETE CASCADE
       );
@@ -1031,6 +1225,10 @@ export class DatabaseService {
     await db.execute(PANTRY_ITEMS_SCHEMA);
     await db.execute(PANTRY_ITEMS_NAME_INDEX);
     await db.execute(PANTRY_ITEMS_LOCATION_INDEX);
+    await db.execute(PRODUCT_CATALOG_SCHEMA);
+    await db.execute(PRODUCT_CATALOG_BARCODE_INDEX);
+    await db.execute(PRODUCT_CATALOG_NAME_INDEX);
+    await db.execute(PRODUCT_CATALOG_LAST_USED_INDEX);
     await db.execute(APP_SETTINGS_SCHEMA);
     await db.execute(WEEK_TEMPLATES_SCHEMA);
     await db.execute(WEEK_TEMPLATE_ITEMS_SCHEMA);
@@ -1060,6 +1258,13 @@ export class DatabaseService {
     await db.execute(PANTRY_STOCK_MOVEMENTS_SCHEMA);
     await db.execute(PANTRY_STOCK_MOVEMENTS_PANTRY_INDEX);
     await db.execute(PANTRY_STOCK_MOVEMENTS_PURCHASE_UNIQUE_INDEX);
+    await db.execute(COOKING_PANTRY_CONSUMPTIONS_SCHEMA);
+    await db.execute(COOKING_PANTRY_CONSUMPTIONS_EVENT_INDEX);
+    await db.execute(COOKING_PANTRY_CONSUMPTIONS_PANTRY_INDEX);
+    await db.execute(RECIPE_CATEGORIES_SCHEMA);
+    await db.execute(RECIPE_CATEGORIES_SORT_INDEX);
+    await db.execute(RECIPE_CATEGORIES_NAME_INDEX);
+    await db.execute(RECIPE_CATEGORY_MERGES_SCHEMA);
 
     await db.run(
       `INSERT OR IGNORE INTO schema_migrations
@@ -1147,6 +1352,24 @@ export class DatabaseService {
         "ALTER TABLE recipes ADD COLUMN suitable_meal_type_ids_json TEXT NOT NULL DEFAULT '[]';",
       );
     }
+    if (recipeColNames.size > 0 && !recipeColNames.has('category_id')) {
+      await db.execute('ALTER TABLE recipes ADD COLUMN category_id TEXT;');
+    }
+    if (recipeColNames.size > 0 && !recipeColNames.has('category_ids_json')) {
+      await db.execute(
+        "ALTER TABLE recipes ADD COLUMN category_ids_json TEXT NOT NULL DEFAULT '[]';",
+      );
+    }
+
+    const mealSlotsColumnsResult = await db.query('PRAGMA table_info(meal_slots);');
+    const mealSlotColNames = new Set(
+      ((mealSlotsColumnsResult.values ?? []) as { name?: string }[])
+        .map(column => column.name)
+        .filter(Boolean),
+    );
+    if (mealSlotColNames.size > 0 && !mealSlotColNames.has('preferred_category_id')) {
+      await db.execute('ALTER TABLE meal_slots ADD COLUMN preferred_category_id TEXT;');
+    }
 
     // Bestehende Kochereignisse gelten weiterhin als tatsächlich gekocht.
     // DEFAULT 'cooked' übernimmt diese Klassifizierung bei der Migration.
@@ -1185,6 +1408,11 @@ export class DatabaseService {
       if (!cookingEventColNames.has('meal_slot_name')) {
         await db.execute(
           "ALTER TABLE cooking_events ADD COLUMN meal_slot_name TEXT NOT NULL DEFAULT '';",
+        );
+      }
+      if (!cookingEventColNames.has('note')) {
+        await db.execute(
+          "ALTER TABLE cooking_events ADD COLUMN note TEXT NOT NULL DEFAULT '';",
         );
       }
     }
@@ -1509,6 +1737,194 @@ export class DatabaseService {
       }
     }
 
+    // Version 18: recipe_ingredients um direkte Vorratszuordnung ergänzen.
+    const recipeIngredientColumnsResult = await db.query(
+      'PRAGMA table_info(recipe_ingredients);',
+    );
+    const recipeIngredientColNames = new Set(
+      ((recipeIngredientColumnsResult.values ?? []) as { name?: string }[])
+        .map(col => col.name)
+        .filter(Boolean),
+    );
+    if (recipeIngredientColNames.size > 0) {
+      if (!recipeIngredientColNames.has('pantry_item_id')) {
+        await db.execute('ALTER TABLE recipe_ingredients ADD COLUMN pantry_item_id TEXT;');
+      }
+      if (!recipeIngredientColNames.has('pantry_link_mode')) {
+        await db.execute(
+          "ALTER TABLE recipe_ingredients ADD COLUMN pantry_link_mode TEXT NOT NULL DEFAULT 'auto';",
+        );
+      }
+    }
+
+    // Version 18: pantry_stock_movements um 'cooking' / 'cooking_undo' und cooking_consumption_id erweitern.
+    const movementColsResult = await db.query('PRAGMA table_info(pantry_stock_movements);');
+    const movementColNames = new Set(
+      ((movementColsResult.values ?? []) as { name?: string }[])
+        .map(col => col.name)
+        .filter(Boolean),
+    );
+    if (movementColNames.size > 0 && !movementColNames.has('cooking_consumption_id')) {
+      await db.execute('PRAGMA foreign_keys = OFF;');
+      const hasTxSupport = typeof db.beginTransaction === 'function';
+      try {
+        if (hasTxSupport) {
+          await db.beginTransaction();
+        }
+        await db.execute('DROP INDEX IF EXISTS idx_pantry_stock_movements_pantry_item;');
+        await db.execute('DROP INDEX IF EXISTS idx_pantry_stock_movements_purchase_type;');
+        await db.execute('DROP INDEX IF EXISTS idx_pantry_stock_movements_cooking_type;');
+        await db.execute('DROP TABLE IF EXISTS pantry_stock_movements_v18;');
+        await db.execute(`
+          CREATE TABLE pantry_stock_movements_v18 (
+            id TEXT PRIMARY KEY NOT NULL,
+            pantry_item_id TEXT NOT NULL,
+            purchase_id TEXT,
+            cooking_consumption_id TEXT,
+            movement_type TEXT NOT NULL
+              CHECK (movement_type IN ('purchase', 'purchase_undo', 'cooking', 'cooking_undo', 'manual_adjustment', 'correction')),
+            delta_quantity REAL NOT NULL,
+            applied_delta REAL NOT NULL,
+            unit TEXT NOT NULL DEFAULT '',
+            occurred_at TEXT NOT NULL,
+            device_id TEXT NOT NULL DEFAULT '',
+            note TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );
+        `);
+        await db.execute(`
+          INSERT INTO pantry_stock_movements_v18 (
+            id, pantry_item_id, purchase_id, cooking_consumption_id, movement_type,
+            delta_quantity, applied_delta, unit, occurred_at, device_id, note,
+            created_at, updated_at
+          )
+          SELECT
+            id, pantry_item_id, purchase_id, NULL, movement_type,
+            delta_quantity, applied_delta, unit, occurred_at, device_id, note,
+            created_at, updated_at
+          FROM pantry_stock_movements;
+        `);
+        await db.execute('DROP TABLE pantry_stock_movements;');
+        await db.execute('ALTER TABLE pantry_stock_movements_v18 RENAME TO pantry_stock_movements;');
+        await db.execute(PANTRY_STOCK_MOVEMENTS_PANTRY_INDEX);
+        await db.execute(PANTRY_STOCK_MOVEMENTS_PURCHASE_UNIQUE_INDEX);
+        await db.execute(PANTRY_STOCK_MOVEMENTS_COOKING_UNIQUE_INDEX);
+
+        if (hasTxSupport) {
+          await db.commitTransaction();
+        }
+      } catch (error) {
+        if (hasTxSupport) {
+          await db.rollbackTransaction();
+        }
+        throw error;
+      } finally {
+        await db.execute('PRAGMA foreign_keys = ON;');
+      }
+    }
+    await db.execute(PANTRY_STOCK_MOVEMENTS_COOKING_UNIQUE_INDEX);
+
+    // Version 18: Optional negativen Bestand unterstützen (harte SQL >=0-Prüfung entfernen, App-Logik prüft Einstellung).
+    const pantryTableSqlRes = await db.query(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'pantry_items';",
+    );
+    const pantryTableSql = String(
+      ((pantryTableSqlRes.values ?? [])[0] as { sql?: string } | undefined)?.sql ?? '',
+    );
+    if (/quantity\s*>=\s*0/i.test(pantryTableSql)) {
+      await db.execute('PRAGMA foreign_keys = OFF;');
+      const hasTxSupport = typeof db.beginTransaction === 'function';
+      try {
+        if (hasTxSupport) {
+          await db.beginTransaction();
+        }
+        await db.execute('DROP INDEX IF EXISTS idx_pantry_items_normalized_name;');
+        await db.execute('DROP INDEX IF EXISTS idx_pantry_items_location;');
+        await db.execute('DROP TABLE IF EXISTS pantry_items_v18;');
+        await db.execute(`
+          CREATE TABLE pantry_items_v18 (
+            id TEXT PRIMARY KEY NOT NULL,
+            name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+            normalized_name TEXT NOT NULL,
+            quantity REAL,
+            unit TEXT NOT NULL DEFAULT '',
+            storage_location_id TEXT,
+            product_photo_id TEXT,
+            best_before_date TEXT,
+            brand TEXT NOT NULL DEFAULT '',
+            barcode TEXT NOT NULL DEFAULT '',
+            purchase_price REAL CHECK (purchase_price IS NULL OR purchase_price >= 0),
+            last_purchased_at TEXT,
+            applied_movement_ids_json TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (storage_location_id)
+              REFERENCES storage_locations(id) ON DELETE SET NULL,
+            FOREIGN KEY (product_photo_id)
+              REFERENCES media_assets(id) ON DELETE SET NULL
+          );
+        `);
+        await db.execute(`
+          INSERT INTO pantry_items_v18 (
+            id, name, normalized_name, quantity, unit, storage_location_id,
+            product_photo_id, best_before_date, brand, barcode, purchase_price,
+            last_purchased_at, applied_movement_ids_json, created_at, updated_at
+          )
+          SELECT
+            id, name, normalized_name, quantity, unit, storage_location_id,
+            product_photo_id, best_before_date, brand, barcode, purchase_price,
+            last_purchased_at, applied_movement_ids_json, created_at, updated_at
+          FROM pantry_items;
+        `);
+        await db.execute('DROP TABLE pantry_items;');
+        await db.execute('ALTER TABLE pantry_items_v18 RENAME TO pantry_items;');
+        await db.execute(PANTRY_ITEMS_NAME_INDEX);
+        await db.execute(PANTRY_ITEMS_LOCATION_INDEX);
+
+        if (hasTxSupport) {
+          await db.commitTransaction();
+        }
+      } catch (error) {
+        if (hasTxSupport) {
+          await db.rollbackTransaction();
+        }
+        throw error;
+      } finally {
+        await db.execute('PRAGMA foreign_keys = ON;');
+      }
+    }
+
+    // Version 20: Vorratsartikel um Produkt-ID, Kategorie, Zutaten, Allergene, Nährwerte & Quellenangabe erweitern.
+    const pantryV20ColsRes = await db.query('PRAGMA table_info(pantry_items);');
+    const pantryV20ColNames = new Set(
+      ((pantryV20ColsRes.values ?? []) as { name?: string }[])
+        .map(col => col.name)
+        .filter(Boolean),
+    );
+    if (pantryV20ColNames.size > 0) {
+      if (!pantryV20ColNames.has('product_id')) {
+        await db.execute('ALTER TABLE pantry_items ADD COLUMN product_id TEXT;');
+      }
+      if (!pantryV20ColNames.has('category')) {
+        await db.execute("ALTER TABLE pantry_items ADD COLUMN category TEXT NOT NULL DEFAULT '';");
+      }
+      if (!pantryV20ColNames.has('ingredients_text')) {
+        await db.execute("ALTER TABLE pantry_items ADD COLUMN ingredients_text TEXT NOT NULL DEFAULT '';");
+      }
+      if (!pantryV20ColNames.has('allergens_json')) {
+        await db.execute("ALTER TABLE pantry_items ADD COLUMN allergens_json TEXT NOT NULL DEFAULT '[]';");
+      }
+      if (!pantryV20ColNames.has('nutriments_json')) {
+        await db.execute("ALTER TABLE pantry_items ADD COLUMN nutriments_json TEXT NOT NULL DEFAULT '{}';");
+      }
+      if (!pantryV20ColNames.has('source_attribution')) {
+        await db.execute("ALTER TABLE pantry_items ADD COLUMN source_attribution TEXT NOT NULL DEFAULT '';");
+      }
+      await db.execute(PANTRY_ITEMS_BARCODE_INDEX);
+      await db.execute(PANTRY_ITEMS_PRODUCT_ID_INDEX);
+    }
+
     // Der normale createConnection-Pfad setzt die Version über den
     // SQLite-Upgrade-Mechanismus. Bei einer wiederverwendeten Verbindung
     // muss die erfolgreiche Schema-Vorbereitung sie selbst nachziehen.
@@ -1519,10 +1935,21 @@ export class DatabaseService {
       await db.execute(PLANNED_ITEM_ATTENDEES_BACKFILL);
     }
 
-    const v15MigrationCheck = await db.query(
-      'SELECT version FROM schema_migrations WHERE version = 15 LIMIT 1;',
+    const appliedVersionCheck = await db.query(
+      'SELECT version FROM schema_migrations WHERE version <= 18;',
     );
-    const hasV15Migration = (v15MigrationCheck.values ?? []).length > 0;
+    const appliedVersions = new Set(
+      ((appliedVersionCheck.values ?? []) as { version?: number }[]).map(row =>
+        Number(row.version),
+      ),
+    );
+    const hasV15Migration = appliedVersions.has(15);
+    const hasV17Migration = appliedVersions.has(17);
+    const hasV18Migration = appliedVersions.has(18);
+    const hasPriorSchemaHistory =
+      (currentVersion > 0 && currentVersion < DATABASE_VERSION) ||
+      Array.from(appliedVersions).some(v => v >= 5 && v < 18);
+
     if (!hasV15Migration) {
       const seedNow = new Date().toISOString();
       for (const mealType of DEFAULT_SEEDED_MEAL_TYPES) {
@@ -1598,6 +2025,38 @@ export class DatabaseService {
             );
         `);
       }
+    }
+
+    if (!hasV17Migration) {
+      await this.migrateRecipeCategoriesV17(db);
+    }
+
+    if (!hasV18Migration) {
+      const settingsNow = new Date().toISOString();
+      const isFreshInstall = !hasPriorSchemaHistory;
+      const defaultDeductionSettings = isFreshInstall
+        ? {
+            enabled: true,
+            confirmedAt: settingsNow,
+            allowNegativeStock: false,
+            showCompactSummary: true,
+          }
+        : {
+            enabled: false,
+            confirmedAt: null,
+            allowNegativeStock: false,
+            showCompactSummary: true,
+          };
+
+      await db.run(
+        `INSERT OR IGNORE INTO app_settings (key, value_json, updated_at)
+         VALUES (?, ?, ?)`,
+        [
+          'pantry_cooking_deduction_settings',
+          JSON.stringify(defaultDeductionSettings),
+          settingsNow,
+        ],
+      );
     }
 
     if (currentVersion < DATABASE_VERSION) {
@@ -1688,6 +2147,156 @@ export class DatabaseService {
        (version, name, applied_at) VALUES (?, ?, ?)`,
       [16, 'Add shopping purchase status, pantry stock transfer, purchase history, and stock movements', new Date().toISOString()]
     );
+
+    await db.run(
+      `INSERT OR IGNORE INTO schema_migrations
+       (version, name, applied_at) VALUES (?, ?, ?)`,
+      [17, 'Add custom recipe categories, category references, and merge tracking', new Date().toISOString()]
+    );
+
+    await db.run(
+      `INSERT OR IGNORE INTO schema_migrations
+       (version, name, applied_at) VALUES (?, ?, ?)`,
+      [18, 'Add cooking pantry consumption tracking, ingredient pantry links, and deduction settings', new Date().toISOString()]
+    );
+
+    await db.run(
+      `INSERT OR IGNORE INTO schema_migrations
+       (version, name, applied_at) VALUES (?, ?, ?)`,
+      [19, 'Add optional cooking note to cooking events', new Date().toISOString()]
+    );
+
+    await db.run(
+      `INSERT OR IGNORE INTO schema_migrations
+       (version, name, applied_at) VALUES (?, ?, ?)`,
+      [20, 'Add product catalog, scan history cache, and pantry product metadata links', new Date().toISOString()]
+    );
+  }
+
+  private async migrateRecipeCategoriesV17(
+    db: ISQLiteDBConnection,
+  ): Promise<void> {
+    const seedNow = new Date().toISOString();
+    for (const category of DEFAULT_SEEDED_RECIPE_CATEGORIES) {
+      await db.run(
+        `INSERT OR IGNORE INTO recipe_categories (
+          id, name, normalized_name, color, icon, sort_order, is_system, system_key, archived_at, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+        [
+          category.id,
+          category.name,
+          category.normalized_name,
+          category.color,
+          category.icon,
+          category.sort_order,
+          category.is_system ? 1 : 0,
+          category.system_key,
+          seedNow,
+          seedNow,
+        ],
+      );
+    }
+
+    const existingCatsRes = await db.query(
+      'SELECT id, name, normalized_name, sort_order FROM recipe_categories;',
+    );
+    const categoriesByNormalized = new Map<string, { id: string; name: string }>();
+    let maxSortOrder = 30;
+
+    for (const row of (existingCatsRes.values ?? []) as {
+      id: string;
+      name: string;
+      normalized_name: string;
+      sort_order?: number;
+    }[]) {
+      const normalized = row.normalized_name || normalizeCategoryNameForMatch(row.name);
+      categoriesByNormalized.set(normalized, { id: row.id, name: row.name });
+      maxSortOrder = Math.max(maxSortOrder, Number(row.sort_order ?? 0));
+    }
+
+    const recipesRes = await db.query(
+      'SELECT id, category, category_id, category_ids_json FROM recipes;',
+    );
+    const customPaletteOffset = 3;
+
+    for (const row of (recipesRes.values ?? []) as {
+      id: string;
+      category?: string | null;
+      category_id?: string | null;
+      category_ids_json?: string | null;
+    }[]) {
+      const existingIds = parseCategoryIdsJson(row.category_ids_json);
+      if (existingIds.length > 0 || (row.category_id && row.category_id.trim())) {
+        continue;
+      }
+
+      const rawCategory = (row.category ?? '').trim();
+      if (!rawCategory || getRecipeCategoryGroupKey(rawCategory) === 'none') {
+        continue;
+      }
+
+      const standardId = getStandardCategoryIdForText(rawCategory);
+      let resolvedIds: string[] = [];
+      let primaryName = rawCategory;
+
+      if (standardId) {
+        resolvedIds = [standardId];
+        const stdDef = DEFAULT_SEEDED_RECIPE_CATEGORIES.find(item => item.id === standardId);
+        if (stdDef) primaryName = stdDef.name;
+      } else {
+        const parts = rawCategory
+          .split(',')
+          .map(part => part.trim())
+          .filter(Boolean);
+        const tokens = parts.length > 1 ? parts : [rawCategory];
+
+        for (const token of tokens) {
+          const tokenGroup = getRecipeCategoryGroupKey(token);
+          if (tokenGroup === 'none') continue;
+          const tokenStdId = getStandardCategoryIdForText(token);
+          if (tokenStdId) {
+            if (!resolvedIds.includes(tokenStdId)) {
+              resolvedIds.push(tokenStdId);
+            }
+            continue;
+          }
+
+          const normalized = normalizeCategoryNameForMatch(token);
+          if (!normalized) continue;
+          let existing = categoriesByNormalized.get(normalized);
+          if (!existing) {
+            maxSortOrder += 10;
+            const customId = deriveLegacyCategoryUuid(normalized);
+            const paletteTone =
+              RECIPE_CATEGORY_COLORS[
+                (customPaletteOffset + categoriesByNormalized.size) %
+                  RECIPE_CATEGORY_COLORS.length
+              ].key;
+            await db.run(
+              `INSERT OR IGNORE INTO recipe_categories (
+                id, name, normalized_name, color, icon, sort_order, is_system, system_key, archived_at, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, '', ?, 0, NULL, NULL, ?, ?)`,
+              [customId, token, normalized, paletteTone, maxSortOrder, seedNow, seedNow],
+            );
+            existing = { id: customId, name: token };
+            categoriesByNormalized.set(normalized, existing);
+          }
+          if (!resolvedIds.includes(existing.id)) {
+            resolvedIds.push(existing.id);
+          }
+        }
+      }
+
+      if (resolvedIds.length > 0) {
+        const primaryId = resolvedIds[0];
+        await db.run(
+          `UPDATE recipes
+           SET category_id = ?, category_ids_json = ?, category = CASE WHEN trim(category) = '' THEN ? ELSE category END
+           WHERE id = ?;`,
+          [primaryId, JSON.stringify(resolvedIds), primaryName, row.id],
+        );
+      }
+    }
   }
 
   public async runSchemaMigration(db: ISQLiteDBConnection): Promise<void> {

@@ -123,7 +123,7 @@ describe('Einkaufsstatus, automatische Vorratsübernahme, Storno, Sync & Backup 
     await DatabaseService.getInstance().runSchemaMigration(db);
 
     const ver = await db.getVersion();
-    expect(ver.version).toBe(16);
+    expect(ver.version).toBe(20);
 
     const pantryRes = await db.query(
       'SELECT name, quantity, unit, brand, barcode, applied_movement_ids_json FROM pantry_items WHERE id = ?',

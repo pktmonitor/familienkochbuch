@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://pktmonitor.github.io/familienkochbuch/</loc>
+    <lastmod>2026-12-16</lastmod>
+    <xhtml:link rel="alternate" hreflang="de" href="https://pktmonitor.github.io/familienkochbuch/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://pktmonitor.github.io/familienkochbuch/en/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pktmonitor.github.io/familienkochbuch/" />
+  </url>
+  <url>
+    <loc>https://pktmonitor.github.io/familienkochbuch/funktionen.html</loc>
+    <lastmod>2026-12-16</lastmod>
+  </url>
+  <url>
+    <loc>https://pktmonitor.github.io/familienkochbuch/datenschutz.html</loc>
+    <lastmod>2026-12-16</lastmod>
+    <xhtml:link rel="alternate" hreflang="de" href="https://pktmonitor.github.io/familienkochbuch/datenschutz.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://pktmonitor.github.io/familienkochbuch/en/privacy.html" />
+  </url>
+  <url>
+    <loc>https://pktmonitor.github.io/familienkochbuch/download.html</loc>
+    <lastmod>2026-12-16</lastmod>
+    <xhtml:link rel="alternate" hreflang="de" href="https://pktmonitor.github.io/familienkochbuch/download.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://pktmonitor.github.io/familienkochbuch/en/download.html" />
+  </url>
+  <url>
+    <loc>https://pktmonitor.github.io/familienkochbuch/faq.html</loc>
+    <lastmod>2026-12-16</lastmod>
+    <xhtml:link rel="alternate" hreflang="de" href="https://pktmonitor.github.io/familienkochbuch/faq.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://pktmonitor.github.io/familienkochbuch/en/faq.html" />
+  </url>
+  <url>
+    <loc>https://pktmonitor.github.io/familienkochbuch/changelog.html</loc>
+    <lastmod>2026-12-16</lastmod>
+  </url>
+  <url>
+    <loc>https://pktmonitor.github.io/familienkochbuch/kontakt.html</loc>
+    <lastmod>2026-12-16</lastmod>
+  </url>
+  <url>
+    <loc>https://pktmonitor.github.io/familienkochbuch/en/</loc>
+    <lastmod>2026-12-16</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pktmonitor.github.io/familienkochbuch/en/" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://pktmonitor.github.io/familienkochbuch/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pktmonitor.github.io/familienkochbuch/" />
+  </url>
+  <url>
+    <loc>https://pktmonitor.github.io/familienkochbuch/en/privacy.html</loc>
+    <lastmod>2026-12-16</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pktmonitor.github.io/familienkochbuch/en/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://pktmonitor.github.io/familienkochbuch/datenschutz.html" />
+  </url>
+  <url>
+    <loc>https://pktmonitor.github.io/familienkochbuch/en/download.html</loc>
+    <lastmod>2026-12-16</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pktmonitor.github.io/familienkochbuch/en/download.html" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://pktmonitor.github.io/familienkochbuch/download.html" />
+  </url>
+  <url>
+    <loc>https://pktmonitor.github.io/familienkochbuch/en/faq.html</loc>
+    <lastmod>2026-12-16</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pktmonitor.github.io/familienkochbuch/en/faq.html" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://pktmonitor.github.io/familienkochbuch/faq.html" />
+  </url>
+</urlset>

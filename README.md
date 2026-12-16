@@ -1,5 +1,9 @@
 # Familienkochbuch
 
+**[Projektwebseite](https://pktmonitor.github.io/familienkochbuch/) · [English Overview (`README.en.md`)](README.en.md) · [Releases](https://github.com/pktmonitor/familienkochbuch/releases) · [Datenschutz](docs/06_PRIVACY_SECURITY.md)**
+
+![Familienkochbuch Social Preview](site/assets/social-preview.png)
+
 Ein lokales, offline-first arbeitendes digitales Familienkochbuch für Android (mit lokalem Web-Preview-Modus) zur Verwaltung von Rezepten, Familienvorlieben, Wochenplanung, Vorräten, gemeinsamer Einkaufsliste, Kochhistorie und verschlüsselten Backups – erweitert um dezentrale Peer-to-Peer-Synchronisierung im selben lokalen WLAN sowie gemeinsame Essens-Timer.
 
 ## Funktionen
@@ -43,9 +47,20 @@ Ein lokales, offline-first arbeitendes digitales Familienkochbuch für Android (
 - `app/src/services/` – Datenbankzugriff (Schema v20), Repositories (inkl. `product_catalog`), interaktiver Kochmodus, Einkaufslisten- und Kauf-/Vorratsservice, Produkterkennung & Verpackungs-OCR, automatischer Vorratsverbrauch beim Kochen, flexible Mahlzeitenplanung, Backup/Crypto, PDF-Export, Shuffle, Statistiken, Pairing, Sync-Engine und Timer-Service
 - `app/src/styles/` – Designsystem-Tokens (`tokens.css`) und globales Styling
 - `app/android/` – natives Android-Projekt inkl. `MediaVaultPlugin`, `MealReminderPlugin`, `ScreenWakePlugin`, `ProductScannerPlugin` & `ProductBarcodeScannerActivity`, `LanSyncPlugin`, `LanIdentityKeyStore`, `SharedTimerPlugin` und `TimerForegroundService`
-- `docs/` – technische und fachliche Dokumentation
+- `docs/` – technische und fachliche Dokumentation (inkl. [`docs/PROMOTION.md`](docs/PROMOTION.md), [`docs/SEO_SEARCH_SETUP.md`](docs/SEO_SEARCH_SETUP.md) & [`docs/screenshots/README.md`](docs/screenshots/README.md))
+- `site/` – statische, trackingfreie Projektwebseite für GitHub Pages (`de` & `en`, Sitemap, JSON-LD)
 - `templates/` – Entwicklungsvorlagen
 - `AGENTS.md` – Arbeitsanweisungen für Coding-Agenten
+
+## Download & Installation
+
+- **GitHub Releases**: Vorgefertigte Beta-Releases (sofern veröffentlicht) unter [github.com/pktmonitor/familienkochbuch/releases](https://github.com/pktmonitor/familienkochbuch/releases).
+- **GitHub Actions Debug-APK**: Der Workflow [Android APK bauen](.github/workflows/android-apk.yml) erstellt zu `master`-Pushes automatisch das Artefakt `Familienkochbuch-Android-APK` (`app-debug.apk` + `.sha256`).
+- **Update-Hinweis**: Vor jedem Update ein verschlüsseltes `.kochbuch`-Komplettbackup (*Mehr → Backup, Export & Import*) anlegen. Android erlaubt ein direktes Update nur bei gleicher APK-Signatur.
+
+## Screenshots
+
+Echte Gerätescreenshots (ohne erfundene Mockups oder personenbezogene Daten) gehören in [`docs/screenshots/`](docs/screenshots/README.md). Die zugehörige Aufnahmecheckliste ist dort dokumentiert.
 
 ## Entwicklung
 

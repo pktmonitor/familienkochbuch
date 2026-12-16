@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Familienkochbuch Logo">
+  <rect width="128" height="128" rx="28" fill="#3D6B58" />
+  <rect x="10" y="10" width="108" height="108" rx="20" fill="none" stroke="#E9F1EC" stroke-opacity="0.22" stroke-width="2" />
+  <!-- Open cookbook pages -->
+  <path d="M26 38 C26 33.6 29.6 30 34 30 L58 30 C61.3 30 64 32.7 64 36 L64 94 C64 91.5 61 89.5 57.5 89.5 L34 89.5 C29.6 89.5 26 85.9 26 81.5 Z" fill="#FAF7F2" />
+  <path d="M102 38 C102 33.6 98.4 30 94 30 L70 30 C66.7 30 64 32.7 64 36 L64 94 C64 91.5 67 89.5 70.5 89.5 L94 89.5 C98.4 89.5 102 85.9 102 81.5 Z" fill="#F1EDE5" />
+  <line x1="64" y1="35" x2="64" y2="94" stroke="#3D6B58" stroke-width="2.5" stroke-linecap="round" />
+  <!-- Subtle recipe lines on left page -->
+  <line x1="35" y1="45" x2="54" y2="45" stroke="#3D6B58" stroke-width="3.5" stroke-linecap="round" />
+  <line x1="35" y1="56" x2="54" y2="56" stroke="#8D857B" stroke-width="2.5" stroke-linecap="round" />
+  <line x1="35" y1="65" x2="51" y2="65" stroke="#8D857B" stroke-width="2.5" stroke-linecap="round" />
+  <line x1="35" y1="74" x2="48" y2="74" stroke="#8D857B" stroke-width="2.5" stroke-linecap="round" />
+  <!-- Terracotta bookmark & check detail on right page -->
+  <path d="M76 30 L88 30 L88 53 L82 47 L76 53 Z" fill="#C46D4E" />
+  <line x1="73" y1="64" x2="92" y2="64" stroke="#8D857B" stroke-width="2.5" stroke-linecap="round" />
+  <line x1="73" y1="73" x2="89" y2="73" stroke="#8D857B" stroke-width="2.5" stroke-linecap="round" />
+  <!-- Local Wi-Fi sync arc beneath book -->
+  <path d="M48 103 C57 98 71 98 80 103" fill="none" stroke="#E9F1EC" stroke-width="3" stroke-linecap="round" />
+  <circle cx="64" cy="108" r="3" fill="#C46D4E" />
+</svg>

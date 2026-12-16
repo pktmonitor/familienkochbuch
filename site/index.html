@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Familienkochbuch – Offline Rezept-App &amp; Essensplaner</title>
+    <meta
+      name="description"
+      content="Offline Familienkochbuch für Android: Rezepte, Wochenplan, Vorratsverwaltung &amp; lokaler WLAN-Sync ohne Cloud. Open Source (GPL-3.0)."
+    />
+    <meta
+      name="keywords"
+      content="Familienkochbuch Android, Offline Familienkochbuch, Rezeptverwaltung Android, Rezept-App ohne Cloud, Essensplaner für Familien, Vorratsverwaltung Küche, Privates digitales Kochbuch, Open Source Kochbuch App"
+    />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://pktmonitor.github.io/familienkochbuch/" />
+    <link rel="alternate" hreflang="de" href="https://pktmonitor.github.io/familienkochbuch/" />
+    <link rel="alternate" hreflang="en" href="https://pktmonitor.github.io/familienkochbuch/en/" />
+    <link rel="alternate" hreflang="x-default" href="https://pktmonitor.github.io/familienkochbuch/" />
+
+    <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+    <link rel="apple-touch-icon" href="./assets/icon-512.png" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="de_DE" />
+    <meta property="og:site_name" content="Familienkochbuch" />
+    <meta property="og:title" content="Familienkochbuch – Offline Rezept-App &amp; Essensplaner" />
+    <meta
+      property="og:description"
+      content="Offline Familienkochbuch für Android: Rezepte, Wochenplan, Vorratsverwaltung &amp; lokaler WLAN-Sync ohne Cloud. Open Source (GPL-3.0)."
+    />
+    <meta property="og:url" content="https://pktmonitor.github.io/familienkochbuch/" />
+    <meta
+      property="og:image"
+      content="https://pktmonitor.github.io/familienkochbuch/assets/social-preview.png"
+    />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Familienkochbuch – Offline-first Rezeptverwaltung und Essensplaner für Android unter GPL-3.0"
+    />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Familienkochbuch – Offline Rezept-App &amp; Essensplaner" />
+    <meta
+      name="twitter:description"
+      content="Privates digitales Kochbuch für Android ohne Cloud und ohne Tracking: Rezepte, Essensplaner, Vorrat und WLAN-Sync."
+    />
+    <meta
+      name="twitter:image"
+      content="https://pktmonitor.github.io/familienkochbuch/assets/social-preview.png"
+    />
+
+    <link rel="stylesheet" href="./assets/style.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Familienkochbuch",
+        "alternateName": "Familienkochbuch Android",
+        "description": "Lokale Offline-first Rezeptverwaltung, Essensplaner für Familien, Vorratsverwaltung, Schritt-für-Schritt-Kochmodus und verschlüsselter WLAN-Abgleich ohne Cloudserver.",
+        "operatingSystem": "Android",
+        "applicationCategory": "LifestyleApplication",
+        "softwareVersion": "1.3.0-beta.1",
+        "license": "https://www.gnu.org/licenses/gpl-3.0",
+        "isAccessibleForFree": true,
+        "url": "https://pktmonitor.github.io/familienkochbuch/",
+        "downloadUrl": "https://github.com/pktmonitor/familienkochbuch/releases",
+        "codeRepository": "https://github.com/pktmonitor/familienkochbuch",
+        "inLanguage": ["de", "en"],
+        "image": "https://pktmonitor.github.io/familienkochbuch/assets/social-preview.png",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "EUR"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#inhalt">Direkt zum Inhalt springen</a>
+
+    <header class="site-header">
+      <div class="container">
+        <div class="header-inner">
+          <a class="brand-link" href="./">
+            <img src="./assets/icon.svg" alt="Familienkochbuch Symbol" width="32" height="32" />
+            <span>Familienkochbuch</span>
+          </a>
+
+          <nav class="main-nav" aria-label="Hauptnavigation">
+            <a href="./" aria-current="page">Startseite</a>
+            <a href="./funktionen.html">Funktionen</a>
+            <a href="./datenschutz.html">Datenschutz</a>
+            <a href="./faq.html">FAQ</a>
+            <a href="./changelog.html">Changelog</a>
+          </nav>
+
+          <div class="header-actions">
+            <a class="btn btn-primary" href="./download.html">Herunterladen</a>
+          </div>
+        </div>
+
+        <details class="mobile-menu">
+          <summary>Menü</summary>
+          <div class="mobile-nav-links">
+            <a href="./" aria-current="page">Startseite</a>
+            <a href="./funktionen.html">Funktionen</a>
+            <a href="./datenschutz.html">Datenschutz</a>
+            <a href="./download.html">Download</a>
+            <a href="./faq.html">FAQ</a>
+            <a href="./changelog.html">Changelog</a>
+            <a href="./kontakt.html">Kontakt</a>
+            <a href="./en/">English</a>
+          </div>
+        </details>
+      </div>
+    </header>
+
+    <div class="container lang-bar">
+      <div class="meta-line">
+        <span>Open Source · GPL-3.0-only</span>
+        <span aria-hidden="true">·</span>
+        <span>Android Beta v1.3.0-beta.1</span>
+        <span aria-hidden="true">·</span>
+        <span>Keine Cloud · Kein Tracking</span>
+      </div>
+      <div>
+        <a href="./en/" hreflang="en" lang="en">English Version</a>
+      </div>
+    </div>
+
+    <main id="inhalt">
+      <section class="hero">
+        <div class="container hero-grid">
+          <div>
+            <p class="hero-kicker">Privates digitales Kochbuch für Android</p>
+            <h1>Rezepte, Essensplaner und Vorräte für die ganze Familie – komplett ohne Cloud.</h1>
+            <p class="hero-lead">
+              Das Familienkochbuch ist eine kostenlose Open-Source-Android-App für Haushalte, die
+              ihre eigenen Rezepte, Wochenpläne, Vorräte und Einkaufslisten zuverlässig auf den
+              eigenen Smartphones behalten möchten – offline im Alltag und auf Wunsch direkt im
+              Heim-WLAN synchronisiert.
+            </p>
+            <div class="cta-group">
+              <a class="btn btn-primary" href="./download.html">Installation &amp; Releases ansehen</a>
+              <a
+                class="btn btn-secondary"
+                href="https://github.com/pktmonitor/familienkochbuch"
+                rel="noopener noreferrer"
+              >
+                Quellcode auf GitHub
+              </a>
+            </div>
+            <div class="meta-line">
+              <span>Rezeptverwaltung Android</span>
+              <span aria-hidden="true">·</span>
+              <span>Direkter WLAN-P2P-Sync</span>
+              <span aria-hidden="true">·</span>
+              <span>Verschlüsselte .kochbuch-Backups</span>
+            </div>
+          </div>
+
+          <aside class="hero-panel" aria-label="Projektsteckbrief">
+            <div class="hero-panel-header">
+              <span>Projektüberblick (Ist-Stand)</span>
+              <span>Schema v20</span>
+            </div>
+            <ul class="fact-list">
+              <li>
+                <span class="fact-label">Zielplattform</span>
+                <span class="fact-value">Android (ab API 24) + lokaler Web-Build</span>
+              </li>
+              <li>
+                <span class="fact-label">Aktueller Stand</span>
+                <span class="fact-value">v1.3.0-beta.1 (Pre-Release)</span>
+              </li>
+              <li>
+                <span class="fact-label">Speicher &amp; Schutz</span>
+                <span class="fact-value">SQLite / SQLCipher + AndroidKeyStore</span>
+              </li>
+              <li>
+                <span class="fact-label">Abgleich</span>
+                <span class="fact-value">Direkt im lokalen WLAN (mTLS + AES-256-GCM)</span>
+              </li>
+              <li>
+                <span class="fact-label">Konto, Cloud, Werbung</span>
+                <span class="fact-value">Nicht vorhanden (0 Tracking-SDKs)</span>
+              </li>
+              <li>
+                <span class="fact-label">Lizenz &amp; Preis</span>
+                <span class="fact-value">GPL-3.0-only · Kostenlos</span>
+              </li>
+            </ul>
+          </aside>
+        </div>
+      </section>
+
+      <section class="section section-subtle" aria-labelledby="was-ist-heading">
+        <div class="container">
+          <div class="section-header">
+            <h2 id="was-ist-heading">Was ist das Familienkochbuch – und für wen ist es gedacht?</h2>
+            <p>
+              Viele Rezept-Apps verlangen ein Benutzerkonto, speichern Haushaltsdaten auf fremden
+              Servern oder blenden Werbung ein. Das Familienkochbuch löst genau dieses Problem im
+              Alltag von Familien, Paaren und Wohngemeinschaften.
+            </p>
+          </div>
+
+          <div class="grid-3">
+            <article class="card">
+              <span class="editorial-index">01 · Alltagstauglich ohne Konto</span>
+              <h3>Für Familien &amp; gemeinsame Küchen</h3>
+              <p>
+                Statt Zettelwirtschaft, Messengern und Cloud-Abos sammeln Haushalte ihre eigenen
+                Gerichte, Portionsgrößen, Fotos und Kocherinnerungen an einem ruhigen,
+                übersichtlichen Ort.
+              </p>
+            </article>
+
+            <article class="card">
+              <span class="editorial-index">02 · Jedes Gerät eigenständig</span>
+              <h3>Warum es ohne Cloud funktioniert</h3>
+              <p>
+                Jedes Smartphone führt seine eigene lokale SQLite-Datenbank und speichert Fotos
+                verschlüsselt auf dem Gerät. Suchen, Kochen und Einkaufen funktionieren auch im
+                Supermarkt ohne Empfang.
+              </p>
+            </article>
+
+            <article class="card">
+              <span class="editorial-index">03 · Einmal einrichten, lokal teilen</span>
+              <h3>Was das Familienkochbuch löst</h3>
+              <p>
+                Keine doppelten Fragen wie „Was essen wir diese Woche?“, „Wer mag das nicht?“ oder
+                „Haben wir noch Milch zu Hause?“. Alle Module greifen lokal ineinander.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="kernfunktionen-heading">
+        <div class="container">
+          <div class="section-header">
+            <h2 id="kernfunktionen-heading">Kernfunktionen aus dem produktiven Quellcode</h2>
+            <p>
+              Jeder hier genannte Baustein ist im Repository unter
+              <code>app/src/</code> und <code>app/android/</code> umgesetzt. Details stehen auf der
+              <a href="./funktionen.html">Funktionsübersicht</a>.
+            </p>
+          </div>
+
+          <div class="bento-grid">
+            <article class="card span-2">
+              <span class="editorial-index">01 · Direkte Familien-Synchronisierung &amp; Timer</span>
+              <h3>Gemeinsamer Stand ausschließlich über das lokale WLAN</h3>
+              <p>
+                Über mDNS / Android NSD finden sich autorisierte Smartphones im selben Heim-WLAN
+                selbstständig. Neue Geräte werden bidirektional per Einmal-QR-Code und
+                6-stelligem Sicherheits-Vergleichscode (SAS) aufgenommen – ohne Cloud-Relay, ohne
+                Mobilfunk und ohne dauerhafte Schlüssel im QR-Code.
+              </p>
+              <p>
+                Gemeinsame Essens-Timer laufen danach auf jedem teilnehmenden Gerät mit lokalem
+                Countdown und nativer Benachrichtigung weiter, selbst wenn die WLAN-Verbindung
+                zwischendurch abreißt.
+              </p>
+            </article>
+
+            <article class="card card-tint">
+              <span class="editorial-index">02 · Familie &amp; Vorlieben</span>
+              <h3>Vorlieben pro Person</h3>
+              <p>
+                Jedes Familienmitglied lässt sich anlegen und kann Rezepte als „Mag ich“, „Neutral“
+                oder „Mag ich nicht“ markieren. Beim Tages- und Wochen-Shuffle werden Gerichte mit
+                Ablehnungen der ausgewählten Personen konsequent ausgeschlossen – manuelle Planung
+                bleibt weiterhin frei möglich.
+              </p>
+            </article>
+
+            <article class="card">
+              <span class="editorial-index">03 · Essensplaner</span>
+              <h3>Wochenplanung, Vorlagen &amp; Shuffle</h3>
+              <p>
+                Die Wochenplanung bietet eine übersichtliche 3-Tage-Ansicht, frei aktivierbare
+                Mahlzeiten (Frühstück, Mittagessen, Abendessen, Snack oder eigene) und
+                Gerichtsfelder, Wochenvorlagen sowie Kopieren ganzer Wochen mit Konfliktvorschau.
+              </p>
+            </article>
+
+            <article class="card">
+              <span class="editorial-index">04 · Küche &amp; Vorrat</span>
+              <h3>Vorratsverwaltung mit Lagerorten</h3>
+              <p>
+                Lebensmittel werden mit Menge, Einheit, Mindesthaltbarkeitsdatum und hierarchischen
+                Lagerorten (Raum → Schrank → Fach) verwaltet – inklusive Bereich „Noch einzuräumen“
+                beim Einkauf sowie optionaler automatischer Verbrauchsabbuchung beim Kochen.
+              </p>
+            </article>
+
+            <article class="card">
+              <span class="editorial-index">05 · Kochen &amp; Einkaufen</span>
+              <h3>Kochmodus, Scanner &amp; Einkaufsliste</h3>
+              <p>
+                Ein Schritt-für-Schritt-Kochmodus zeigt jeweils einen Arbeitsschritt samt
+                skalierten Zutaten und Schritt-Timern. Für Vorräte und Einkäufe steht ein lokaler
+                Barcode-/QR- und Verpackungs-Textscanner bereit; ein Abruf über Open Food Facts
+                erfolgt nur nach ausdrücklichem Klick.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section-subtle" aria-labelledby="oberflaeche-heading">
+        <div class="container">
+          <div class="section-header">
+            <h2 id="oberflaeche-heading">Aufbau der App-Oberfläche &amp; Screenshot-Hinweis</h2>
+            <p>
+              Statt erfundener Werbe-Mockups zeigt diese Übersicht den tatsächlichen Aufbau der
+              umgesetzten Vue-/Android-Ansichten. Sobald echte Smartphone-Screenshots vom
+              Zielgerät vorliegen, werden sie im Repository unter
+              <code>docs/screenshots/</code> ergänzt.
+            </p>
+          </div>
+
+          <div class="grid-3">
+            <div class="screen-preview">
+              <div class="screen-preview-bar">
+                <span class="screen-preview-title">Heute &amp; Wochenplan</span>
+                <span class="screen-preview-path">TodayView / WeeklyPlanView</span>
+              </div>
+              <div class="screen-rows">
+                <div class="screen-row">
+                  <span>Heute auf dem Tisch</span>
+                  <span>Rezeptbild · Jetzt kochen</span>
+                </div>
+                <div class="screen-row">
+                  <span>3-Tage-Fenster</span>
+                  <span>Suppe · Hauptgericht · Beilage</span>
+                </div>
+                <div class="screen-row">
+                  <span>Tages- &amp; Wochen-Shuffle</span>
+                  <span>Vorlieben berücksichtigen</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="screen-preview">
+              <div class="screen-preview-bar">
+                <span class="screen-preview-title">Schritt-für-Schritt-Kochmodus</span>
+                <span class="screen-preview-path">CookingModeView</span>
+              </div>
+              <div class="screen-rows">
+                <div class="screen-row">
+                  <span>Schritt 2 von 6</span>
+                  <span>Display bleibt aktiv</span>
+                </div>
+                <div class="screen-row">
+                  <span>Zugehörige Zutaten</span>
+                  <span>Automatisch skaliert</span>
+                </div>
+                <div class="screen-row">
+                  <span>Erkannte Zeitangaben</span>
+                  <span>Gemeinsamer Timer-Start</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="screen-preview">
+              <div class="screen-preview-bar">
+                <span class="screen-preview-title">Vorrat, Einkauf &amp; Scanner</span>
+                <span class="screen-preview-path">PantryView / ProductScannerModal</span>
+              </div>
+              <div class="screen-rows">
+                <div class="screen-row">
+                  <span>Lagerort-Hierarchie</span>
+                  <span>MHD-Status &amp; Einräumliste</span>
+                </div>
+                <div class="screen-row">
+                  <span>Offline Barcode &amp; OCR</span>
+                  <span>EAN / UPC / Verpackungstext</span>
+                </div>
+                <div class="screen-row">
+                  <span>Status „Gekauft“</span>
+                  <span>Übernahme in den Vorrat</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="datenschutz-kurz-heading">
+        <div class="container grid-2">
+          <div>
+            <h2 id="datenschutz-kurz-heading">Datenschutzvorteile im Überblick</h2>
+            <p>
+              Datensparsamkeit ist im Familienkochbuch keine nachträgliche Einstellung, sondern
+              Grundlage der Architektur. Private Familienrezepte, Einkaufsgewohnheiten und
+              Vorratsbestände bleiben im Haushalt.
+            </p>
+            <ul class="clean-list">
+              <li>Lokale Datenbankverschlüsselung über SQLCipher auf Android</li>
+              <li>Fotos separat mit AES-256-GCM im <code>AndroidKeyStore</code> geschützt</li>
+              <li>WLAN-Sync auf lokale Netzwerke (<code>TRANSPORT_WIFI</code>) und mTLS begrenzt</li>
+              <li><code>android:allowBackup="false"</code> gegen automatische Cloud-Extraktion</li>
+              <li>Passwortgeschützte <code>.kochbuch</code>-Backups (PBKDF2-SHA-256 + AES-256-GCM)</li>
+              <li>Kein Benutzerkonto, keine Telemetrie, keine Analyse- oder Werbe-SDKs</li>
+            </ul>
+            <div class="cta-group mt-4">
+              <a class="btn btn-secondary" href="./datenschutz.html">
+                Vollständiges Sicherheitskonzept lesen
+              </a>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Quellcode, Installation &amp; Beta-Status</h3>
+            <p>
+              Der gesamte Quellcode steht unter der Lizenz <strong>GPL-3.0-only</strong> öffentlich
+              auf GitHub. Releases, Debug-APKs aus GitHub Actions und die Anleitung zum
+              Eigenbau findest du gebündelt auf der Download-Seite.
+            </p>
+            <ul class="clean-list">
+              <li>
+                Repository:
+                <a
+                  href="https://github.com/pktmonitor/familienkochbuch"
+                  rel="noopener noreferrer"
+                >
+                  github.com/pktmonitor/familienkochbuch
+                </a>
+              </li>
+              <li>
+                Releases:
+                <a
+                  href="https://github.com/pktmonitor/familienkochbuch/releases"
+                  rel="noopener noreferrer"
+                >
+                  GitHub Releases (Beta-Versionen)
+                </a>
+              </li>
+              <li>
+                Hinweis: Die aktuellen Beta-Stände sind automatisiert per Vitest/SQLite (276 Tests)
+                geprüft; physische Zwei-Geräte-Tests auf Android-Hardware sind noch als offener
+                Meilenstein dokumentiert.
+              </li>
+            </ul>
+            <div class="cta-group mt-4">
+              <a class="btn btn-primary" href="./download.html">Zur Installationsanleitung</a>
+              <a class="btn btn-secondary" href="./kontakt.html">Feedback geben</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-grid">
+          <div>
+            <p class="footer-heading">Familienkochbuch</p>
+            <p>
+              Kostenlose Open-Source-App für Rezepte, Essensplanung, Vorräte und lokalen
+              WLAN-Abgleich auf Android – ohne Cloud, Werbung oder Tracking.
+            </p>
+          </div>
+          <div>
+            <p class="footer-heading">Projektseiten</p>
+            <ul class="footer-links">
+              <li><a href="./">Startseite</a></li>
+              <li><a href="./funktionen.html">Funktionen</a></li>
+              <li><a href="./datenschutz.html">Datenschutz</a></li>
+              <li><a href="./download.html">Download &amp; Installation</a></li>
+            </ul>
+          </div>
+          <div>
+            <p class="footer-heading">Hilfe &amp; Verlauf</p>
+            <ul class="footer-links">
+              <li><a href="./faq.html">Häufige Fragen (FAQ)</a></li>
+              <li><a href="./changelog.html">Changelog</a></li>
+              <li><a href="./kontakt.html">Kontakt &amp; Mitwirken</a></li>
+              <li><a href="./en/" hreflang="en" lang="en">English Documentation</a></li>
+            </ul>
+          </div>
+          <div>
+            <p class="footer-heading">GitHub</p>
+            <ul class="footer-links">
+              <li>
+                <a
+                  href="https://github.com/pktmonitor/familienkochbuch"
+                  rel="noopener noreferrer"
+                >
+                  Repository
+                </a>
+              </li>
+              <li>
+                <a
+                  href="https://github.com/pktmonitor/familienkochbuch/releases"
+                  rel="noopener noreferrer"
+                >
+                  Releases
+                </a>
+              </li>
+              <li>
+                <a
+                  href="https://github.com/pktmonitor/familienkochbuch/issues"
+                  rel="noopener noreferrer"
+                >
+                  Issues &amp; Feedback
+                </a>
+              </li>
+              <li>
+                <a
+                  href="https://github.com/pktmonitor/familienkochbuch/blob/master/LICENSE"
+                  rel="noopener noreferrer"
+                >
+                  Lizenz (GPL-3.0)
+                </a>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="footer-bottom">
+          <span>© 2026 pktmonitor · Lizenziert unter GNU GPL-3.0-only</span>
+          <span>Keine Cookies · Keine Tracker · Keine externen Ressourcen</span>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

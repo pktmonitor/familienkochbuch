@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Changelog – Versionen des Familienkochbuchs</title>
+    <meta
+      name="description"
+      content="Versionsverlauf des Familienkochbuchs von v1.0.0-beta.1 bis v1.3.0-beta.1: WLAN-Sync, Essens-Timer, Einkaufsliste, Kochmodus und Produkterkennung."
+    />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://pktmonitor.github.io/familienkochbuch/changelog.html" />
+    <link rel="alternate" hreflang="de" href="https://pktmonitor.github.io/familienkochbuch/changelog.html" />
+
+    <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="de_DE" />
+    <meta property="og:site_name" content="Familienkochbuch" />
+    <meta property="og:title" content="Changelog – Versionen des Familienkochbuchs" />
+    <meta
+      property="og:description"
+      content="Versionsverlauf des Familienkochbuchs von v1.0.0-beta.1 bis v1.3.0-beta.1: WLAN-Sync, Essens-Timer, Einkaufsliste, Kochmodus und Produkterkennung."
+    />
+    <meta property="og:url" content="https://pktmonitor.github.io/familienkochbuch/changelog.html" />
+    <meta
+      property="og:image"
+      content="https://pktmonitor.github.io/familienkochbuch/assets/social-preview.png"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="stylesheet" href="./assets/style.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#inhalt">Direkt zum Inhalt springen</a>
+
+    <header class="site-header">
+      <div class="container">
+        <div class="header-inner">
+          <a class="brand-link" href="./">
+            <img src="./assets/icon.svg" alt="Familienkochbuch Symbol" width="32" height="32" />
+            <span>Familienkochbuch</span>
+          </a>
+          <nav class="main-nav" aria-label="Hauptnavigation">
+            <a href="./">Startseite</a>
+            <a href="./funktionen.html">Funktionen</a>
+            <a href="./datenschutz.html">Datenschutz</a>
+            <a href="./faq.html">FAQ</a>
+            <a href="./changelog.html" aria-current="page">Changelog</a>
+          </nav>
+          <div class="header-actions">
+            <a class="btn btn-primary" href="./download.html">Herunterladen</a>
+          </div>
+        </div>
+        <details class="mobile-menu">
+          <summary>Menü</summary>
+          <div class="mobile-nav-links">
+            <a href="./">Startseite</a>
+            <a href="./funktionen.html">Funktionen</a>
+            <a href="./datenschutz.html">Datenschutz</a>
+            <a href="./download.html">Download</a>
+            <a href="./faq.html">FAQ</a>
+            <a href="./changelog.html" aria-current="page">Changelog</a>
+            <a href="./kontakt.html">Kontakt</a>
+            <a href="./en/">English</a>
+          </div>
+        </details>
+      </div>
+    </header>
+
+    <main id="inhalt">
+      <section class="page-intro">
+        <div class="container">
+          <p class="hero-kicker">Änderungsverlauf</p>
+          <h1>Entwicklungsschritte von v1.0.0-beta.1 bis v1.3.0-beta.1.</h1>
+          <p>
+            Zusammenfassung der in <code>CHANGELOG.md</code> protokollierten Meilensteine. Alle
+            Datenbankmigrationen laufen nicht-destruktiv und erhalten vorhandene Familiendaten.
+          </p>
+        </div>
+      </section>
+
+      <section class="section section-subtle">
+        <div class="container faq-list">
+          <article class="card">
+            <span class="editorial-index">v1.3.0-beta.1 · 2026-12-16 · versionCode 4 · Schema v17–v20</span>
+            <h2>Kochmodus, Vorratsverbrauch, eigene Kategorien &amp; Produktscanner</h2>
+            <ul class="clean-list">
+              <li>
+                <strong>Barcode-, QR- &amp; Produkterkennung (v20):</strong> Gebündeltes Offline-ML-Kit
+                (EAN-13/8, UPC-A/E, QR/GS1 &amp; Verpackungs-OCR), strikt getrennt vom Pairing-QR,
+                lokaler Produktkatalog und freiwilliger Open-Food-Facts-API-v3-Einzelabruf.
+              </li>
+              <li>
+                <strong>Interaktiver Kochmodus (v19):</strong> Einzelschritt-Fokus, skalierte Zutaten,
+                parallele Schritt-Timer, Bildschirmschutz, Sitzungspersistenz &amp; Koch-Bemerkungen.
+              </li>
+              <li>
+                <strong>Automatischer Vorratsverbrauch (v18):</strong> Optionale Abbuchung nur beim
+                echten Kochen inkl. Portionsskalierung, Einheitenprüfung und Rückgängigmachen.
+              </li>
+              <li>
+                <strong>Individuelle Rezeptkategorien (v17):</strong> Frei verwaltbare Kategorien mit
+                Farben, SVG-Icons, Archivierung und atomarer Zusammenführung.
+              </li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <span class="editorial-index">v1.2.0-beta.1 · 2026-12-12 · versionCode 3 · Schema v12–v16</span>
+            <h2>Lokaler WLAN-Sync, gemeinsame Essens-Timer &amp; Einkaufsliste</h2>
+            <ul class="clean-list">
+              <li>Dezentraler WLAN-P2P-Abgleich per mDNS/NSD, mTLS, AES-256-GCM und bidirektionalem QR-Beitritt inkl. Gerätewiderruf.</li>
+              <li>Gemeinsame Essens-Timer mit eigenem lokalem Countdown und Foreground-Service auf jedem Gerät.</li>
+              <li>Gemeinsame Einkaufsliste mit 4 Status, Vorratsabgleich und automatischer Vorratsübernahme beim Kauf.</li>
+              <li>Frei konfigurierbare Mahlzeiten und Gerichtsfelder (Standard bleibt Abendessen).</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <span class="editorial-index">v1.1.0-beta.1 · versionCode 2</span>
+            <h2>Startseite, .kochbuch-Backups, PDF-Export &amp; Vorratsverwaltung</h2>
+            <ul class="clean-list">
+              <li>Verschlüsselte Komplettbackups und selektiver Rezeptexport im <code>.kochbuch</code>-Format.</li>
+              <li>Offline-A4-PDF-Export einzelner Rezepte, hierarchische Lagerorte mit MHD-Status sowie Wochenvorlagen und Kochstatistiken.</li>
+              <li>Tages-/Wochen-Shuffle mit strikter Beachtung persönlicher Ablehnungen sowie lokalem Dark Mode.</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <span class="editorial-index">v1.0.0-beta.1</span>
+            <h2>Erste Basisversion</h2>
+            <p>
+              Grundfunktionen für Rezepte, Zutaten, Fotos, Familienmitglieder/Vorlieben,
+              Wochenplan, Shuffle, Kochhistorie und lokale SQLite-Speicherung.
+            </p>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-bottom">
+          <span>© 2026 pktmonitor · GNU GPL-3.0-only</span>
+          <span>
+            <a href="https://github.com/pktmonitor/familienkochbuch/blob/master/CHANGELOG.md" rel="noopener noreferrer">Vollständige CHANGELOG.md auf GitHub</a>
+          </span>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

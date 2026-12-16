@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy &amp; Security – Familienkochbuch Recipe App</title>
+    <meta
+      name="description"
+      content="Privacy-friendly open source recipe manager: SQLCipher storage, AndroidKeyStore photo encryption, local Wi-Fi mTLS sync, and zero tracking or cloud servers."
+    />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://pktmonitor.github.io/familienkochbuch/en/privacy.html" />
+    <link rel="alternate" hreflang="en" href="https://pktmonitor.github.io/familienkochbuch/en/privacy.html" />
+    <link rel="alternate" hreflang="de" href="https://pktmonitor.github.io/familienkochbuch/datenschutz.html" />
+
+    <link rel="icon" type="image/svg+xml" href="../assets/icon.svg" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:site_name" content="Familienkochbuch" />
+    <meta property="og:title" content="Privacy &amp; Security – Familienkochbuch Recipe App" />
+    <meta
+      property="og:description"
+      content="Privacy-friendly open source recipe manager: SQLCipher storage, AndroidKeyStore photo encryption, local Wi-Fi mTLS sync, and zero tracking or cloud servers."
+    />
+    <meta property="og:url" content="https://pktmonitor.github.io/familienkochbuch/en/privacy.html" />
+    <meta
+      property="og:image"
+      content="https://pktmonitor.github.io/familienkochbuch/assets/social-preview.png"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="stylesheet" href="../assets/style.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#content">Skip to content</a>
+
+    <header class="site-header">
+      <div class="container">
+        <div class="header-inner">
+          <a class="brand-link" href="./">
+            <img src="../assets/icon.svg" alt="Familienkochbuch Icon" width="32" height="32" />
+            <span>Familienkochbuch</span>
+          </a>
+          <nav class="main-nav" aria-label="Main Navigation">
+            <a href="./">Overview</a>
+            <a href="./privacy.html" aria-current="page">Privacy</a>
+            <a href="./faq.html">FAQ</a>
+            <a href="../changelog.html">Changelog</a>
+            <a href="../kontakt.html">Feedback</a>
+          </nav>
+          <div class="header-actions">
+            <a class="btn btn-primary" href="./download.html">Download</a>
+          </div>
+        </div>
+        <details class="mobile-menu">
+          <summary>Menu</summary>
+          <div class="mobile-nav-links">
+            <a href="./">Overview</a>
+            <a href="./privacy.html" aria-current="page">Privacy</a>
+            <a href="./download.html">Download</a>
+            <a href="./faq.html">FAQ</a>
+            <a href="../datenschutz.html">Deutsch</a>
+          </div>
+        </details>
+      </div>
+    </header>
+
+    <div class="container lang-bar">
+      <div class="meta-line"><span>Privacy &amp; Local Security Architecture</span></div>
+      <div><a href="../datenschutz.html" hreflang="de" lang="de">Deutsche Datenschutzseite</a></div>
+    </div>
+
+    <main id="content">
+      <section class="page-intro">
+        <div class="container">
+          <p class="hero-kicker">Privacy by Architecture</p>
+          <h1>Zero cloud servers, zero user accounts, zero tracking.</h1>
+          <p>
+            Familienkochbuch keeps recipes, photos, meal plans, and pantry records strictly on
+            your family devices. Data moves only when you explicitly sync over local Wi-Fi or
+            export a password-encrypted backup file.
+          </p>
+        </div>
+      </section>
+
+      <section class="section section-subtle">
+        <div class="container grid-2">
+          <article class="card">
+            <h2>Local Encryption</h2>
+            <ul class="clean-list">
+              <li>SQLCipher encryption on Android with generated 256-bit local key initialization.</li>
+              <li>Media assets encrypted individually with AES-256-GCM backed by <code>AndroidKeyStore</code>.</li>
+              <li><code>android:allowBackup="false"</code> plus backup/extraction rules excluding all app domains.</li>
+              <li>Password-protected <code>.kochbuch</code> archives using PBKDF2-SHA-256 (600,000 iterations) + AES-256-GCM.</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <h2>Local Wi-Fi Sync &amp; Opt-In Product Lookup</h2>
+            <ul class="clean-list">
+              <li>Outgoing sync sockets are bound to <code>NetworkCapabilities.TRANSPORT_WIFI</code> and reject public IPs or cellular transport.</li>
+              <li>Mutual TLS with SPKI pinning (TLS 1.3 on Android 10+, hardened TLS 1.2 on Android 7–9) plus per-epoch AES-256-GCM payload encryption.</li>
+              <li>Bundled ML Kit barcode/QR and packaging OCR run locally on-device; pairing QRs (<code>fkpair://v1/</code>) are strictly rejected in the product scanner.</li>
+              <li>Optional Open Food Facts API v3 lookup sends only a single <code>GET</code> request on explicit user button click and never uploads user photos.</li>
+            </ul>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-bottom">
+          <span>© 2026 pktmonitor · GNU GPL-3.0-only</span>
+          <span><a href="./">Overview</a> · <a href="./download.html">Download</a></span>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

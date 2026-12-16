@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Datenschutz &amp; Sicherheit – Familienkochbuch ohne Cloud</title>
+    <meta
+      name="description"
+      content="Keine Cloud, kein Tracking, keine Konten: So schützt das Offline-Familienkochbuch Rezepte und Vorräte per SQLCipher, AES-GCM und lokalem WLAN-Sync."
+    />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://pktmonitor.github.io/familienkochbuch/datenschutz.html" />
+    <link rel="alternate" hreflang="de" href="https://pktmonitor.github.io/familienkochbuch/datenschutz.html" />
+    <link
+      rel="alternate"
+      hreflang="en"
+      href="https://pktmonitor.github.io/familienkochbuch/en/privacy.html"
+    />
+
+    <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="de_DE" />
+    <meta property="og:site_name" content="Familienkochbuch" />
+    <meta property="og:title" content="Datenschutz &amp; Sicherheit – Familienkochbuch ohne Cloud" />
+    <meta
+      property="og:description"
+      content="Keine Cloud, kein Tracking, keine Konten: So schützt das Offline-Familienkochbuch Rezepte und Vorräte per SQLCipher, AES-GCM und lokalem WLAN-Sync."
+    />
+    <meta property="og:url" content="https://pktmonitor.github.io/familienkochbuch/datenschutz.html" />
+    <meta
+      property="og:image"
+      content="https://pktmonitor.github.io/familienkochbuch/assets/social-preview.png"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="stylesheet" href="./assets/style.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#inhalt">Direkt zum Inhalt springen</a>
+
+    <header class="site-header">
+      <div class="container">
+        <div class="header-inner">
+          <a class="brand-link" href="./">
+            <img src="./assets/icon.svg" alt="Familienkochbuch Symbol" width="32" height="32" />
+            <span>Familienkochbuch</span>
+          </a>
+          <nav class="main-nav" aria-label="Hauptnavigation">
+            <a href="./">Startseite</a>
+            <a href="./funktionen.html">Funktionen</a>
+            <a href="./datenschutz.html" aria-current="page">Datenschutz</a>
+            <a href="./faq.html">FAQ</a>
+            <a href="./changelog.html">Changelog</a>
+          </nav>
+          <div class="header-actions">
+            <a class="btn btn-primary" href="./download.html">Herunterladen</a>
+          </div>
+        </div>
+        <details class="mobile-menu">
+          <summary>Menü</summary>
+          <div class="mobile-nav-links">
+            <a href="./">Startseite</a>
+            <a href="./funktionen.html">Funktionen</a>
+            <a href="./datenschutz.html" aria-current="page">Datenschutz</a>
+            <a href="./download.html">Download</a>
+            <a href="./faq.html">FAQ</a>
+            <a href="./changelog.html">Changelog</a>
+            <a href="./kontakt.html">Kontakt</a>
+            <a href="./en/privacy.html">English</a>
+          </div>
+        </details>
+      </div>
+    </header>
+
+    <div class="container lang-bar">
+      <div class="meta-line">
+        <span>Datenschutz &amp; Sicherheitsarchitektur</span>
+        <span aria-hidden="true">·</span>
+        <span>Offline-first</span>
+      </div>
+      <div>
+        <a href="./en/privacy.html" hreflang="en" lang="en">English Privacy Page</a>
+      </div>
+    </div>
+
+    <main id="inhalt">
+      <section class="page-intro">
+        <div class="container">
+          <p class="hero-kicker">Privates digitales Kochbuch</p>
+          <h1>Deine Familiendaten gehören auf eure Geräte – auf keinen fremden Server.</h1>
+          <p>
+            Das Familienkochbuch verzichtet vollständig auf Benutzerkonten, Cloud-Datenbanken,
+            Werbe-Netzwerke, Analyse-SDKs und Telemetrie. Diese Seite fasst die im Quellcode
+            umgesetzten Schutzmaßnahmen sowie deren bewusste Grenzen sachlich zusammen.
+          </p>
+        </div>
+      </section>
+
+      <section class="section section-subtle">
+        <div class="container grid-2">
+          <article class="card">
+            <h2>1. Lokale Speicherung &amp; Verschlüsselung</h2>
+            <ul class="clean-list">
+              <li>
+                <strong>SQLCipher-Datenbank:</strong> Auf Android erzwingt <code>DatabaseService</code>
+                verschlüsselten Speicher (<code>androidIsEncryption: true</code>) mit
+                256-Bit-Zufallsschlüsseln auf Neugeräten.
+              </li>
+              <li>
+                <strong>MediaVaultPlugin:</strong> Rezepte-, Vorrats-, Lagerort- und Kochfotos werden
+                einzeln mit AES-256-GCM im privaten <code>noBackupFilesDir</code> gespeichert; der
+                Schlüssel liegt im <code>AndroidKeyStore</code>.
+              </li>
+              <li>
+                <strong>Kein Android-Cloud-Backup:</strong> <code>android:allowBackup="false"</code>,
+                <code>backup_rules.xml</code> und <code>data_extraction_rules.xml</code> schließen
+                automatische Cloud- und Kabelübertragungen aus.
+              </li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <h2>2. Direkter WLAN-Sync ohne Cloud &amp; Relay</h2>
+            <ul class="clean-list">
+              <li>
+                <strong>Reiner WLAN-Transport:</strong> Ausgehende Sync-Verbindungen werden über
+                <code>NetworkCapabilities.TRANSPORT_WIFI</code> gebunden; öffentliche IP-Adressen und
+                Mobilfunkübertragung werden abgelehnt.
+              </li>
+              <li>
+                <strong>Doppelte Verschlüsselung:</strong> Gegenseitige TLS-Authentifizierung mit
+                SPKI-Pinning (TLS 1.3 ab Android 10, gehärtetes TLS 1.2 auf Android 7–9) plus
+                zusätzliche AES-256-GCM-Nutzdatenverschlüsselung pro Gruppenepoche.
+              </li>
+              <li>
+                <strong>Sichere QR-Aufnahme &amp; Widerruf:</strong> Pairing-QRs enthalten nur
+                ephemere ECDH-Daten (max. 120 s TTL, Einmalverwendung, SAS-Prüfcode). Widerrufene
+                Geräte werden per Epochenwechsel ausgeschlossen.
+              </li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <h2>3. Freiwilliger Produktabruf (Open Food Facts)</h2>
+            <ul class="clean-list">
+              <li>
+                <strong>Barcode &amp; OCR offline:</strong> Sowohl das Barcode-/QR-Scanning als auch
+                die Verpackungs-Texterkennung arbeiten lokal auf dem Smartphone über gebündelte
+                On-Device-Modelle.
+              </li>
+              <li>
+                <strong>Nur nach bewusstem Klick:</strong> Ein Online-Abruf über Open Food Facts API v3
+                startet ausschließlich dann, wenn der Nutzer ausdrücklich auf „Online nachschlagen“
+                tippt.
+              </li>
+              <li>
+                <strong>Keine Upload-Daten:</strong> Es wird nur die Produktnummer per
+                <code>GET</code> abgefragt; eigene Fotos, Vorräte oder Familiendaten werden niemals
+                gesendet.
+              </li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <h2>4. Backups, Exporte &amp; Website-Datenschutz</h2>
+            <ul class="clean-list">
+              <li>
+                <strong><code>.kochbuch</code>-Archive:</strong> Passwortverschlüsselung per
+                PBKDF2-SHA-256 (600.000 Iterationen) und AES-256-GCM samt SHA-256-Prüfsummen und
+                Importvorschau.
+              </li>
+              <li>
+                <strong>Diese Projektwebseite:</strong> Lädt keine externen Schriftarten, Skripte,
+                Tracker oder Cookies. Bei Auslieferung über GitHub Pages verarbeitet GitHub technisch
+                notwendige Server-Zugriffsdaten gemäß GitHub Privacy Statement.
+              </li>
+              <li>
+                <strong>Ehrliche Grenzen:</strong> Gegen ein bereits kompromittiertes oder gerootetes
+                Betriebssystem kann keine App einen absoluten Schutz garantieren.
+              </li>
+            </ul>
+          </article>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="container">
+          <h2>Deklarierte Android-Berechtigungen</h2>
+          <p>
+            Im Manifest (<code>app/android/app/src/main/AndroidManifest.xml</code>) stehen
+            ausschließlich Berechtigungen für lokalen WLAN-Abgleich, Kamera-Scan und Essens-Timer –
+            keine Standort-, Kontakt- oder Mikrofonrechte.
+          </p>
+          <div class="table-wrap mt-3">
+            <table>
+              <thead>
+                <tr>
+                  <th>Berechtigung</th>
+                  <th>Zweck im Familienkochbuch</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>INTERNET</code> / <code>ACCESS_WIFI_STATE</code> / <code>CHANGE_WIFI_MULTICAST_STATE</code> / <code>ACCESS_LOCAL_NETWORK</code></td>
+                  <td>Lokale Dienstsuche (mDNS/NSD) und direkter WLAN-Sync; optionaler Open-Food-Facts-Einzelabruf nur auf Nutzerklick</td>
+                </tr>
+                <tr>
+                  <td><code>CAMERA</code></td>
+                  <td>QR-Pairing-Scan, Barcode-/QR-Produktscan und Verpackungsfotos (ohne dauerhafte Hintergrundaufnahme)</td>
+                </tr>
+                <tr>
+                  <td><code>POST_NOTIFICATIONS</code> / <code>SCHEDULE_EXACT_ALARM</code> / <code>RECEIVE_BOOT_COMPLETED</code> / <code>FOREGROUND_SERVICE*</code></td>
+                  <td>Zuverlässige lokale Essens-Timer und freiwillige Essensplan-Erinnerungen nach Neustart oder im Energiesparmodus</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-bottom">
+          <span>© 2026 pktmonitor · GNU GPL-3.0-only</span>
+          <span>
+            <a href="./">Startseite</a> · <a href="./download.html">Download</a> ·
+            <a href="https://github.com/pktmonitor/familienkochbuch/blob/master/SECURITY.md" rel="noopener noreferrer">SECURITY.md</a>
+          </span>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

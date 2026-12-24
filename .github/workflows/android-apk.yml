@@ -2,6 +2,9 @@ name: Android APK bauen
 
 on:
   workflow_dispatch:
+  release:
+    types:
+      - published
   push:
     branches:
       - master
@@ -10,11 +13,15 @@ on:
       - '.github/workflows/android-apk.yml'
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: android-apk-release
+  cancel-in-progress: false
 
 jobs:
   build:
-    name: Debug APK erstellen
+    name: Debug APK erstellen & veröffentlichen
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -69,3 +76,45 @@ jobs:
             app/android/app/build/outputs/apk/debug/app-debug.apk.sha256
           if-no-files-found: error
           retention-days: 30
+
+      - name: APK automatisch an GitHub Release anhängen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "release" ] && [ -n "$RELEASE_TAG" ]; then
+            TARGET_TAG="$RELEASE_TAG"
+          else
+            APP_VERSION="$(node -p "require('./app/package.json').version")"
+            TARGET_TAG="v${APP_VERSION}"
+          fi
+
+          if ! [[ "$TARGET_TAG" =~ ^v[0-9A-Za-z._-]+$ ]]; then
+            echo "Ungültiger Release-Tag: $TARGET_TAG" >&2
+            exit 1
+          fi
+
+          APK_PATH="app/android/app/build/outputs/apk/debug/app-debug.apk"
+          SHA_PATH="app/android/app/build/outputs/apk/debug/app-debug.apk.sha256"
+
+          if gh release view "$TARGET_TAG" --repo "$REPOSITORY" >/dev/null 2>&1; then
+            echo "Aktualisiere APK-Dateien im bestehenden Release $TARGET_TAG ..."
+            gh release upload "$TARGET_TAG" "$APK_PATH" "$SHA_PATH" --repo "$REPOSITORY" --clobber
+          else
+            echo "Erstelle neues Pre-Release $TARGET_TAG mit APK-Dateien ..."
+            gh release create "$TARGET_TAG" "$APK_PATH" "$SHA_PATH" \
+              --repo "$REPOSITORY" \
+              --target master \
+              --title "Familienkochbuch $TARGET_TAG" \
+              --prerelease \
+              --generate-notes
+          fi
+
+          {
+            echo "### Direkter Smartphone-Download"
+            echo "- [app-debug.apk herunterladen ($TARGET_TAG)](https://github.com/$REPOSITORY/releases/download/$TARGET_TAG/app-debug.apk)"
+            echo "- [SHA-256 Prüfsumme](https://github.com/$REPOSITORY/releases/download/$TARGET_TAG/app-debug.apk.sha256)"
+          } >> "$GITHUB_STEP_SUMMARY"

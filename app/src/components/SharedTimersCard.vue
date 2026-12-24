@@ -1,5 +1,9 @@
 <template>
-  <section class="shared-timers-card" aria-label="Gemeinsame Essens-Timer">
+  <section
+    v-if="!hideWhenEmpty || visibleTimers.length > 0"
+    class="shared-timers-card"
+    aria-label="Gemeinsame Essens-Timer"
+  >
     <div class="shared-timers-header">
       <div>
         <h3>Essens-Timer</h3>
@@ -153,9 +157,15 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { formatTimerDuration, SharedTimerService } from '../services/shared-timer-service';
 import type { SharedTimerRecord } from '../services/sync-types';
 
-const props = defineProps<{
-  refreshToken?: number;
-}>();
+const props = withDefaults(
+  defineProps<{
+    refreshToken?: number;
+    hideWhenEmpty?: boolean;
+  }>(),
+  {
+    hideWhenEmpty: false,
+  },
+);
 
 const emit = defineEmits<{
   (e: 'open-timers'): void;

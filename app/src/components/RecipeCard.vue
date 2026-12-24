@@ -9,27 +9,11 @@
       >
         <div class="recipe-card-photo">
           <img
-            v-if="photoUrl"
-            :src="photoUrl"
-            :alt="'Foto von ' + recipe.name"
+            :src="resolvedPhotoUrl"
+            :alt="photoUrl ? 'Foto von ' + recipe.name : recipe.name"
             loading="lazy"
             decoding="async"
           />
-          <div
-            v-else
-            class="recipe-card-photo-placeholder"
-            aria-hidden="true"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 11h18" />
-              <path d="M5 11a7 7 0 0 0 14 0" />
-              <path d="M8 21h8" />
-              <path d="M12 18v3" />
-              <path d="M8 7V5" />
-              <path d="M12 7V4" />
-              <path d="M16 7V5" />
-            </svg>
-          </div>
         </div>
 
         <div class="recipe-card-content">
@@ -122,6 +106,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import CategoryBadge from './CategoryBadge.vue';
+import { editorialImageForRecipe } from '../services/editorial-images';
 import type { Recipe } from '../services/recipe-repository';
 import type { RecipeCategoryRecord } from '../services/recipe-category-types';
 
@@ -160,6 +145,12 @@ const emit = defineEmits<{
 const totalMinutes = computed(
   () => (props.recipe.preparation_minutes || 0) + (props.recipe.cooking_minutes || 0),
 );
+
+const resolvedPhotoUrl = computed(() => {
+  if (props.photoUrl) return props.photoUrl;
+  const catHint = props.categories.map(c => c.name).join(' ') || props.categoryLabel || '';
+  return editorialImageForRecipe(catHint, props.recipe.name);
+});
 </script>
 
 <style scoped>
@@ -260,9 +251,11 @@ const totalMinutes = computed(
 .recipe-card-title {
   margin: 0;
   min-width: 0;
-  font-size: 1.03rem;
-  font-weight: 650;
-  line-height: 1.32;
+  font-family: var(--font-display);
+  font-size: 1.08rem;
+  font-weight: 600;
+  line-height: 1.28;
+  letter-spacing: -0.01em;
   color: var(--color-text-primary);
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -346,9 +339,14 @@ const totalMinutes = computed(
   padding: 0;
   border-radius: var(--radius-full);
   border: 1px solid var(--color-border);
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(252, 251, 248, 0.92);
   color: var(--color-text-secondary);
-  box-shadow: 0 2px 6px rgba(43, 42, 40, 0.12);
+  box-shadow: 0 2px 8px rgba(18, 22, 19, 0.14);
+  backdrop-filter: blur(8px);
+}
+
+:root[data-theme="dark"] .recipe-card-fav-btn {
+  background: rgba(26, 30, 27, 0.88);
 }
 
 .recipe-card-fav-btn svg {

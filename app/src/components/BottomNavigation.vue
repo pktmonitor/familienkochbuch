@@ -91,7 +91,8 @@ export type AnyAppView =
   | 'history'
   | 'backup'
   | 'devices'
-  | 'settings';
+  | 'settings'
+  | 'voice';
 
 const props = withDefaults(
   defineProps<{
@@ -124,6 +125,7 @@ const MORE_SUBVIEWS = new Set<AnyAppView>([
   'backup',
   'devices',
   'settings',
+  'voice',
 ]);
 
 function isTabActive(tabView: NavTabView): boolean {
@@ -145,7 +147,8 @@ function isTabActive(tabView: NavTabView): boolean {
   background: var(--color-nav-backdrop);
   border-top: 1px solid var(--color-border);
   box-shadow: var(--shadow-nav);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
 }
 
 .bottom-navigation-track {
@@ -187,9 +190,9 @@ function isTabActive(tabView: NavTabView): boolean {
 .bottom-nav-indicator {
   position: absolute;
   top: 0;
-  left: 20%;
-  right: 20%;
-  height: 3px;
+  left: 22%;
+  right: 22%;
+  height: 2.5px;
   border-radius: 0 0 3px 3px;
   background: transparent;
   transition: background-color var(--transition-fast);
@@ -199,7 +202,7 @@ function isTabActive(tabView: NavTabView): boolean {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
+  width: 40px;
   height: 28px;
   border-radius: var(--radius-full);
   transition: background-color var(--transition-fast), color var(--transition-fast);
@@ -226,7 +229,7 @@ function isTabActive(tabView: NavTabView): boolean {
 }
 
 .bottom-nav-item.is-active {
-  color: var(--color-primary);
+  color: var(--color-primary-text);
 }
 
 .bottom-nav-item.is-active .bottom-nav-indicator {
@@ -235,7 +238,7 @@ function isTabActive(tabView: NavTabView): boolean {
 
 .bottom-nav-item.is-active .bottom-nav-icon {
   background: var(--color-primary-soft);
-  color: var(--color-primary);
+  color: var(--color-primary-text);
 }
 
 .bottom-nav-item.is-active .bottom-nav-label {
@@ -253,9 +256,9 @@ function isTabActive(tabView: NavTabView): boolean {
   .bottom-navigation {
     left: 50%;
     right: auto;
-    bottom: max(12px, env(safe-area-inset-bottom, 0px));
-    width: min(calc(100% - 32px), 780px);
-    padding: 4px;
+    bottom: max(14px, env(safe-area-inset-bottom, 0px));
+    width: min(calc(100% - 32px), 760px);
+    padding: 5px;
     transform: translateX(-50%);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-xl);
@@ -263,7 +266,7 @@ function isTabActive(tabView: NavTabView): boolean {
   }
 
   .bottom-navigation-track {
-    min-height: 60px;
+    min-height: 58px;
     padding: 0;
     gap: 4px;
   }

@@ -187,8 +187,10 @@
           <h2>Deklarierte Android-Berechtigungen</h2>
           <p>
             Im Manifest (<code>app/android/app/src/main/AndroidManifest.xml</code>) stehen
-            ausschließlich Berechtigungen für lokalen WLAN-Abgleich, Kamera-Scan und Essens-Timer –
-            keine Standort-, Kontakt- oder Mikrofonrechte.
+            ausschließlich Berechtigungen für lokalen WLAN-Abgleich, Kamera-Scan, optional
+            aktivierbare lokale Sprachsteuerung und Essens-Timer – keine Standort- oder
+            Kontaktrechte. Der Universal Recipe Converter arbeitet vollständig lokal ohne
+            automatische Bild-Downloads aus dem Internet.
           </p>
           <div class="table-wrap mt-3">
             <table>
@@ -206,6 +208,10 @@
                 <tr>
                   <td><code>CAMERA</code></td>
                   <td>QR-Pairing-Scan, Barcode-/QR-Produktscan und Verpackungsfotos (ohne dauerhafte Hintergrundaufnahme)</td>
+                </tr>
+                <tr>
+                  <td><code>RECORD_AUDIO</code></td>
+                  <td>Ausschließlich für die optionale lokale Sprachsteuerung (Standard: deaktiviert; keine Cloud-KI, keine Hintergrundaufnahme)</td>
                 </tr>
                 <tr>
                   <td><code>POST_NOTIFICATIONS</code> / <code>SCHEDULE_EXACT_ALARM</code> / <code>RECEIVE_BOOT_COMPLETED</code> / <code>FOREGROUND_SERVICE*</code></td>

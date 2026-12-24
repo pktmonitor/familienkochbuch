@@ -5,12 +5,14 @@
       :active-timer-count="activeTimerCount"
       :finished-timer-count="finishedTimerCount"
       :open-shopping-count="openShoppingCount"
+      :show-voice-shortcut="voiceSettings.enabled && voiceSettings.showMicShortcut"
       @back="handleAppBack"
       @home="goHome"
       @open-timers="openTimersView()"
+      @open-voice="openVoiceAssistantModal"
     />
 
-    <main class="app-main">
+    <main class="app-main" :class="{ 'is-today-mode': currentView === 'today' }">
       <div
         v-if="!loading && !error && finishedTimersList.length > 0 && currentView !== 'timers'"
         class="global-timer-finished-banner"
@@ -119,15 +121,11 @@
             >
               <div class="home-today-card-media">
                 <img
-                  v-if="recipePhotoPreviews[entry.item.recipe_id]"
-                  :src="recipePhotoPreviews[entry.item.recipe_id]"
-                  :alt="'Foto von ' + recipeNameForId(entry.item.recipe_id)"
+                  :src="recipePhotoPreviews[entry.item.recipe_id] || editorialImageForSlot(entry.slot, recipeNameForId(entry.item.recipe_id))"
+                  :alt="recipePhotoPreviews[entry.item.recipe_id] ? 'Foto von ' + recipeNameForId(entry.item.recipe_id) : recipeNameForId(entry.item.recipe_id)"
                   loading="lazy"
                   decoding="async"
                 />
-                <span v-else class="home-card-placeholder" aria-hidden="true">
-                  {{ homeSlotEmoji(entry.slot) }}
-                </span>
               </div>
               <div class="home-today-card-body">
                 <span class="home-card-meta">
@@ -226,13 +224,11 @@
             >
               <div class="home-recipe-card-media">
                 <img
-                  v-if="recipePhotoPreviews[recipe.id]"
-                  :src="recipePhotoPreviews[recipe.id]"
-                  :alt="'Foto von ' + recipe.name"
+                  :src="recipePhotoPreviews[recipe.id] || editorialImageForRecipe(categoryLabelForCard(recipe), recipe.name)"
+                  :alt="recipePhotoPreviews[recipe.id] ? 'Foto von ' + recipe.name : recipe.name"
                   loading="lazy"
                   decoding="async"
                 />
-                <span v-else class="home-card-placeholder" aria-hidden="true">🍽️</span>
               </div>
               <div class="home-recipe-card-body">
                 <strong>{{ recipe.name }}</strong>
@@ -578,6 +574,14 @@
         @confirm-enable-pantry-cooking="confirmEnablePantryCooking"
       />
 
+      <!-- Optionale lokale Sprachsteuerung & lokale KI -->
+      <VoiceAiSettingsView
+        v-else-if="currentView === 'voice'"
+        :settings="voiceSettings"
+        @update-settings="saveVoiceSettings"
+        @open-assistant="openVoiceAssistantModal"
+      />
+
       <!-- Rezeptübersicht & Archiv -->
       <RecipesView
         v-else
@@ -832,6 +836,7 @@
       :photo-busy="photoBusy"
       :completion-photo-preview="cookingModePhotoPreview"
       :completion-error="cookingModeError"
+      :voice-assistant-enabled="voiceSettings.enabled && voiceSettings.showMicShortcut"
       @update-session="updateCookingModeSession"
       @pause="pauseCookingMode"
       @resume="resumeCookingMode"
@@ -842,6 +847,24 @@
       @pick-photo="pickCookingModePhoto"
       @clear-photo="clearCookingModePhoto"
       @complete="completeCookingMode"
+      @open-voice="openVoiceAssistantModal"
+    />
+
+    <!-- Optionales lokales Sprachsteuerungs-Modal (nur auf Benutzeraktion) -->
+    <VoiceAssistantModal
+      :visible="showVoiceAssistantModal"
+      :settings="voiceSettings"
+      :recipes="recipes"
+      :pantry-items="pantryCatalog"
+      :cooking-mode-active="Boolean(cookingModeOpen && activeCookingSession)"
+      @close="showVoiceAssistantModal = false"
+      @pantry-updated="handleVoicePantryUpdated"
+      @shopping-updated="handleVoiceShoppingUpdated"
+      @timer-started="handleVoiceTimerStarted"
+      @open-recipe-draft="openRecipeDraftFromVoice"
+      @open-recipe-detail="openRecipeDetailFromVoice"
+      @start-cooking="startCookingModeForRecipe"
+      @cooking-step-command="handleCookingVoiceStepCommand"
     />
 
     <BottomNavigation
@@ -928,6 +951,10 @@ import {
   type ShuffleUnavailableReason,
 } from './services/shuffle-service';
 import { syncMealRemindersFromDatabase } from './services/meal-reminder-service';
+import {
+  editorialImageForRecipe,
+  editorialImageForSlot,
+} from './services/editorial-images';
 import AppHeader from './components/AppHeader.vue';
 import BottomNavigation, { type NavTabView } from './components/BottomNavigation.vue';
 import TodayView from './components/TodayView.vue';
@@ -949,6 +976,14 @@ import DisplaySettingsView from './components/DisplaySettingsView.vue';
 import FamilyDevicesView from './components/FamilyDevicesView.vue';
 import TimersView from './components/TimersView.vue';
 import CookingModeView, { type CookingModeCompletePayload } from './components/CookingModeView.vue';
+import VoiceAssistantModal, { type CookingVoiceStepCommand } from './components/VoiceAssistantModal.vue';
+import VoiceAiSettingsView from './components/VoiceAiSettingsView.vue';
+import { LocalVoiceAiService } from './services/local-voice-service';
+import {
+  DEFAULT_LOCAL_VOICE_SETTINGS,
+  type LocalVoiceSettings,
+  type VoiceRecipeDraftProposal,
+} from './services/local-voice-types';
 import {
   CookingModeService,
   CookingWakeLockBridge,
@@ -1014,6 +1049,8 @@ export default defineComponent({
     BackupRestoreView,
     FamilyDevicesView,
     DisplaySettingsView,
+    VoiceAssistantModal,
+    VoiceAiSettingsView,
   },
 
   setup() {
@@ -1116,7 +1153,8 @@ export default defineComponent({
       | 'more'
       | 'backup'
       | 'devices'
-      | 'settings';
+      | 'settings'
+      | 'voice';
     const currentView = ref<AppRootView>('home');
     const previousViewBeforeTimers = ref<AppRootView>('home');
     const timerPrefillRecipeId = ref<string | null>(null);
@@ -1134,6 +1172,9 @@ export default defineComponent({
     >({});
     const shoppingRepository = new ShoppingRepository();
     const openShoppingCount = ref(0);
+    const localVoiceService = LocalVoiceAiService.getInstance();
+    const voiceSettings = ref<LocalVoiceSettings>({ ...DEFAULT_LOCAL_VOICE_SETTINGS });
+    const showVoiceAssistantModal = ref(false);
     const shoppingPreviewContext = ref<{
       mode: 'recipe' | 'weekly';
       recipe: Recipe | null;
@@ -4402,6 +4443,132 @@ export default defineComponent({
         .catch(() => {});
     };
 
+    const loadVoiceSettings = async (): Promise<void> => {
+      voiceSettings.value = await localVoiceService.loadSettings();
+    };
+
+    const saveVoiceSettings = async (next: LocalVoiceSettings): Promise<void> => {
+      voiceSettings.value = await localVoiceService.saveSettings(next);
+    };
+
+    const openVoiceSettingsView = (): void => {
+      currentView.value = 'voice';
+      void loadVoiceSettings();
+    };
+
+    const openVoiceAssistantModal = (): void => {
+      void loadPantryCatalog();
+      showVoiceAssistantModal.value = true;
+    };
+
+    const handleVoicePantryUpdated = async (): Promise<void> => {
+      await loadPantryCatalog();
+      await pantryViewRef.value?.refreshData();
+    };
+
+    const handleVoiceShoppingUpdated = async (): Promise<void> => {
+      await refreshShoppingCount();
+      await shoppingViewRef.value?.refreshData();
+    };
+
+    const handleVoiceTimerStarted = (): void => {
+      timerRefreshToken.value += 1;
+      void refreshTimerSummary();
+    };
+
+    const openRecipeDraftFromVoice = (draft: VoiceRecipeDraftProposal): void => {
+      showVoiceAssistantModal.value = false;
+      openCreateForm();
+      newRecipe.value = {
+        name: draft.name,
+        description: draft.description,
+        category: draft.category,
+        category_ids: [],
+        suitable_meal_type_ids: [],
+        default_servings: draft.default_servings || 4,
+        preparation_minutes: draft.preparation_minutes || 0,
+        cooking_minutes: draft.cooking_minutes || 0,
+        ingredients:
+          draft.ingredients.length > 0
+            ? draft.ingredients.map(item => ({
+                name: item.name,
+                quantity: item.quantity,
+                unit: item.unit,
+                pantry_item_id: null,
+                pantry_link_mode: 'auto' as const,
+              }))
+            : [{ name: '', quantity: null, unit: '', pantry_item_id: null, pantry_link_mode: 'auto' as const }],
+        steps:
+          draft.steps.length > 0
+            ? draft.steps.map(instruction => ({ instruction }))
+            : [{ instruction: '' }],
+      };
+    };
+
+    const openRecipeDetailFromVoice = (recipeId: string): void => {
+      showVoiceAssistantModal.value = false;
+      void openRecipeById(recipeId);
+    };
+
+    const handleCookingVoiceStepCommand = (command: CookingVoiceStepCommand): void => {
+      const session = activeCookingSession.value;
+      const recipe = cookingModeRecipe.value;
+      if (!session || !recipe) return;
+
+      const totalSteps = recipe.steps.length;
+      if (command === 'pause') {
+        pauseCookingMode();
+        return;
+      }
+      if (command === 'prev') {
+        if (session.stage === 'completion') {
+          persistCookingModeSession({
+            ...session,
+            stage: 'steps',
+            updatedAt: new Date().toISOString(),
+          });
+        } else if (session.currentStepIndex > 0) {
+          persistCookingModeSession({
+            ...session,
+            currentStepIndex: session.currentStepIndex - 1,
+            stage: 'steps',
+            updatedAt: new Date().toISOString(),
+          });
+        }
+        return;
+      }
+      if (command === 'complete') {
+        const nextCompleted = new Set(session.completedStepIndices);
+        if (totalSteps > 0) nextCompleted.add(session.currentStepIndex);
+        persistCookingModeSession({
+          ...session,
+          completedStepIndices: Array.from(nextCompleted).sort((a, b) => a - b),
+          updatedAt: new Date().toISOString(),
+        });
+        return;
+      }
+      if (command === 'next') {
+        const nextCompleted = new Set(session.completedStepIndices);
+        if (totalSteps > 0) nextCompleted.add(session.currentStepIndex);
+        if (session.currentStepIndex >= totalSteps - 1) {
+          persistCookingModeSession({
+            ...session,
+            completedStepIndices: Array.from(nextCompleted).sort((a, b) => a - b),
+            stage: 'completion',
+            updatedAt: new Date().toISOString(),
+          });
+        } else {
+          persistCookingModeSession({
+            ...session,
+            currentStepIndex: session.currentStepIndex + 1,
+            completedStepIndices: Array.from(nextCompleted).sort((a, b) => a - b),
+            stage: 'steps',
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      }
+    };
+
     const activeTimerCount = computed(() =>
       allTimersSummary.value.filter(
         t => (t.state === 'running' || t.state === 'paused') &&
@@ -4974,6 +5141,9 @@ export default defineComponent({
           break;
         case 'settings':
           openDisplaySettingsView();
+          break;
+        case 'voice':
+          openVoiceSettingsView();
           break;
       }
     };
@@ -7427,6 +7597,11 @@ export default defineComponent({
         return;
       }
 
+      if (showVoiceAssistantModal.value) {
+        showVoiceAssistantModal.value = false;
+        return;
+      }
+
       if (pendingShuffleOverwrite.value) {
         cancelShuffleOverwrite();
         return;
@@ -7533,7 +7708,8 @@ export default defineComponent({
         currentView.value === 'family' ||
         currentView.value === 'backup' ||
         currentView.value === 'devices' ||
-        currentView.value === 'settings'
+        currentView.value === 'settings' ||
+        currentView.value === 'voice'
       ) {
         openMoreView();
         return;
@@ -7790,6 +7966,7 @@ export default defineComponent({
       !showDeleteConfirm.value &&
       !showRecipeShareDialog.value &&
       !markCookedDialogTarget.value &&
+      !showVoiceAssistantModal.value &&
       !isTextInputFocused.value &&
       !isViewportShrunkForKeyboard.value,
     );
@@ -7885,6 +8062,7 @@ export default defineComponent({
       void loadCookingHistory();
       void loadPantryCatalog();
       void loadPantryCookingSettings();
+      void loadVoiceSettings();
       void refreshTimerSummary();
       void refreshShoppingCount();
       weeklyWeekStartDate.value = getCurrentMondayIso();
@@ -8340,7 +8518,19 @@ export default defineComponent({
       toggleFavorite,
       openEditForm,
       updateRecipe,
-      cancelEdit
+      cancelEdit,
+      voiceSettings,
+      showVoiceAssistantModal,
+      saveVoiceSettings,
+      openVoiceAssistantModal,
+      handleVoicePantryUpdated,
+      handleVoiceShoppingUpdated,
+      handleVoiceTimerStarted,
+      openRecipeDraftFromVoice,
+      openRecipeDetailFromVoice,
+      handleCookingVoiceStepCommand,
+      editorialImageForRecipe,
+      editorialImageForSlot
     };
   }
 });
@@ -8362,6 +8552,10 @@ export default defineComponent({
   max-width: var(--container-max);
   margin: 0 auto;
   padding: var(--space-4) var(--space-4) calc(env(safe-area-inset-bottom, 0px) + var(--space-6));
+}
+
+.app-main.is-today-mode {
+  max-width: var(--container-menu-max);
 }
 
 .app-container.has-bottom-nav .app-main {
@@ -8536,8 +8730,11 @@ export default defineComponent({
 
 .home-today-card-body strong,
 .home-recipe-card-body strong {
-  font-size: var(--text-md);
-  line-height: 1.35;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.12rem;
+  line-height: 1.28;
+  letter-spacing: -0.01em;
   color: var(--color-text-primary);
   overflow-wrap: anywhere;
 }
@@ -8601,15 +8798,17 @@ export default defineComponent({
 }
 
 .home-stat-card strong {
-  font-size: 1.45rem;
-  line-height: 1.15;
+  font-family: var(--font-display);
+  font-size: 1.65rem;
+  font-weight: 600;
+  line-height: 1.1;
   color: var(--color-primary-text);
 }
 
 .home-stat-card span {
   color: var(--color-text-secondary);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .home-recipes-grid {
@@ -8674,7 +8873,7 @@ export default defineComponent({
   margin: 0 auto var(--space-4);
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-lg);
-  border: 2px solid var(--color-accent);
+  border: 1px solid var(--color-accent-border);
   background: var(--color-accent-soft);
   box-shadow: var(--shadow-card);
 }
@@ -8712,7 +8911,7 @@ export default defineComponent({
   margin: 0 auto var(--space-4);
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-lg);
-  border: 2px solid var(--color-primary-border);
+  border: 1px solid var(--color-primary-border);
   background: var(--color-primary-soft);
   box-shadow: var(--shadow-card);
 }

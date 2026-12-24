@@ -66,6 +66,16 @@
         </button>
 
         <button
+          v-if="voiceAssistantEnabled"
+          type="button"
+          class="cooking-top-btn"
+          aria-label="Sprachsteuerung im Kochmodus öffnen"
+          @click="emit('open-voice')"
+        >
+          Sprache
+        </button>
+
+        <button
           v-if="session.stage === 'steps' && totalSteps > 0"
           type="button"
           class="cooking-top-btn"
@@ -968,6 +978,7 @@ const props = defineProps<{
   photoBusy: boolean;
   completionPhotoPreview: string | null;
   completionError: string | null;
+  voiceAssistantEnabled?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -981,6 +992,7 @@ const emit = defineEmits<{
   (e: 'pick-photo', source: 'camera' | 'gallery'): void;
   (e: 'clear-photo'): void;
   (e: 'complete', payload: CookingModeCompletePayload): void;
+  (e: 'open-voice'): void;
 }>();
 
 const timerService = SharedTimerService.getInstance();

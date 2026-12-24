@@ -152,6 +152,29 @@
         </div>
         <span class="more-hub-chevron" aria-hidden="true">›</span>
       </button>
+
+      <button
+        type="button"
+        class="more-hub-card"
+        @click="emit('navigate', 'voice')"
+      >
+        <div class="more-hub-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" y1="19" x2="12" y2="23" />
+            <line x1="8" y1="23" x2="16" y2="23" />
+          </svg>
+        </div>
+        <div class="more-hub-body">
+          <div class="more-hub-title-row">
+            <h2>Lokale Sprachsteuerung &amp; KI</h2>
+            <span class="status-badge status-badge-muted">Optional</span>
+          </div>
+          <p>Geräteinterne Spracheingabe ohne Cloud-KI, lokale Geräteprüfung und Texteingabe-Fallback.</p>
+        </div>
+        <span class="more-hub-chevron" aria-hidden="true">›</span>
+      </button>
     </div>
 
     <div class="more-offline-card">
@@ -166,7 +189,7 @@
 </template>
 
 <script setup lang="ts">
-export type MoreTargetView = 'categories' | 'timers' | 'family' | 'history' | 'backup' | 'devices' | 'settings';
+export type MoreTargetView = 'categories' | 'timers' | 'family' | 'history' | 'backup' | 'devices' | 'settings' | 'voice';
 
 withDefaults(
   defineProps<{

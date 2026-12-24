@@ -2,11 +2,24 @@
 
 Alle nachvollziehbaren Änderungen am Familienkochbuch werden in dieser Datei dokumentiert.
 
-## [1.3.0-beta.1] - 2026-12-16
+## [1.3.0-beta.1] - 2026-12-24
 
-Beta-Update aufbauend auf `1.2.0-beta.1` mit individuellen Rezeptkategorien, automatischem Vorratsverbrauch beim Kochen, interaktivem Schritt-für-Schritt-Kochmodus sowie Offline-Barcode-/QR- und Verpackungs-Produkterkennung (Datenbankschema `v17` bis `v20`).
+Beta-Update aufbauend auf `1.2.0-beta.1` (Stand `2026-12-16`, vor Veröffentlichung von `v1.3.0-beta.1` erweitert am `2026-12-24`) mit individuellem Rezeptkategorien-System, automatischem Vorratsverbrauch beim Kochen, interaktivem Schritt-für-Schritt-Kochmodus, Offline-Barcode-/QR- und Verpackungs-Produkterkennung, **Universal Recipe Converter (Offline)**, optionaler **lokaler Sprachsteuerung & KI-Vorbereitung** sowie überarbeitetem Design mit großer **Tablet-„Heute“-Menütafel** (Datenbankschema `v17` bis `v20`).
 
 ### Added
+- **Universal Recipe Converter (Offline) (`app/src/converter/`, `recipe-converter-integration.ts`, `UniversalConverterPanel.vue`)**:
+  - Gemeinsames internes Rezeptdatenmodell mit stabilen IDs, Zutatenmengen/-einheiten/-gruppen, Zubereitungsschritten/-überschriften, Kategorien, Tags, Küche, Nährwerten, Notizen, Autor, Quelle, Original-URL und Erhalt unbekannter Metadaten für verlustarme Rückkonvertierungen.
+  - Adapter-System mit 8 Formaten: `Familienkochbuch`, `Schema.org JSON-LD / HTML`, `Cooklang`, `Mealie`, `Tandoor`, `Paprika`, `Nextcloud Cookbook` und `RecipeSage`.
+  - Verarbeitung von Einzeldateien, Mehrfach-Rezepten, ZIP-Archiven (`fflate`), Bilderordnern und kompletten Sammlungen inklusive Bildzuordnung; YAML-Unterstützung (`yaml`).
+  - Datenqualitätsprüfung und Import-/Exportvorschau (erkannte Rezepte, Bilder, Kategorien, übertragbare/fehlende/nicht unterstützte Felder, mögliche Duplikate) vor jeder Übernahme; kein automatisches Herunterladen externer Web-Bilder im Offline-Betrieb.
+  - Direkte Integration in die bestehende Backup-/Import-/Export-Oberfläche (`BackupRestoreView.vue`) unter Nutzung der vorhandenen Datenbank- und Medienverwaltung (keine parallele Datenbank).
+- **Optionale lokale Sprachsteuerung & lokale KI-Vorbereitung (`LocalVoiceAiService`, `voice-command-parser.ts`, `VoiceAssistantModal.vue`, `VoiceAiSettingsView.vue`)**:
+  - Standardmäßig vollständig deaktiviert (`enabled: false`), ohne Cloud-KI oder externe Serververbindung; optionale `RECORD_AUDIO`-Berechtigung nur bei bewusster Aktivierung und Nutzung der On-Device-Spracherkennung bzw. lokales Texteingabe-Fallback.
+  - Deterministischer lokaler Befehls-Parser für Vorrat hinzufügen, Einkaufsliste ergänzen, Essens-Timer starten, Rezeptentwurf anlegen, Rezepte erklären sowie Kochmodus starten/steuern (`Weiter`, `Zurück`, `Fertig`, `Pause`) inklusive Bestätigungsvorschau; deaktivierte `DisabledLocalLlmBackend`-Schnittstelle als Vorbereitung für spätere lokale Modelle (`docs/LOCAL_VOICE_AI_ARCHITECTURE.md`).
+- **Überarbeitetes Kochbuch-Design & große Tablet-„Heute“-Menütafel (`TodayView.vue`, `tokens.css`, `editorial-images.ts`, `AppHeader.vue`, `BottomNavigation.vue`, `RecipeCard.vue`)**:
+  - Ruhige, warme Editorial-Farbwelt (Botanisches Leinen `#F4F2EC`, tiefes Kiefern-Grün `#1E4D3B`, gedecktes Messing `#9A6B2F` sowie passender Dunkelmodus `#121513`) mit Offline-System-Serifen ohne externe Webfonts.
+  - 6 lokal gebündelte Food-Fallback-Bilder unter `app/src/assets/images/` (keine Internetabrufe); eigene Nutzerfotos haben stets Vorrang.
+  - Großformatige Tablet-„Heute“-Ansicht (`is-today-mode`), bei der geplante Tagesgerichte ruhig im Mittelpunkt stehen und leere Timer-Karten ausgeblendet bleiben (`hideWhenEmpty`).
 - **Barcode-, QR- und Produkterkennung (`Schema v20`, `ProductScannerPlugin`, `ProductBarcodeScannerActivity`, `ProductScannerModal.vue`, `product-catalog-repository.ts`, `product-recognition-parser.ts`)**:
   - Natives Android-Plugin mit gebündeltem Google ML Kit Barcode-Scanning (`com.google.mlkit:barcode-scanning:17.3.0`, Offline-Modell) + CameraX (`androidx.camera:camera-*:1.4.2`) sowie gebündelter Latein-Texterkennung (`com.google.mlkit:text-recognition:16.0.1`) für verpackungsbasierte Offline-OCR plus Web-Fallback (`BarcodeDetector` / `jsqr` / Foto- und manuelle Eingabe).
   - Unterstützung für `EAN-13`, `EAN-8`, `UPC-A`, `UPC-E` und Produkt-QR-Codes (inkl. GS1 Digital Link) mit strikter Trennung vom Geräte-Pairing-QR (`fkpair://v1/`, Schutzmeldung bei versehentlichem Pairing-QR-Scan) sowie Einbindung in Vorratsverwaltung (`PantryView.vue`) und Kauf-Bestätigung (`ShoppingListView.vue`).
@@ -35,11 +48,14 @@ Beta-Update aufbauend auf `1.2.0-beta.1` mit individuellen Rezeptkategorien, aut
 - **Release-Versionierung (`v1.3.0-beta.1`)**: App-Paketversion (`app/package.json`, `app/package-lock.json`), Android `versionName` auf `1.3.0-beta.1`, Android `versionCode` von `3` auf `4` (`app/android/app/build.gradle`), Open-Food-Facts-User-Agent (`ProductScannerPlugin.java`) sowie Standard-`appVersion` im Backup-Manifest (`backup-service.ts`) aktualisiert.
 - **Datenbankschema auf Version `20`** (`database-service.ts`) angehoben (v17 für individuelle Kategorien, v18 für Vorratsverbrauch beim Kochen, v19 für `cooking_events.note`, v20 für `product_catalog` und erweiterte `pantry_items`-Produktmetadaten); `CookingHistoryEntry` um `recipe_category` aus der Rezepte-Tabelle und `note` ergänzt.
 
+### Fixed
+- **Schema.org-/HTML-Zutaten-Import (`ingredient-helper.ts`, `recipe-converter-integration.ts`)**: Bei einem Test mit einer realen deutschen Rezeptseite (`Schema.org JSON-LD`) behobene Fehler: `findTopLevelComma()` verhindert das Abschneiden von Zutatennamen an Kommas innerhalb von Klammern (`(...)` / `[...]`), und `applyImport` übernimmt `ing.note` jetzt erhalten in den Zutatennamen statt sie stillschweigend zu verwerfen.
+
 ### Tested
-- **Vitest, TypeScript & Vite-Build**: Alle 32 Vitest-Testsuiten mit 276 Tests (inkl. `product-recognition.spec.ts`, `cooking-mode.spec.ts`, `cooking-consumption.spec.ts`, `recipe-categories.spec.ts` und `recipe-category-management.spec.ts`), `vue-tsc -b --noEmit` (`npm --prefix app run lint`) und `vite build` (`npm --prefix app run build`) erfolgreich ausgeführt.
+- **Vitest, TypeScript & Vite-Build**: Alle 34 Vitest-Testsuiten mit 289 Tests (inkl. `converter.spec.ts`, `local-voice-ai.spec.ts`, `product-recognition.spec.ts`, `cooking-mode.spec.ts`, `cooking-consumption.spec.ts`, `recipe-categories.spec.ts` und `recipe-category-management.spec.ts`), `vue-tsc -b --noEmit` (`npm --prefix app run lint`) und `vite build` (`npm --prefix app run build`) erfolgreich ausgeführt.
 
 ### Documentation
-- **`README.md`, `docs/RELEASE_1.3.0-beta.1.md`, `docs/00_SCOPE.md`, `docs/02_DATABASE.md`, `docs/11_DECISIONS_OPEN_QUESTIONS.md`**: Release-Dokumentation `docs/RELEASE_1.3.0-beta.1.md` erstellt sowie Umfang, Entscheidungen und Datenbankschema auf Version `20` aktualisiert.
+- **`README.md`, `docs/RELEASE_1.3.0-beta.1.md`, `docs/00_SCOPE.md`, `docs/02_DATABASE.md`, `docs/11_DECISIONS_OPEN_QUESTIONS.md`, `docs/LOCAL_VOICE_AI_ARCHITECTURE.md`, `docs/UNIVERSAL_RECIPE_CONVERTER_ARCHITECTURE.md`**: Release- und Architekturdokumentation aktualisiert; Website unter `site/` um Converter, optionale Sprachsteuerung, Design-Überarbeitung und aktuelle Testergebnisse ergänzt.
 
 ## [1.2.0-beta.1] - 2026-12-12
 

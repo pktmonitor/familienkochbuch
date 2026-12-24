@@ -33,6 +33,7 @@
 | LAN-Transport & Discovery | `LanSyncPlugin` (`NsdManager` `_famkochbuch._tcp.`, `TRANSPORT_WIFI`-Bindung, Port `41891`, `LanIdentityKeyStore`) + offline QR (`qrcode` + `jsqr`) | Umgesetzt (Zwei-Geräte-Android-Test offen) |
 | Sync & Konflikte | Dezentrales HLC-/Delta-Mesh über aktive Peers inkl. Tombstones, Konfliktprotokoll, Widerruf & Epochen-Upgrade | Umgesetzt (Gerätetest offen) |
 | Essens-Timer | Synchronisierte Timer-Zustände + `SharedTimerPlugin` / `TimerForegroundService` / `SharedTimerAlarmReceiver` / `SharedTimerBootReceiver` | Umgesetzt (Gerätetest offen) |
+| Lokale Sprachsteuerung (optional) | `LocalVoiceAiPlugin` (API 31+ On-Device Speech ohne Cloud-Fallback), `voice-command-parser.ts`, `LocalVoiceAiService`, `VoiceShoppingAdapter` (`ShoppingRepository`), `VoiceAssistantModal.vue`, `VoiceAiSettingsView.vue` & `docs/LOCAL_VOICE_AI_ARCHITECTURE.md` | Umgesetzt ohne gebündeltes LLM/`whisper.cpp` (Gerätetest offen) |
 
 ## 3. Getroffene technische Festlegungen & verbleibende Hardware-Prüfpunkte
 

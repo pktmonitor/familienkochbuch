@@ -1,130 +1,138 @@
 /* ==========================================================================
-   Designsystem-Tokens für das Familienkochbuch (Phase 2)
-   Warmes, ruhiges, offline-fähiges Kochbuchdesign
+   Designsystem-Tokens für das Familienkochbuch
+   Botanisches Leinen, tiefes Kiefern-Grün & warmes Messing (100 % offline)
    ========================================================================== */
 
 :root {
-  /* Farbpalette: Hintergrund & Flächen */
-  --color-bg-canvas: #FAF7F2;
-  --color-bg-surface: #FFFFFF;
-  --color-bg-secondary: #F1EDE5;
-  --color-bg-muted: #E9E3D8;
-  --color-bg-elevated: #FFFDF9;
+  /* Farbpalette: Hintergrund & Flächen (60 % ruhige Fläche) */
+  --color-bg-canvas: #F4F2EC;
+  --color-bg-surface: #FCFBF8;
+  --color-bg-secondary: #EAE6DC;
+  --color-bg-muted: #E0DBD0;
+  --color-bg-elevated: #F8F6F1;
 
-  /* Marken- & Akzentfarben */
-  --color-primary: #3D6B58;
-  --color-primary-hover: #325949;
-  --color-primary-active: #28493B;
-  --color-primary-soft: #E9F1EC;
-  --color-primary-border: #B5CCC0;
-  --color-primary-text: #274A3B;
+  /* Marken- & Akzentfarben (10 % Akzent) */
+  --color-primary: #1E4D3B;
+  --color-primary-hover: #163C2E;
+  --color-primary-active: #102E22;
+  --color-primary-soft: #E5EDE8;
+  --color-primary-border: #B3C6BA;
+  --color-primary-text: #194232;
 
-  --color-accent: #C46D4E;
-  --color-accent-hover: #AF5C3F;
-  --color-accent-soft: #F9EDE8;
-  --color-accent-border: #E5BBAE;
-  --color-accent-text: #8D4329;
+  --color-accent: #9A6B2F;
+  --color-accent-hover: #835924;
+  --color-accent-soft: #F5EEE2;
+  --color-accent-border: #DEC9A4;
+  --color-accent-text: #6E491B;
 
-  /* Textfarben */
-  --color-text-primary: #2B2A28;
-  --color-text-secondary: #686259;
-  --color-text-muted: #787167;
-  --color-text-on-primary: #FFFFFF;
-  --color-text-on-accent: #FFFFFF;
+  /* Textfarben (30 % ruhige Typografie-Hierarchie, WCAG AA+) */
+  --color-text-primary: #1D211E;
+  --color-text-secondary: #535953;
+  --color-text-muted: #686E68;
+  --color-text-on-primary: #FAF9F6;
+  --color-text-on-accent: #FAF9F6;
 
-  /* Rahmen & Trennlinien */
-  --color-border: #E3DDD3;
-  --color-border-strong: #CCC3B4;
-  --color-border-subtle: #EDE8DF;
+  /* Rahmen & feine Haarlinien */
+  --color-border: #DFDBD0;
+  --color-border-strong: #C5BFB1;
+  --color-border-subtle: #EAE6DC;
 
   /* Semantische Statusfarben */
-  --color-success: #356B4E;
-  --color-success-soft: #EAF3ED;
-  --color-success-border: #B8D5C2;
+  --color-success: #215A40;
+  --color-success-soft: #E5F0EA;
+  --color-success-border: #AECBB9;
 
-  --color-danger: #B8423B;
-  --color-danger-hover: #9E342E;
-  --color-danger-soft: #FDF0EE;
-  --color-danger-border: #EAC2BE;
+  --color-danger: #A63632;
+  --color-danger-hover: #8E2B27;
+  --color-danger-soft: #FBF0EF;
+  --color-danger-border: #E5BEB9;
 
-  --color-warning-soft: #FCF4E6;
-  --color-warning-border: #E8CFA4;
-  --color-warning-text: #7C5214;
+  --color-warning-soft: #F8EFE0;
+  --color-warning-border: #E0C79A;
+  --color-warning-text: #6D4914;
 
-  --color-favorite: #C88425;
-  --color-favorite-soft: #FDF5E6;
-  --color-favorite-border: #EBD1A0;
+  --color-favorite: #B57A21;
+  --color-favorite-soft: #F9F1E2;
+  --color-favorite-border: #E2C693;
 
-  /* Kategoriefarben (ruhige Kochbuchpalette, Hell-Modus) */
-  --cat-sage-bg: #E7F0EA;
-  --cat-sage-border: #B7CEC0;
-  --cat-sage-text: #274A3B;
-  --cat-sage-dot: #3D6B58;
+  /* Kategoriefarben (ruhige botanische Kochbuchpalette, Hell-Modus) */
+  --cat-sage-bg: #E5EDE8;
+  --cat-sage-border: #B3C6BA;
+  --cat-sage-text: #1A4232;
+  --cat-sage-dot: #1E4D3B;
 
-  --cat-terracotta-bg: #F9EAE4;
-  --cat-terracotta-border: #E4B7A7;
-  --cat-terracotta-text: #863E25;
-  --cat-terracotta-dot: #C46D4E;
+  --cat-terracotta-bg: #F6ECE6;
+  --cat-terracotta-border: #DDC0B1;
+  --cat-terracotta-text: #7A3D28;
+  --cat-terracotta-dot: #A95C41;
 
-  --cat-amber-bg: #FBF1DF;
-  --cat-amber-border: #E4C796;
-  --cat-amber-text: #744D12;
-  --cat-amber-dot: #B98026;
+  --cat-amber-bg: #F7EFE1;
+  --cat-amber-border: #DFC69C;
+  --cat-amber-text: #6E491B;
+  --cat-amber-dot: #9A6B2F;
 
-  --cat-olive-bg: #EEF0E2;
-  --cat-olive-border: #C5CAA9;
-  --cat-olive-text: #454B23;
-  --cat-olive-dot: #6D763A;
+  --cat-olive-bg: #ECEDE0;
+  --cat-olive-border: #C3C6A8;
+  --cat-olive-text: #3E4421;
+  --cat-olive-dot: #616B34;
 
-  --cat-plum-bg: #F2EAF2;
-  --cat-plum-border: #D2BDD3;
-  --cat-plum-text: #59355B;
-  --cat-plum-dot: #835486;
+  --cat-plum-bg: #EFE9F0;
+  --cat-plum-border: #CEBCCF;
+  --cat-plum-text: #513254;
+  --cat-plum-dot: #7A4E7D;
 
-  --cat-ocean-bg: #E7EFF4;
-  --cat-ocean-border: #B6CCD9;
-  --cat-ocean-text: #26485D;
-  --cat-ocean-dot: #3F6F8C;
+  --cat-ocean-bg: #E6EDF2;
+  --cat-ocean-border: #B5C8D4;
+  --cat-ocean-text: #244457;
+  --cat-ocean-dot: #3B6782;
 
-  --cat-berry-bg: #F7E8EE;
-  --cat-berry-border: #DEB6C5;
-  --cat-berry-text: #722F48;
-  --cat-berry-dot: #A34D6D;
+  --cat-berry-bg: #F4E7EC;
+  --cat-berry-border: #DAB7C5;
+  --cat-berry-text: #6B2D44;
+  --cat-berry-dot: #994967;
 
-  --cat-slate-bg: #ECECE9;
-  --cat-slate-border: #C9C7C0;
-  --cat-slate-text: #43413B;
-  --cat-slate-dot: #6B675E;
+  --cat-slate-bg: #EAEBE8;
+  --cat-slate-border: #C6C8C1;
+  --cat-slate-text: #3C403B;
+  --cat-slate-dot: #626761;
 
-  --cat-cocoa-bg: #F1EAE4;
-  --cat-cocoa-border: #D4C1B1;
-  --cat-cocoa-text: #5C402C;
-  --cat-cocoa-dot: #865F43;
+  --cat-cocoa-bg: #EFEAE4;
+  --cat-cocoa-border: #D0C0B2;
+  --cat-cocoa-text: #543B29;
+  --cat-cocoa-dot: #7B573D;
 
-  --cat-rose-bg: #FBEBEB;
-  --cat-rose-border: #E6BDBC;
-  --cat-rose-text: #813332;
-  --cat-rose-dot: #B85250;
+  --cat-rose-bg: #F8EAEA;
+  --cat-rose-border: #E0BCBC;
+  --cat-rose-text: #7A3131;
+  --cat-rose-dot: #AA4E4D;
 
-  /* Overlays */
-  --color-overlay: rgba(43, 42, 40, 0.54);
-  --color-nav-backdrop: rgba(255, 255, 255, 0.94);
-  --color-header-backdrop: rgba(250, 247, 242, 0.94);
+  /* Overlays & Transluzenz */
+  --color-overlay: rgba(20, 24, 21, 0.56);
+  --color-nav-backdrop: rgba(252, 251, 248, 0.88);
+  --color-header-backdrop: rgba(244, 242, 236, 0.88);
+  --color-menu-scrim: linear-gradient(
+    to top,
+    rgba(16, 20, 17, 0.84) 0%,
+    rgba(16, 20, 17, 0.42) 45%,
+    rgba(16, 20, 17, 0.04) 100%
+  );
 
-  /* Typografie (ausschließlich Systemschriften für vollständigen Offline-Betrieb) */
-  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen,
-    Ubuntu, Cantarell, 'Helvetica Neue', Arial, sans-serif;
+  /* Typografie (100 % offline Systemschriften — Editorial Serif + klare UI-Sans) */
+  --font-display: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua',
+    Palatino, serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, Roboto,
+    Oxygen, Ubuntu, Cantarell, 'Helvetica Neue', Arial, sans-serif;
 
   --text-xs: 0.78rem;
   --text-sm: 0.875rem;
   --text-base: 1rem;
   --text-md: 1.08rem;
-  --text-lg: clamp(1.125rem, 2.2vw, 1.3rem);
-  --text-xl: clamp(1.35rem, 3vw, 1.72rem);
-  --text-2xl: clamp(1.55rem, 3.6vw, 2.05rem);
+  --text-lg: clamp(1.125rem, 2.1vw, 1.3rem);
+  --text-xl: clamp(1.38rem, 2.8vw, 1.78rem);
+  --text-2xl: clamp(1.58rem, 3.4vw, 2.1rem);
 
-  --leading-tight: 1.25;
-  --leading-snug: 1.4;
+  --leading-tight: 1.18;
+  --leading-snug: 1.36;
   --leading-normal: 1.55;
 
   /* Abstände */
@@ -135,33 +143,35 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
+  --space-10: 40px;
 
-  /* Radien */
+  /* Radien (raffiniert & ruhig, keine übertriebenen Blobs) */
   --radius-xs: 6px;
-  --radius-sm: 9px;
+  --radius-sm: 8px;
   --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 20px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
   --radius-full: 9999px;
 
-  /* Schatten (ruhig & zurückhaltend) */
-  --shadow-card: 0 2px 10px rgba(43, 42, 40, 0.045);
-  --shadow-elevated: 0 8px 24px rgba(43, 42, 40, 0.085);
-  --shadow-modal: 0 18px 48px rgba(43, 42, 40, 0.18);
-  --shadow-nav: 0 -2px 14px rgba(43, 42, 40, 0.06);
+  /* Schatten (einheitliche sanfte Tiefenstufe) */
+  --shadow-card: 0 1px 2px rgba(24, 28, 25, 0.04), 0 4px 16px rgba(24, 28, 25, 0.045);
+  --shadow-elevated: 0 2px 6px rgba(24, 28, 25, 0.06), 0 14px 34px rgba(24, 28, 25, 0.09);
+  --shadow-modal: 0 24px 60px rgba(18, 22, 19, 0.22);
+  --shadow-nav: 0 -2px 18px rgba(24, 28, 25, 0.06);
 
   /* Layout, Touch & Medien */
-  --container-max: 1160px;
+  --container-max: 1180px;
+  --container-menu-max: 1360px;
   --touch-min: 44px;
   --header-height: 58px;
   --bottom-nav-height: 64px;
   --aspect-recipe-card: 4 / 3;
   --aspect-recipe-thumb: 1 / 1;
 
-  /* Fokus & Übergänge */
-  --focus-ring: 3px solid rgba(61, 107, 88, 0.42);
-  --transition-fast: 150ms ease;
-  --transition-normal: 200ms ease;
+  /* Fokus & Übergänge (compositor-freundlich ≤ 200ms) */
+  --focus-ring: 3px solid rgba(30, 77, 59, 0.44);
+  --transition-fast: 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  --transition-normal: 200ms cubic-bezier(0.22, 1, 0.36, 1);
 
   /* Z-Index-Ebenen */
   --z-sticky: 25;
@@ -182,115 +192,115 @@
 }
 
 /* ==========================================================================
-   Lokale Darstellungseinstellungen (Phase 3)
+   Dunkles Design (ruhiges Espresso-Kiefern-Schiefer für abendliche Küchen)
    ========================================================================== */
 
 :root[data-theme="dark"] {
-  --color-bg-canvas: #191816;
-  --color-bg-surface: #23211E;
-  --color-bg-secondary: #2C2925;
-  --color-bg-muted: #35312C;
-  --color-bg-elevated: #282522;
+  --color-bg-canvas: #121513;
+  --color-bg-surface: #1A1E1B;
+  --color-bg-secondary: #232824;
+  --color-bg-muted: #2C322D;
+  --color-bg-elevated: #1E231F;
 
-  --color-primary: #5D987E;
-  --color-primary-hover: #6EAD91;
-  --color-primary-active: #4F846D;
-  --color-primary-soft: #21342C;
-  --color-primary-border: #3C5E4E;
-  --color-primary-text: #AED9C5;
+  --color-primary: #62A387;
+  --color-primary-hover: #73B397;
+  --color-primary-active: #518D73;
+  --color-primary-soft: #1E3028;
+  --color-primary-border: #375748;
+  --color-primary-text: #B4DEC9;
 
-  --color-accent: #D78263;
-  --color-accent-hover: #E09275;
-  --color-accent-soft: #38251E;
-  --color-accent-border: #6E4638;
-  --color-accent-text: #F0B69F;
+  --color-accent: #CF9F5B;
+  --color-accent-hover: #DCAD6A;
+  --color-accent-soft: #31271A;
+  --color-accent-border: #5E4A2E;
+  --color-accent-text: #EAD0A5;
 
-  --color-text-primary: #F2EDE4;
-  --color-text-secondary: #BFB7AA;
-  --color-text-muted: #9D9589;
-  --color-text-on-primary: #FFFFFF;
-  --color-text-on-accent: #FFFFFF;
+  --color-text-primary: #EFECE4;
+  --color-text-secondary: #B5B9AF;
+  --color-text-muted: #92978E;
+  --color-text-on-primary: #101814;
+  --color-text-on-accent: #18140D;
 
-  --color-border: #3B3731;
-  --color-border-strong: #514B43;
-  --color-border-subtle: #2F2C27;
+  --color-border: #2E342F;
+  --color-border-strong: #434B44;
+  --color-border-subtle: #242A25;
 
-  --color-success: #64A983;
-  --color-success-soft: #1E3328;
-  --color-success-border: #39624B;
+  --color-success: #69AD8A;
+  --color-success-soft: #1B2F25;
+  --color-success-border: #355B48;
 
-  --color-danger: #E0746E;
-  --color-danger-hover: #EA8882;
-  --color-danger-soft: #3B2120;
-  --color-danger-border: #6D3B39;
+  --color-danger: #DF726C;
+  --color-danger-hover: #EA8681;
+  --color-danger-soft: #381F1E;
+  --color-danger-border: #683836;
 
-  --color-warning-soft: #382D1D;
-  --color-warning-border: #6A5331;
-  --color-warning-text: #F2CE96;
+  --color-warning-soft: #342A1B;
+  --color-warning-border: #634E2E;
+  --color-warning-text: #F0CFA0;
 
-  --color-favorite: #E2A34B;
-  --color-favorite-soft: #382D1D;
-  --color-favorite-border: #68512F;
+  --color-favorite: #E0A64C;
+  --color-favorite-soft: #342A1B;
+  --color-favorite-border: #634E2E;
 
-  /* Kategoriefarben (ruhige Kochbuchpalette, Dunkel-Modus) */
-  --cat-sage-bg: #20332B;
-  --cat-sage-border: #3B5E4E;
+  /* Kategoriefarben (Dunkel-Modus) */
+  --cat-sage-bg: #1E3028;
+  --cat-sage-border: #375748;
   --cat-sage-text: #B4DEC9;
   --cat-sage-dot: #6EAD91;
 
-  --cat-terracotta-bg: #39241D;
-  --cat-terracotta-border: #6E4537;
-  --cat-terracotta-text: #F2B9A2;
-  --cat-terracotta-dot: #DC896A;
+  --cat-terracotta-bg: #36231D;
+  --cat-terracotta-border: #664236;
+  --cat-terracotta-text: #EBB8A5;
+  --cat-terracotta-dot: #D18669;
 
-  --cat-amber-bg: #372C1A;
-  --cat-amber-border: #6A5330;
-  --cat-amber-text: #F0CE93;
-  --cat-amber-dot: #DAA14A;
+  --cat-amber-bg: #32281A;
+  --cat-amber-border: #5E4A2E;
+  --cat-amber-text: #EAD0A5;
+  --cat-amber-dot: #CF9F5B;
 
-  --cat-olive-bg: #2B2E1E;
-  --cat-olive-border: #555B38;
-  --cat-olive-text: #CED5A3;
-  --cat-olive-dot: #9DA85F;
+  --cat-olive-bg: #272B1E;
+  --cat-olive-border: #4D5538;
+  --cat-olive-text: #CBD2A4;
+  --cat-olive-dot: #99A45F;
 
-  --cat-plum-bg: #312332;
-  --cat-plum-border: #604462;
-  --cat-plum-text: #DFBFE0;
-  --cat-plum-dot: #AF7EB2;
+  --cat-plum-bg: #2E2230;
+  --cat-plum-border: #5A415E;
+  --cat-plum-text: #DCBDDE;
+  --cat-plum-dot: #AB7BAE;
 
-  --cat-ocean-bg: #1F2E37;
-  --cat-ocean-border: #3D5B6D;
-  --cat-ocean-text: #B3D4E6;
-  --cat-ocean-dot: #6CA0BE;
+  --cat-ocean-bg: #1E2C34;
+  --cat-ocean-border: #395466;
+  --cat-ocean-text: #B0D0E2;
+  --cat-ocean-dot: #6A9BB7;
 
-  --cat-berry-bg: #36212A;
-  --cat-berry-border: #694051;
-  --cat-berry-text: #E9B9CB;
-  --cat-berry-dot: #C47190;
+  --cat-berry-bg: #342028;
+  --cat-berry-border: #633D4C;
+  --cat-berry-text: #E6B7C8;
+  --cat-berry-dot: #BE6F8D;
 
-  --cat-slate-bg: #2A2926;
-  --cat-slate-border: #4D4B45;
-  --cat-slate-text: #D4D0C7;
-  --cat-slate-dot: #9A958B;
+  --cat-slate-bg: #242825;
+  --cat-slate-border: #434945;
+  --cat-slate-text: #CDD2CB;
+  --cat-slate-dot: #929891;
 
-  --cat-cocoa-bg: #322821;
-  --cat-cocoa-border: #624D3F;
-  --cat-cocoa-text: #DFC5B2;
-  --cat-cocoa-dot: #AF8669;
+  --cat-cocoa-bg: #2E2620;
+  --cat-cocoa-border: #5B483C;
+  --cat-cocoa-text: #DCC3B1;
+  --cat-cocoa-dot: #AB8469;
 
-  --cat-rose-bg: #3A2222;
-  --cat-rose-border: #6E4140;
-  --cat-rose-text: #F0BCBB;
-  --cat-rose-dot: #D17573;
+  --cat-rose-bg: #372121;
+  --cat-rose-border: #683E3D;
+  --cat-rose-text: #EDB9B8;
+  --cat-rose-dot: #CC7270;
 
-  --color-overlay: rgba(10, 9, 8, 0.72);
-  --color-nav-backdrop: rgba(35, 33, 30, 0.95);
-  --color-header-backdrop: rgba(25, 24, 22, 0.94);
+  --color-overlay: rgba(8, 10, 9, 0.72);
+  --color-nav-backdrop: rgba(24, 28, 25, 0.88);
+  --color-header-backdrop: rgba(18, 21, 19, 0.88);
 
-  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.28);
-  --shadow-elevated: 0 8px 24px rgba(0, 0, 0, 0.36);
-  --shadow-modal: 0 18px 48px rgba(0, 0, 0, 0.5);
-  --shadow-nav: 0 -2px 14px rgba(0, 0, 0, 0.32);
+  --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.28);
+  --shadow-elevated: 0 12px 32px rgba(0, 0, 0, 0.42);
+  --shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.56);
+  --shadow-nav: 0 -4px 20px rgba(0, 0, 0, 0.36);
 }
 
 :root[data-font-size="large"] {

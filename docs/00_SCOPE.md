@@ -122,11 +122,18 @@ Funktionen: anlegen, ansehen, bearbeiten, löschen, suchen, nach Kategorie/Zutat
 - Offline-Texterkennung auf Verpackungsfotos (`ML Kit Text Recognition`) für Produktname, Marke/Hersteller, Nettofüllmenge/Multipacks, Mindesthaltbarkeitsdatum und Zutaten mit Qualitäts-/Unsicherheitshinweisen und editierbarer Übernahme.
 - Lokaler Produktkatalog (`product_catalog`), Duplikaterkennung (`product_id`, äquivalente UPC-A-/EAN-13-Barcodes, Name), Aufstockung vorhandener Vorräte, schnelle Wiederholungsbuchung bekannter Produkte, Einkaufslisten-Kaufintegration, WLAN-Synchronisierung und `.kochbuch`-Backup.
 
+### 2.14 Optionale lokale Sprachsteuerung (ohne Cloud-KI)
+- Standardmäßig deaktiviertes, optionales Modul (`app_settings` / `local_voice_ai_settings`), sodass die App vollständig ohne KI und Mikrofon nutzbar bleibt.
+- Natives Android-Plugin `LocalVoiceAiPlugin` (API 31+: ausschließlich `SpeechRecognizer.createOnDeviceSpeechRecognizer`, niemals stillschweigender Cloud-Fallback) mit `RECORD_AUDIO`-Laufzeitberechtigung ausschließlich auf aktive Benutzeraktion und sofortigem Stopp im Hintergrund.
+- Gleichwertiger Texteingabe-Fallback (auch in der Web-Vorschau und auf Android < 12) sowie deterministischer Offline-Befehlsparser (`voice-command-parser.ts`) für Vorrat, bestehende Einkaufsliste (`VoiceShoppingAdapter` → `ShoppingRepository`), Essens-Timer, Kochmodus-Steuerung, lokale Rezeptsuche und klar gekennzeichnete Rezeptentwürfe.
+- Verbindliche editierbare Vorschau vor jeder Datenänderung; keine Speicherung von Sprachaufnahmen, kein direktes SQL.
+- Bewertungs- und Architekturübersicht für `whisper.cpp` und `LiteRT-LM` unter `docs/LOCAL_VOICE_AI_ARCHITECTURE.md` (beide bewusst **nicht** ins APK gebündelt).
+
 ## 3. Ausdrücklich zurückgestellt bzw. nicht Teil der App
 
 ### Ausdrücklich zurückgestellt
 - Direkte Übergabe aus der App heraus über das native Android-Teilen-Menü (`Share Sheet` / `ACTION_SEND`) an WhatsApp oder E-Mail-Apps *(Text-/JSON-Export und Import-Merge mit Vorschau sind lokal bereits vorbereitet; die native Android-Share-Sheet-Einbindung bleibt ohne WhatsApp-/E-Mail-APIs optional vorgemerkt)*.
-- KI-Funktionen.
+- Native Bündelung lokaler LLM-/STT-Modelle (`LiteRT-LM` Runtime/Gewichte, `whisper.cpp` JNI) — Schnittstellen sind vorbereitet, Modelle bleiben optional und extern vom APK.
 - Automatischer Rezeptimport.
 - Integration von Mealie oder Tandoor.
 

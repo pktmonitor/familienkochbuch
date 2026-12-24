@@ -362,6 +362,12 @@
         </div>
       </div>
     </article>
+
+    <!-- Sektion 4: Universal Recipe Converter (Offline) -->
+    <UniversalConverterPanel
+      :recipes="recipes"
+      @imported="emit('restored')"
+    />
   </section>
 </template>
 
@@ -377,6 +383,7 @@ import {
   sanitizeExportFilename,
 } from '../services/file-transfer';
 import type { Recipe } from '../services/recipe-repository';
+import UniversalConverterPanel from './UniversalConverterPanel.vue';
 
 interface LastBackupMeta {
   createdAt: string;

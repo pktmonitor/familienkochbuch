@@ -14,6 +14,21 @@
         <p>Rezepte, Wochenplan &amp; Familienvorlieben</p>
       </div>
       <button
+        v-if="showVoiceShortcut"
+        type="button"
+        class="app-voice-shortcut btn btn-secondary btn-icon"
+        aria-label="Lokale Sprachsteuerung öffnen"
+        title="Sprachsteuerung"
+        @click="emit('open-voice')"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+          <line x1="12" y1="19" x2="12" y2="23" />
+          <line x1="8" y1="23" x2="16" y2="23" />
+        </svg>
+      </button>
+      <button
         type="button"
         class="app-timer-shortcut btn btn-secondary btn-sm tabular-nums"
         :class="{ 'is-finished': finishedTimerCount > 0, 'is-active': activeTimerCount > 0 && finishedTimerCount === 0 }"
@@ -44,6 +59,22 @@
       <h1>{{ pageTitle }}</h1>
 
       <div class="app-subpage-actions">
+        <button
+          v-if="showVoiceShortcut"
+          type="button"
+          class="app-voice-shortcut btn btn-secondary btn-icon"
+          aria-label="Lokale Sprachsteuerung öffnen"
+          title="Sprachsteuerung"
+          @click="emit('open-voice')"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" y1="19" x2="12" y2="23" />
+            <line x1="8" y1="23" x2="16" y2="23" />
+          </svg>
+        </button>
+
         <button
           v-if="currentView !== 'timers'"
           type="button"
@@ -94,7 +125,8 @@ export type AppView =
   | 'history'
   | 'backup'
   | 'devices'
-  | 'settings';
+  | 'settings'
+  | 'voice';
 
 const props = withDefaults(
   defineProps<{
@@ -102,11 +134,13 @@ const props = withDefaults(
     activeTimerCount?: number;
     finishedTimerCount?: number;
     openShoppingCount?: number;
+    showVoiceShortcut?: boolean;
   }>(),
   {
     activeTimerCount: 0,
     finishedTimerCount: 0,
     openShoppingCount: 0,
+    showVoiceShortcut: false,
   },
 );
 
@@ -114,6 +148,7 @@ const emit = defineEmits<{
   (e: 'back'): void;
   (e: 'home'): void;
   (e: 'open-timers'): void;
+  (e: 'open-voice'): void;
 }>();
 
 const timerButtonLabel = computed(() => {
@@ -154,6 +189,8 @@ const pageTitle = computed(() => {
       return 'Familiengeräte & Sync';
     case 'settings':
       return 'Darstellung';
+    case 'voice':
+      return 'Sprachsteuerung & KI';
     default:
       return 'Familienkochbuch';
   }
@@ -171,16 +208,18 @@ const pageTitle = computed(() => {
     var(--space-3);
   background: var(--color-header-backdrop);
   border-bottom: 1px solid var(--color-border-subtle);
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 
 .app-header.is-home {
   position: static;
   padding-top: calc(env(safe-area-inset-top, 0px) + var(--space-5));
-  padding-bottom: var(--space-4);
+  padding-bottom: var(--space-3);
   background: transparent;
   border-bottom-color: transparent;
   backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .app-home-header-inner {
@@ -200,24 +239,27 @@ const pageTitle = computed(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
-  flex: 0 0 48px;
+  width: 46px;
+  height: 46px;
+  flex: 0 0 46px;
   border-radius: var(--radius-md);
-  background: var(--color-primary-soft);
-  border: 1px solid var(--color-primary-border);
-  color: var(--color-primary);
+  background: var(--color-primary);
+  border: 1px solid var(--color-primary);
+  color: var(--color-text-on-primary);
+  box-shadow: var(--shadow-card);
 }
 
 .app-brand-mark svg {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
 }
 
 .app-home-header-inner h1 {
+  font-family: var(--font-display);
+  font-weight: 600;
   color: var(--color-text-primary);
   font-size: var(--text-2xl);
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
 }
 
 .app-home-header-inner p {
@@ -231,7 +273,7 @@ const pageTitle = computed(() => {
   grid-template-columns: 44px minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-2);
-  max-width: var(--container-max);
+  max-width: var(--container-menu-max);
   margin: 0 auto;
   min-height: 44px;
 }
@@ -239,7 +281,10 @@ const pageTitle = computed(() => {
 .app-subpage-header h1 {
   margin: 0;
   text-align: center;
+  font-family: var(--font-display);
+  font-weight: 600;
   font-size: var(--text-lg);
+  letter-spacing: -0.015em;
   color: var(--color-text-primary);
   overflow-wrap: anywhere;
 }
@@ -257,7 +302,7 @@ const pageTitle = computed(() => {
   white-space: nowrap;
   flex-shrink: 0;
   min-height: 40px;
-  padding: 0 10px;
+  padding: 0 11px;
 }
 
 .app-timer-shortcut svg {
@@ -277,6 +322,22 @@ const pageTitle = computed(() => {
   background: var(--color-accent-soft);
   color: var(--color-accent-text);
   font-weight: 700;
+}
+
+.app-voice-shortcut {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+}
+
+.app-voice-shortcut svg {
+  width: 18px;
+  height: 18px;
 }
 
 .app-home-button svg,

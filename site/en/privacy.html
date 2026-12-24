@@ -101,6 +101,8 @@
               <li>Mutual TLS with SPKI pinning (TLS 1.3 on Android 10+, hardened TLS 1.2 on Android 7–9) plus per-epoch AES-256-GCM payload encryption.</li>
               <li>Bundled ML Kit barcode/QR and packaging OCR run locally on-device; pairing QRs (<code>fkpair://v1/</code>) are strictly rejected in the product scanner.</li>
               <li>Optional Open Food Facts API v3 lookup sends only a single <code>GET</code> request on explicit user button click and never uploads user photos.</li>
+              <li>Universal Recipe Converter runs 100% locally and never downloads external recipe images automatically.</li>
+              <li>Optional local voice control is disabled by default, uses no cloud AI, and requires <code>RECORD_AUDIO</code> only when explicitly activated on-device.</li>
             </ul>
           </article>
         </div>

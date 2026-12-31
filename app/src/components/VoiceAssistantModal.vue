@@ -33,6 +33,13 @@
         <span class="status-badge status-badge-muted">
           {{ llmStatusLabel }}
         </span>
+        <span
+          v-if="settings.ttsEnabled"
+          class="status-badge"
+          :class="canUseOfflineTts ? 'status-badge-success' : 'status-badge-muted'"
+        >
+          {{ canUseOfflineTts ? 'Offline-Vorlesen bereit' : 'Keine Offline-Stimme' }}
+        </span>
       </div>
 
       <!-- Mikrofon-Steuerung (nur aktiv auf Tastendruck) -->
@@ -72,10 +79,10 @@
         </p>
       </div>
 
-      <!-- Normale Texteingabe als gleichwertiger Fallback -->
-      <form class="voice-text-form" @submit.prevent="analyzeText">
+      <!-- Normale Texteingabe als gleichwertiger Fallback & Bearbeitung -->
+      <form class="voice-text-form" @submit.prevent="() => analyzeText(false)">
         <label for="voice-command-input" class="voice-label">
-          Befehl als Text eingeben oder Spracheingabe prüfen:
+          Eingabe als Text (jederzeit bearbeitbar):
         </label>
         <div class="voice-input-row">
           <input
@@ -88,9 +95,20 @@
             autocomplete="off"
           />
           <button
+            v-if="busy"
+            type="button"
+            class="btn btn-secondary"
+            data-testid="voice-cancel-btn"
+            @click="cancelLlmGeneration"
+          >
+            Abbrechen
+          </button>
+          <button
+            v-else
             type="submit"
             class="btn btn-primary"
-            :disabled="busy || !commandText.trim()"
+            :disabled="!commandText.trim()"
+            data-testid="voice-submit-btn"
           >
             Prüfen
           </button>
@@ -104,6 +122,7 @@
           :key="example"
           type="button"
           class="voice-example-btn"
+          :disabled="busy"
           @click="useExample(example)"
         >
           {{ example }}
@@ -118,11 +137,72 @@
         {{ successMessage }}
       </div>
 
+      <!-- Echte Verarbeitungsphasen (keine künstlichen Ladebalken) -->
+      <div
+        v-if="activeStageLabel"
+        class="voice-streaming-box"
+        role="status"
+        aria-live="polite"
+        data-testid="voice-stage-panel"
+      >
+        <div class="voice-streaming-header">
+          <strong data-testid="voice-stage-label">{{ activeStageLabel }}</strong>
+          <button
+            v-if="busy"
+            type="button"
+            class="btn btn-secondary btn-sm"
+            @click="cancelLlmGeneration"
+          >
+            Abbrechen
+          </button>
+        </div>
+        <ol v-if="busy" class="voice-stage-steps" aria-label="Verarbeitungsschritte">
+          <li :class="stageStepClass('analyzing')">Anfrage wird analysiert</li>
+          <li :class="stageStepClass('generating')">KI generiert Antwort</li>
+          <li :class="stageStepClass('validating')">Ergebnis wird validiert</li>
+        </ol>
+        <p v-if="busy && streamingText" class="voice-streaming-text">{{ streamingText }}</p>
+      </div>
+
       <!-- Strukturierte Vorschau vor jeder Datenänderung -->
       <section v-if="proposal" class="voice-proposal-card" aria-live="polite">
         <div class="voice-proposal-header">
-          <h3>{{ proposal.title }}</h3>
+          <div class="voice-proposal-title-row">
+            <h3>{{ proposal.title }}</h3>
+            <span class="status-badge status-badge-muted voice-source-badge">
+              {{ proposalSourceLabel }}
+            </span>
+          </div>
           <p>{{ proposal.summary }}</p>
+          <div class="voice-proposal-meta-actions">
+            <button
+              v-if="lastSubmittedText && !busy"
+              type="button"
+              class="btn btn-secondary btn-sm"
+              data-testid="voice-regenerate-btn"
+              @click="regenerateResponse"
+            >
+              Antwort erneut generieren
+            </button>
+            <template v-if="canUseOfflineTts && readableProposalText">
+              <button
+                v-if="ttsState !== 'speaking'"
+                type="button"
+                class="btn btn-secondary btn-sm"
+                @click="speakText(readableProposalText)"
+              >
+                Vorlesen (offline)
+              </button>
+              <button
+                v-else
+                type="button"
+                class="btn btn-secondary btn-sm"
+                @click="stopSpeakingNow"
+              >
+                Vorlesen stoppen
+              </button>
+            </template>
+          </div>
         </div>
 
         <ul v-if="proposal.warnings.length > 0" class="voice-warning-list">
@@ -131,35 +211,51 @@
           </li>
         </ul>
 
-        <!-- Vorschau: Vorrat -->
+        <!-- Vorschau: Vorratsänderungen (Alter Bestand / Änderung / Neuer Bestand) -->
         <div v-if="proposal.intent.kind === 'pantry_add'" class="voice-editable-list">
           <div
             v-for="(item, idx) in editablePantryItems"
             :key="'pantry-item-' + idx"
-            class="voice-editable-row"
+            class="voice-diff-card"
           >
-            <input
-              v-model="item.name"
-              type="text"
-              class="voice-field-input voice-field-name"
-              aria-label="Artikelname"
-            />
-            <input
-              v-model.number="item.quantity"
-              type="number"
-              min="0"
-              step="any"
-              class="voice-field-input voice-field-qty"
-              aria-label="Menge"
-              placeholder="Menge"
-            />
-            <input
-              v-model="item.unit"
-              type="text"
-              class="voice-field-input voice-field-unit"
-              aria-label="Einheit"
-              placeholder="Einheit"
-            />
+            <div class="voice-editable-row">
+              <input
+                v-model="item.name"
+                type="text"
+                class="voice-field-input voice-field-name"
+                aria-label="Artikelname"
+              />
+              <input
+                v-model.number="item.quantity"
+                type="number"
+                min="0"
+                step="any"
+                class="voice-field-input voice-field-qty"
+                aria-label="Vorgeschlagene Menge"
+                placeholder="Menge"
+              />
+              <input
+                v-model="item.unit"
+                type="text"
+                class="voice-field-input voice-field-unit"
+                aria-label="Einheit"
+                placeholder="Einheit"
+              />
+            </div>
+            <dl class="voice-diff-grid tabular-nums">
+              <div>
+                <dt>Alter Bestand</dt>
+                <dd>{{ formatOldPantryStock(item) }}</dd>
+              </div>
+              <div>
+                <dt>Vorgeschlagene Änderung</dt>
+                <dd class="voice-diff-change">{{ formatProposedPantryDelta(item) }}</dd>
+              </div>
+              <div>
+                <dt>Neuer Bestand</dt>
+                <dd class="voice-diff-new">{{ formatNewPantryStock(item) }}</dd>
+              </div>
+            </dl>
             <label v-if="item.existingPantryItemId" class="voice-dup-toggle">
               <input v-model="item.addToExisting" type="checkbox" />
               <span>Zu bestehendem Vorrat aufstocken: {{ item.existingPantryLabel }}</span>
@@ -175,7 +271,7 @@
               :disabled="busy || editablePantryItems.every(i => !i.name.trim())"
               @click="confirmPantryAdditions"
             >
-              Bestätigen &amp; speichern
+              Bestätigen
             </button>
           </div>
         </div>
@@ -185,30 +281,46 @@
           <div
             v-for="(item, idx) in editableShoppingItems"
             :key="'shop-item-' + idx"
-            class="voice-editable-row"
+            class="voice-diff-card"
           >
-            <input
-              v-model="item.name"
-              type="text"
-              class="voice-field-input voice-field-name"
-              aria-label="Einkaufsartikel"
-            />
-            <input
-              v-model.number="item.quantity"
-              type="number"
-              min="0"
-              step="any"
-              class="voice-field-input voice-field-qty"
-              aria-label="Menge"
-              placeholder="Menge"
-            />
-            <input
-              v-model="item.unit"
-              type="text"
-              class="voice-field-input voice-field-unit"
-              aria-label="Einheit"
-              placeholder="Einheit"
-            />
+            <div class="voice-editable-row">
+              <input
+                v-model="item.name"
+                type="text"
+                class="voice-field-input voice-field-name"
+                aria-label="Produkt"
+              />
+              <input
+                v-model.number="item.quantity"
+                type="number"
+                min="0"
+                step="any"
+                class="voice-field-input voice-field-qty"
+                aria-label="Zur Übernahme vorgeschlagene Menge"
+                placeholder="Menge"
+              />
+              <input
+                v-model="item.unit"
+                type="text"
+                class="voice-field-input voice-field-unit"
+                aria-label="Einheit"
+                placeholder="Einheit"
+              />
+            </div>
+            <dl class="voice-diff-grid tabular-nums">
+              <div>
+                <dt>Produkt</dt>
+                <dd>{{ item.name || '–' }}</dd>
+              </div>
+              <div>
+                <dt>Bereits vorhanden</dt>
+                <dd>{{ formatExistingShoppingOrPantry(item) }}</dd>
+              </div>
+              <div>
+                <dt>Zur Übernahme</dt>
+                <dd class="voice-diff-new">{{ formatQuantityUnit(item.quantity, item.unit) }}</dd>
+              </div>
+            </dl>
           </div>
           <div class="voice-proposal-actions">
             <button type="button" class="btn btn-secondary" @click="clearProposal">
@@ -220,7 +332,7 @@
               :disabled="busy || editableShoppingItems.every(i => !i.name.trim())"
               @click="confirmShoppingAdditions"
             >
-              Auf Einkaufsliste setzen
+              Bestätigen
             </button>
           </div>
         </div>
@@ -268,66 +380,124 @@
           </div>
         </div>
 
-        <!-- Vorschau: Rezeptentwurf (wird ins Formular übernommen, nie ungefragt gespeichert) -->
+        <!-- Vorschau: Rezeptentwurf (Bearbeiten im Formular oder direkt nach Bestätigung speichern) -->
         <div v-else-if="proposal.intent.kind === 'recipe_create_draft'" class="voice-draft-box">
-          <dl class="voice-draft-meta">
-            <div>
-              <dt>Name</dt>
-              <dd>{{ proposal.intent.draft.name }}</dd>
+          <div class="voice-recipe-photo-placeholder">
+            Optionales Rezeptbild: kann beim Bearbeiten im Rezeptformular hinzugefügt werden.
+          </div>
+          <div class="voice-recipe-head">
+            <h4>{{ proposal.intent.draft.name }}</h4>
+            <p v-if="proposal.intent.draft.description" class="voice-recipe-desc">
+              {{ proposal.intent.draft.description }}
+            </p>
+            <div class="voice-recipe-facts tabular-nums">
+              <span>{{ proposal.intent.draft.category || 'Hauptgericht' }}</span>
+              <span>{{ proposal.intent.draft.default_servings || 4 }} Portionen</span>
+              <span v-if="proposal.intent.draft.preparation_minutes > 0">
+                Vorb. {{ proposal.intent.draft.preparation_minutes }} Min.
+              </span>
+              <span v-if="proposal.intent.draft.cooking_minutes > 0">
+                Kochzeit {{ proposal.intent.draft.cooking_minutes }} Min.
+              </span>
             </div>
-            <div>
-              <dt>Kategorie-Vorschlag</dt>
-              <dd>{{ proposal.intent.draft.category || 'Hauptgericht' }}</dd>
-            </div>
-            <div>
-              <dt>Portionen</dt>
-              <dd>{{ proposal.intent.draft.default_servings }}</dd>
-            </div>
-            <div>
-              <dt>Erkannte Zutaten</dt>
-              <dd>
-                {{
-                  proposal.intent.draft.ingredients
-                    .map(i => i.name)
-                    .filter(Boolean)
-                    .join(', ') || 'Noch keine — im Formular ergänzbar'
-                }}
-              </dd>
-            </div>
-          </dl>
+          </div>
+
+          <div class="voice-recipe-section">
+            <h5>Zutaten</h5>
+            <ul v-if="proposal.intent.draft.ingredients.length > 0" class="voice-ingredient-list tabular-nums">
+              <li v-for="(ing, idx) in proposal.intent.draft.ingredients" :key="'draft-ing-' + idx">
+                <span class="voice-ing-qty">{{ formatQuantityUnit(ing.quantity, ing.unit) }}</span>
+                <span>{{ ing.name }}</span>
+              </li>
+            </ul>
+            <p v-else class="voice-empty-hint">Noch keine Zutaten erkannt — im Formular ergänzbar.</p>
+          </div>
+
+          <div class="voice-recipe-section">
+            <h5>Zubereitung</h5>
+            <ol v-if="proposal.intent.draft.steps.length > 0" class="voice-step-list">
+              <li v-for="(step, idx) in proposal.intent.draft.steps" :key="'draft-step-' + idx">
+                {{ step }}
+              </li>
+            </ol>
+            <p v-else class="voice-empty-hint">Noch keine Schritte vorhanden — im Formular ergänzbar.</p>
+          </div>
+
           <div class="voice-proposal-actions">
             <button type="button" class="btn btn-secondary" @click="clearProposal">
               Abbrechen
             </button>
             <button
               type="button"
-              class="btn btn-primary"
+              class="btn btn-secondary"
+              data-testid="voice-recipe-edit-btn"
               @click="confirmOpenRecipeDraft"
             >
-              Im Rezeptformular bearbeiten
+              Bearbeiten
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              :disabled="busy || !proposal.intent.draft.name.trim()"
+              data-testid="voice-recipe-save-btn"
+              @click="confirmSaveRecipeDraft"
+            >
+              Speichern
             </button>
           </div>
         </div>
 
-        <!-- Vorschau: Rezept erklären (nur echte lokale Rezepte) -->
+        <!-- Vorschau: Rezept erklären (lokales Rezept inkl. optionalem lokalem Foto + Offline-LLM) -->
         <div v-else-if="proposal.intent.kind === 'recipe_explain'" class="voice-explain-box">
+          <div v-if="proposal.llmExplanation" class="voice-llm-explanation">
+            <strong>Antwort des lokalen Modells (offline):</strong>
+            <p>{{ proposal.llmExplanation }}</p>
+          </div>
           <template v-if="proposal.selectedRecipe">
-            <p class="voice-explain-desc">
-              <strong>{{ proposal.selectedRecipe.name }}</strong>
-              <span v-if="proposal.selectedRecipe.default_servings"> · {{ proposal.selectedRecipe.default_servings }} Portionen</span>
-            </p>
-            <ul class="voice-explain-steps">
-              <li v-for="(step, idx) in proposal.selectedRecipe.steps.slice(0, 6)" :key="'exp-' + idx">
-                {{ step }}
-              </li>
-            </ul>
+            <div class="voice-recipe-preview-head">
+              <img
+                v-if="recipePhotoPreview"
+                :src="recipePhotoPreview"
+                :alt="proposal.selectedRecipe.name"
+                class="voice-recipe-thumb"
+              />
+              <div class="voice-recipe-head">
+                <h4>{{ proposal.selectedRecipe.name }}</h4>
+                <div class="voice-recipe-facts tabular-nums">
+                  <span v-if="proposal.selectedRecipe.category">{{ proposal.selectedRecipe.category }}</span>
+                  <span v-if="proposal.selectedRecipe.default_servings">
+                    {{ proposal.selectedRecipe.default_servings }} Portionen
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div v-if="proposal.selectedRecipe.ingredients.length > 0" class="voice-recipe-section">
+              <h5>Zutaten</h5>
+              <ul class="voice-ingredient-list tabular-nums">
+                <li
+                  v-for="(ing, idx) in proposal.selectedRecipe.ingredients"
+                  :key="'exp-ing-' + idx"
+                >
+                  <span class="voice-ing-qty">{{ formatQuantityUnit(ing.quantity, ing.unit) }}</span>
+                  <span>{{ ing.name }}</span>
+                </li>
+              </ul>
+            </div>
+            <div v-if="proposal.selectedRecipe.steps.length > 0" class="voice-recipe-section">
+              <h5>Zubereitung</h5>
+              <ol class="voice-step-list">
+                <li v-for="(step, idx) in proposal.selectedRecipe.steps" :key="'exp-' + idx">
+                  {{ step }}
+                </li>
+              </ol>
+            </div>
             <div class="voice-proposal-actions">
               <button
                 type="button"
                 class="btn btn-secondary"
                 @click="openRecipeDetail(proposal.selectedRecipe.id)"
               >
-                Rezept öffnen
+                Bearbeiten / Öffnen
               </button>
               <button
                 type="button"
@@ -407,6 +577,166 @@
           </button>
         </div>
 
+        <!-- Vorschau: Vorratsabfrage (nur lesend) -->
+        <div v-else-if="proposal.intent.kind === 'pantry_query'" class="voice-info-list">
+          <p v-if="!proposal.pantryResults || proposal.pantryResults.length === 0" class="voice-empty-hint">
+            Keine passenden Vorratseinträge gefunden.
+          </p>
+          <div
+            v-for="item in proposal.pantryResults"
+            :key="item.id"
+            class="voice-result-row"
+          >
+            <div class="voice-result-main">
+              <strong>{{ item.name }}</strong>
+              <span class="voice-result-sub">{{ item.quantityDisplay }}</span>
+            </div>
+            <span
+              class="status-badge"
+              :class="item.daysUntilExpiry !== null && item.daysUntilExpiry <= 7 ? 'status-badge-warning' : 'status-badge-muted'"
+            >
+              {{ item.statusLabel }}
+            </span>
+          </div>
+          <div class="voice-proposal-actions">
+            <button type="button" class="btn btn-secondary" @click="clearProposal">
+              Schließen
+            </button>
+          </div>
+        </div>
+
+        <!-- Vorschau: Fehlende Zutaten für Einkaufsliste (nur nach Bestätigung übernehmen) -->
+        <div v-else-if="proposal.intent.kind === 'shopping_missing'" class="voice-editable-list">
+          <p v-if="editableMissingShoppingItems.length === 0" class="voice-empty-hint">
+            Keine zusätzlichen Zutaten erforderlich.
+          </p>
+          <label
+            v-for="(item, idx) in editableMissingShoppingItems"
+            :key="'miss-item-' + idx"
+            class="voice-check-card"
+            :class="{ 'is-selected': item.selected }"
+          >
+            <input v-model="item.selected" type="checkbox" />
+            <div class="voice-result-main">
+              <strong>{{ item.name }}</strong>
+              <span class="voice-result-sub">
+                Bedarf: {{ item.requiredDisplay }} · Vorrat: {{ item.availableDisplay }}
+                <template v-if="item.alreadyOnListDisplay"> · Auf Liste: {{ item.alreadyOnListDisplay }}</template>
+              </span>
+              <span class="voice-result-accent">
+                Zusätzlich einkaufen:
+                {{ item.additionalQuantity !== null ? `${item.additionalQuantity} ${item.additionalUnit}`.trim() : 'Bitte prüfen' }}
+              </span>
+            </div>
+          </label>
+          <div class="voice-proposal-actions">
+            <button type="button" class="btn btn-secondary" @click="clearProposal">
+              Abbrechen
+            </button>
+            <button
+              v-if="editableMissingShoppingItems.length > 0"
+              type="button"
+              class="btn btn-primary"
+              :disabled="busy || selectedMissingShoppingCount === 0"
+              @click="confirmMissingShoppingAdditions"
+            >
+              Ausgewählte zur Einkaufsliste ({{ selectedMissingShoppingCount }})
+            </button>
+          </div>
+        </div>
+
+        <!-- Vorschau: Wochenplanvorschläge (überschreibt nie automatisch bestehende Tage) -->
+        <div v-else-if="proposal.intent.kind === 'weekly_plan_suggest'" class="voice-editable-list">
+          <p v-if="editableWeeklySuggestions.length === 0" class="voice-empty-hint">
+            Keine passenden Rezepte gefunden.
+          </p>
+          <label
+            v-for="(sug, idx) in editableWeeklySuggestions"
+            :key="'week-sug-' + sug.recipeId + '-' + idx"
+            class="voice-check-card"
+            :class="{ 'is-selected': sug.selected }"
+          >
+            <input v-model="sug.selected" type="checkbox" />
+            <div class="voice-result-main">
+              <div class="voice-result-title-row">
+                <strong>{{ sug.recipeName }}</strong>
+                <span class="status-badge status-badge-muted">{{ sug.weekdayLabel }} · {{ formatShortDate(sug.dateIso) }}</span>
+              </div>
+              <span class="voice-result-sub">{{ sug.availableRatioLabel }} · {{ sug.category }}</span>
+              <span v-if="sug.reasons.length > 0" class="voice-result-accent">
+                {{ sug.reasons.join(' · ') }}
+              </span>
+            </div>
+          </label>
+          <div class="voice-proposal-actions">
+            <button type="button" class="btn btn-secondary" @click="clearProposal">
+              Schließen
+            </button>
+            <button
+              v-if="editableWeeklySuggestions.length > 0"
+              type="button"
+              class="btn btn-primary"
+              :disabled="busy || selectedWeeklySuggestionCount === 0"
+              @click="confirmWeeklySuggestions"
+            >
+              Ausgewählte einplanen ({{ selectedWeeklySuggestionCount }})
+            </button>
+          </div>
+        </div>
+
+        <!-- Vorschau: Aktive Timer abfragen (nur lesend) -->
+        <div v-else-if="proposal.intent.kind === 'timer_status'" class="voice-info-list">
+          <p v-if="!proposal.timerItems || proposal.timerItems.length === 0" class="voice-empty-hint">
+            Aktuell laufen keine passenden Timer.
+          </p>
+          <div
+            v-for="timer in proposal.timerItems"
+            :key="timer.id"
+            class="voice-result-row"
+          >
+            <div class="voice-result-main">
+              <strong>{{ timer.title }}</strong>
+              <span class="voice-result-sub">{{ timerStateLabel(timer.state) }}</span>
+            </div>
+            <span class="status-badge status-badge-success">{{ timer.remainingDisplay }}</span>
+          </div>
+          <div class="voice-proposal-actions">
+            <button type="button" class="btn btn-secondary" @click="clearProposal">
+              Schließen
+            </button>
+          </div>
+        </div>
+
+        <!-- Vorschau: Bestehenden Timer steuern (eindeutige Auswahl + Bestätigung) -->
+        <div v-else-if="proposal.intent.kind === 'timer_control'" class="voice-editable-list">
+          <div v-if="proposal.timerItems && proposal.timerItems.length > 0" class="voice-recipe-choices">
+            <button
+              v-for="timer in proposal.timerItems"
+              :key="timer.id"
+              type="button"
+              class="voice-choice-btn"
+              :class="{ 'is-selected': selectedTimerId === timer.id }"
+              @click="selectedTimerId = timer.id"
+            >
+              <strong>{{ timer.title }} ({{ timer.remainingDisplay }})</strong>
+              <span>{{ timerStateLabel(timer.state) }}</span>
+            </button>
+          </div>
+          <div class="voice-proposal-actions">
+            <button type="button" class="btn btn-secondary" @click="clearProposal">
+              Abbrechen
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              :disabled="busy || !selectedTimerId"
+              @click="confirmTimerControl"
+            >
+              {{ timerControlButtonLabel }}
+            </button>
+          </div>
+        </div>
+
         <!-- Unbekannter Befehl -->
         <div v-else class="voice-proposal-actions">
           <button type="button" class="btn btn-secondary" @click="clearProposal">
@@ -423,11 +753,16 @@ import type { PluginListenerHandle } from '@capacitor/core';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import {
   addLocalListeningStateListener,
+  addLocalTtsStateListener,
   cancelLocalListening,
   getLocalVoiceCapabilities,
+  speakLocalOffline,
   startLocalOnDeviceListening,
   stopLocalListening,
+  stopLocalSpeaking,
 } from '../services/local-voice-plugin';
+import { CookingHistoryRepository } from '../services/cooking-history-repository';
+import { FamilyRepository } from '../services/family-repository';
 import {
   createRepositoryVoiceShoppingAdapter,
   LocalVoiceAiService,
@@ -436,13 +771,22 @@ import type {
   ListeningState,
   LocalVoiceCapabilities,
   LocalVoiceSettings,
+  MissingShoppingPreviewItem,
+  TtsSpeakingState,
   VoiceActionProposal,
+  VoiceProcessingStage,
   VoiceQuantityItem,
   VoiceRecipeDraftProposal,
+  WeeklyPlanSuggestionItem,
 } from '../services/local-voice-types';
 import type { PantryItem } from '../services/pantry-repository';
-import type { Recipe } from '../services/recipe-repository';
+import { RecipePhotoService } from '../services/recipe-photo-service';
+import { RecipeRepository, type Recipe } from '../services/recipe-repository';
+import { SharedTimerService } from '../services/shared-timer-service';
+import { extractWeeklyPlanMeals, type SelectablePlannedMeal } from '../services/shopping-planner-service';
+import { ShoppingRepository } from '../services/shopping-repository';
 import { buildDeterministicRecipeDraft } from '../services/voice-command-parser';
+import { WeeklyPlanRepository } from '../services/weekly-plan-repository';
 
 export type CookingVoiceStepCommand = 'next' | 'prev' | 'complete' | 'pause';
 
@@ -452,6 +796,7 @@ const props = defineProps<{
   recipes: ReadonlyArray<Recipe>;
   pantryItems: ReadonlyArray<PantryItem>;
   cookingModeActive: boolean;
+  activeRecipe?: Recipe | null;
 }>();
 
 const emit = defineEmits<{
@@ -460,42 +805,84 @@ const emit = defineEmits<{
   (e: 'shopping-updated'): void;
   (e: 'timer-started'): void;
   (e: 'open-recipe-draft', draft: VoiceRecipeDraftProposal): void;
+  (e: 'recipe-saved', recipeId: string): void;
   (e: 'open-recipe-detail', recipeId: string): void;
   (e: 'start-cooking', recipe: Recipe): void;
   (e: 'cooking-step-command', command: CookingVoiceStepCommand): void;
+  (e: 'apply-weekly-suggestions', items: WeeklyPlanSuggestionItem[]): void;
 }>();
 
 const voiceService = LocalVoiceAiService.getInstance();
-const shoppingAdapter = createRepositoryVoiceShoppingAdapter();
+const shoppingRepository = new ShoppingRepository();
+const shoppingAdapter = createRepositoryVoiceShoppingAdapter(shoppingRepository);
+const familyRepository = new FamilyRepository();
+const cookingHistoryRepository = new CookingHistoryRepository();
+const weeklyPlanRepository = new WeeklyPlanRepository();
+const recipeRepository = new RecipeRepository();
+const photoService = new RecipePhotoService();
 
 const capabilities = ref<LocalVoiceCapabilities | null>(null);
 const commandText = ref('');
+const lastSubmittedText = ref('');
 const partialTranscript = ref('');
+const streamingText = ref('');
 const listeningState = ref<ListeningState>('idle');
+const processingStage = ref<VoiceProcessingStage>('idle');
+const ttsState = ref<TtsSpeakingState>('idle');
 const busy = ref(false);
 const errorMessage = ref<string | null>(null);
 const successMessage = ref<string | null>(null);
 const proposal = ref<VoiceActionProposal | null>(null);
+const recipePhotoPreview = ref<string | null>(null);
 
 const editablePantryItems = ref<VoiceQuantityItem[]>([]);
 const editableShoppingItems = ref<VoiceQuantityItem[]>([]);
+const editableMissingShoppingItems = ref<MissingShoppingPreviewItem[]>([]);
+const editableWeeklySuggestions = ref<WeeklyPlanSuggestionItem[]>([]);
+const selectedTimerId = ref<string | null>(null);
 const editableTimerTitle = ref('Sprach-Timer');
 const editableTimerMinutes = ref(10);
 const editableTimerSeconds = ref(0);
 const selectedCookingRecipeId = ref<string | null>(null);
 
 let listenerHandle: PluginListenerHandle | null = null;
+let ttsListenerHandle: PluginListenerHandle | null = null;
+let analyzeRunId = 0;
 
 const isListening = computed(() => listeningState.value !== 'idle');
+
+const activeStageLabel = computed(() => {
+  if (isListening.value) return 'Sprache wird erkannt …';
+  if (!busy.value) return '';
+  switch (processingStage.value) {
+    case 'analyzing':
+      return 'Anfrage wird analysiert …';
+    case 'generating':
+      return 'KI generiert Antwort …';
+    case 'validating':
+      return 'Ergebnis wird validiert …';
+    default:
+      return 'Anfrage wird analysiert …';
+  }
+});
 
 const canUseLocalSpeech = computed(() => {
   if (props.settings.preferredSpeechEngine === 'text-only') return false;
   return Boolean(
     capabilities.value?.platform === 'android' &&
     capabilities.value?.supportsOnDeviceSpeechApi &&
-    capabilities.value?.onDeviceSpeechAvailable,
+    capabilities.value?.onDeviceSpeechAvailable &&
+    capabilities.value?.germanOfflinePackStatus !== 'missing',
   );
 });
+
+const canUseOfflineTts = computed(() =>
+  Boolean(
+    props.settings.ttsEnabled &&
+    capabilities.value?.platform === 'android' &&
+    capabilities.value?.offlineTtsAvailable,
+  ),
+);
 
 const speechStatusLabel = computed(() => {
   if (props.settings.preferredSpeechEngine === 'text-only') {
@@ -504,7 +891,10 @@ const speechStatusLabel = computed(() => {
   if (!capabilities.value) return 'Gerät wird geprüft …';
   if (capabilities.value.platform === 'web') return 'Web-Vorschau: Nur Texteingabe';
   if (!capabilities.value.supportsOnDeviceSpeechApi) return 'Android < 12: Nur Texteingabe';
-  if (!capabilities.value.onDeviceSpeechAvailable) return 'Kein Offline-Sprachpaket';
+  if (!capabilities.value.onDeviceSpeechAvailable) return 'Kein Offline-Sprachdienst';
+  if (capabilities.value.germanOfflinePackStatus === 'missing') {
+    return 'Deutsches Offline-Sprachpaket fehlt';
+  }
   return 'Lokal auf dem Gerät (On-Device)';
 });
 
@@ -518,15 +908,70 @@ const llmStatusLabel = computed(() =>
     : 'Lokales Sprachmodell: nicht installiert (Regel-Parser)',
 );
 
+const proposalSourceLabel = computed(() => {
+  if (!proposal.value) return '';
+  if (proposal.value.llmExplanation) return 'Lokales LLM (offline)';
+  const intent = proposal.value.intent;
+  if ('source' in intent && intent.source === 'local-llm') return 'Lokales LLM (offline)';
+  return 'Regel-Parser (lokal)';
+});
+
+const readableProposalText = computed(() => {
+  if (!proposal.value) return '';
+  if (proposal.value.llmExplanation) return proposal.value.llmExplanation;
+  if (proposal.value.intent.kind === 'pantry_query' && proposal.value.pantryResults) {
+    if (proposal.value.pantryResults.length === 0) return proposal.value.summary;
+    return proposal.value.pantryResults
+      .slice(0, 5)
+      .map(i => `${i.name}: ${i.quantityDisplay}, ${i.statusLabel}`)
+      .join('. ');
+  }
+  if (proposal.value.intent.kind === 'timer_status' && proposal.value.timerItems) {
+    if (proposal.value.timerItems.length === 0) return proposal.value.summary;
+    return proposal.value.timerItems
+      .map(t => `${t.title}: noch ${t.remainingDisplay}`)
+      .join('. ');
+  }
+  if (proposal.value.intent.kind === 'weekly_plan_suggest' && proposal.value.weeklySuggestions) {
+    return proposal.value.weeklySuggestions
+      .slice(0, 5)
+      .map(s => `${s.weekdayLabel}: ${s.recipeName}`)
+      .join('. ');
+  }
+  if (proposal.value.selectedRecipe) {
+    const steps = proposal.value.selectedRecipe.steps.slice(0, 4).join(' ');
+    return `${proposal.value.selectedRecipe.name}. ${steps}`;
+  }
+  return `${proposal.value.title}. ${proposal.value.summary}`;
+});
+
+const selectedMissingShoppingCount = computed(
+  () => editableMissingShoppingItems.value.filter(i => i.selected).length,
+);
+
+const selectedWeeklySuggestionCount = computed(
+  () => editableWeeklySuggestions.value.filter(s => s.selected).length,
+);
+
+const timerControlButtonLabel = computed(() => {
+  if (proposal.value?.intent.kind !== 'timer_control') return 'Ausführen';
+  if (proposal.value.intent.action === 'pause') return 'Timer pausieren';
+  if (proposal.value.intent.action === 'resume') return 'Timer fortsetzen';
+  return 'Timer abbrechen';
+});
+
 const unavailableSpeechHint = computed(() => {
   if (props.settings.preferredSpeechEngine === 'text-only') {
     return 'In den Einstellungen ist „Nur Texteingabe“ gewählt. Du kannst alle Befehle direkt eintippen.';
   }
   if (capabilities.value?.platform === 'web') {
-    return 'Browser-Spracherkennung wird bewusst nicht genutzt, da sie Tonaufnahmen meist in die Cloud überträgt. Nutze hier die Texteingabe.';
+    return 'Browser-Spracherkennung (Web Speech API) wird bewusst nicht genutzt, da sie Tonaufnahmen meist in die Cloud überträgt. Nutze hier die Texteingabe.';
   }
   if (capabilities.value && !capabilities.value.supportsOnDeviceSpeechApi) {
     return 'Android 12 (API 31) oder neuer ist für die geräteinterne Spracherkennung nötig. Es erfolgt kein Cloud-Fallback.';
+  }
+  if (capabilities.value?.germanOfflinePackStatus === 'missing') {
+    return 'Das deutsche Offline-Sprachpaket ist nicht installiert. Bitte lade es in den Android-Systemeinstellungen herunter oder nutze die Texteingabe (keine Cloud-Verarbeitung).';
   }
   return 'Installiere ein lokales Offline-Sprachpaket für Deutsch in den Android-Systemeinstellungen oder nutze die Texteingabe.';
 });
@@ -548,16 +993,24 @@ const visibleExamples = computed(() =>
   props.cookingModeActive
     ? [
         'Gehe zum nächsten Kochschritt.',
-        'Stelle einen Timer auf 15 Minuten.',
-        'Vorheriger Schritt.',
-        'Kochmodus pausieren.',
+        'Wie lange läuft der Timer noch?',
+        'Pausiere den Timer.',
+        'Erkläre mir Schritt 2.',
       ]
-    : [
-        'Füge zwei Liter Milch und sechs Eier zum Vorrat hinzu.',
-        'Setze Milch, Butter und Eier auf meine Einkaufsliste.',
-        'Stelle einen Timer auf 15 Minuten.',
-        'Erstelle ein Rezept für Kartoffelauflauf.',
-      ],
+    : props.activeRecipe
+      ? [
+          'Erkläre mir Schritt 1.',
+          'Was fehlt für dieses Rezept?',
+          'Welche Zutaten kann ich ersetzen?',
+          'Stelle einen Timer auf 15 Minuten.',
+        ]
+      : [
+          'Wie viele Eier haben wir noch?',
+          'Welche Lebensmittel laufen bald ab?',
+          'Was fehlt für morgen?',
+          'Schlage mir fünf Abendessen für nächste Woche vor.',
+          'Erstelle mir einen Kartoffelauflauf für vier Personen.',
+        ],
 );
 
 const editableTimerTotalMs = computed(() => {
@@ -569,11 +1022,21 @@ const editableTimerTotalMs = computed(() => {
 async function initModal(): Promise<void> {
   errorMessage.value = null;
   successMessage.value = null;
-  capabilities.value = await getLocalVoiceCapabilities();
+  streamingText.value = '';
+  const [caps] = await Promise.all([
+    getLocalVoiceCapabilities(),
+    voiceService.getLiteRtBackend().refreshStatus().catch(() => null),
+  ]);
+  capabilities.value = caps;
   if (!listenerHandle) {
     listenerHandle = await addLocalListeningStateListener(event => {
       listeningState.value = event.state;
       partialTranscript.value = event.partialText || '';
+    });
+  }
+  if (!ttsListenerHandle) {
+    ttsListenerHandle = await addLocalTtsStateListener(event => {
+      ttsState.value = event.state;
     });
   }
 }
@@ -585,8 +1048,11 @@ watch(
       await initModal();
     } else {
       await cancelLocalListening();
+      await stopLocalSpeaking();
       listeningState.value = 'idle';
+      ttsState.value = 'idle';
       partialTranscript.value = '';
+      streamingText.value = '';
     }
   },
   { immediate: true },
@@ -594,9 +1060,14 @@ watch(
 
 onUnmounted(() => {
   void cancelLocalListening();
+  void stopLocalSpeaking();
   if (listenerHandle) {
     void listenerHandle.remove();
     listenerHandle = null;
+  }
+  if (ttsListenerHandle) {
+    void ttsListenerHandle.remove();
+    ttsListenerHandle = null;
   }
 });
 
@@ -629,50 +1100,278 @@ async function stopListeningNow(): Promise<void> {
   await stopLocalListening();
 }
 
+function toLocalIsoDate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getMondayIsoFor(date: Date): string {
+  const copy = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12, 0, 0);
+  copy.setDate(copy.getDate() - ((copy.getDay() + 6) % 7));
+  return toLocalIsoDate(copy);
+}
+
+function formatShortDate(iso: string): string {
+  const parts = iso.split('-');
+  if (parts.length !== 3) return iso;
+  return `${parts[2]}.${parts[1]}.`;
+}
+
+function timerStateLabel(state: 'running' | 'paused' | 'completed' | 'cancelled'): string {
+  if (state === 'running') return 'Läuft';
+  if (state === 'paused') return 'Pausiert';
+  if (state === 'completed') return 'Fertig';
+  return 'Abgebrochen';
+}
+
+async function loadVoiceContext() {
+  const now = new Date();
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 12, 0, 0);
+  const todayIso = toLocalIsoDate(now);
+  const tomorrowIso = toLocalIsoDate(tomorrow);
+  const todayMonday = getMondayIsoFor(now);
+  const tomorrowMonday = getMondayIsoFor(tomorrow);
+
+  const [openShoppingItems, familyMembers, latestCookedAtByRecipe, activeTimers, weekToday, weekTomorrow] =
+    await Promise.all([
+      shoppingRepository
+        .listItems({ includeArchived: false })
+        .then(list => list.filter(i => i.status === 'open'))
+        .catch(() => []),
+      familyRepository.getAll().catch(() => []),
+      cookingHistoryRepository
+        .getLatestCookedAtByRecipe(props.recipes.map(r => r.id))
+        .catch(() => new Map<string, string>()),
+      SharedTimerService.getInstance()
+        .listTimers({ includeFinished: false })
+        .catch(() => []),
+      weeklyPlanRepository.getWeek(todayMonday).catch(() => null),
+      tomorrowMonday === todayMonday
+        ? Promise.resolve(null)
+        : weeklyPlanRepository.getWeek(tomorrowMonday).catch(() => null),
+    ]);
+
+  const familyPreferences =
+    familyMembers.length > 0
+      ? await familyRepository
+          .getPreferencesForMembers(familyMembers.map(m => m.id))
+          .catch(() => [])
+      : [];
+
+  const hydratedRecipes = await Promise.all(
+    props.recipes.map(async recipe => {
+      if (recipe.ingredients.length > 0 && recipe.steps.length > 0) return recipe;
+      const full = await recipeRepository.getById(recipe.id).catch(() => null);
+      return full ?? recipe;
+    }),
+  );
+
+  const mutableRecipes = [...hydratedRecipes];
+  const mealsToday: SelectablePlannedMeal[] = weekToday
+    ? extractWeeklyPlanMeals(weekToday, mutableRecipes).filter(
+        m => m.planDate === todayIso && m.status === 'planned',
+      )
+    : [];
+  const sourceTomorrowWeek = tomorrowMonday === todayMonday ? weekToday : weekTomorrow;
+  const mealsTomorrow: SelectablePlannedMeal[] = sourceTomorrowWeek
+    ? extractWeeklyPlanMeals(sourceTomorrowWeek, mutableRecipes).filter(
+        m => m.planDate === tomorrowIso && m.status === 'planned',
+      )
+    : [];
+
+  return {
+    recipes: hydratedRecipes,
+    openShoppingItems,
+    familyMembers,
+    familyPreferences,
+    latestCookedAtByRecipe,
+    activeTimers,
+    plannedMealsToday: mealsToday,
+    plannedMealsTomorrow: mealsTomorrow,
+  };
+}
+
+function stageStepClass(step: 'analyzing' | 'generating' | 'validating'): string {
+  const order: ReadonlyArray<'analyzing' | 'generating' | 'validating'> = [
+    'analyzing',
+    'generating',
+    'validating',
+  ];
+  const currentIdx =
+    processingStage.value === 'idle' ? -1 : order.indexOf(processingStage.value);
+  const stepIdx = order.indexOf(step);
+  if (currentIdx === stepIdx) return 'is-active';
+  if (currentIdx > stepIdx) return 'is-done';
+  return 'is-pending';
+}
+
+function formatQuantityUnit(qty: number | null | undefined, unit: string | undefined): string {
+  if (qty === null || qty === undefined || Number.isNaN(Number(qty))) {
+    return unit?.trim() || 'nach Bedarf';
+  }
+  const rounded = Math.round(Number(qty) * 1000) / 1000;
+  return `${rounded} ${(unit ?? '').trim()}`.trim();
+}
+
+function formatOldPantryStock(item: VoiceQuantityItem): string {
+  if (!item.existingPantryItemId) return 'Nicht vorhanden (0)';
+  if (item.existingQuantity === null || item.existingQuantity === undefined) {
+    return 'Vorhanden (ohne Menge)';
+  }
+  return formatQuantityUnit(item.existingQuantity, item.existingUnit);
+}
+
+function formatProposedPantryDelta(item: VoiceQuantityItem): string {
+  if (item.quantity === null || item.quantity === undefined || Number.isNaN(Number(item.quantity))) {
+    return 'Neu anlegen';
+  }
+  const sign = item.addToExisting && item.existingPantryItemId ? '+' : '';
+  return `${sign}${formatQuantityUnit(item.quantity, item.unit)}`;
+}
+
+function formatNewPantryStock(item: VoiceQuantityItem): string {
+  if (
+    item.addToExisting &&
+    item.existingPantryItemId &&
+    item.existingQuantity !== null &&
+    item.existingQuantity !== undefined &&
+    item.quantity !== null &&
+    item.quantity !== undefined &&
+    !Number.isNaN(Number(item.quantity))
+  ) {
+    const total = Math.round((item.existingQuantity + Number(item.quantity)) * 1000) / 1000;
+    return formatQuantityUnit(total, item.existingUnit || item.unit);
+  }
+  return `${formatQuantityUnit(item.quantity, item.unit)} (neu)`;
+}
+
+function formatExistingShoppingOrPantry(item: VoiceQuantityItem): string {
+  const parts: string[] = [];
+  if (item.existingShoppingLabel) parts.push(`Liste: ${item.existingShoppingLabel}`);
+  if (item.existingPantryLabel) parts.push(`Vorrat: ${item.existingPantryLabel}`);
+  return parts.length > 0 ? parts.join(' · ') : 'Nicht vorhanden';
+}
+
+async function loadRecipePhotoForProposal(recipe: Recipe | null): Promise<void> {
+  recipePhotoPreview.value = null;
+  if (!recipe?.main_photo_id) return;
+  try {
+    recipePhotoPreview.value = await photoService.loadPhotoAsDataUrl(recipe.main_photo_id);
+  } catch {
+    recipePhotoPreview.value = null;
+  }
+}
+
 function hydrateEditableProposal(next: VoiceActionProposal): void {
   proposal.value = next;
+  void loadRecipePhotoForProposal(next.selectedRecipe);
   if (next.intent.kind === 'pantry_add') {
     editablePantryItems.value = next.intent.items.map(item => ({ ...item }));
   } else if (next.intent.kind === 'shopping_add') {
     editableShoppingItems.value = next.intent.items.map(item => ({ ...item }));
+  } else if (next.intent.kind === 'shopping_missing') {
+    editableMissingShoppingItems.value = (next.missingShoppingItems ?? []).map(item => ({ ...item }));
+  } else if (next.intent.kind === 'weekly_plan_suggest') {
+    editableWeeklySuggestions.value = (next.weeklySuggestions ?? []).map(item => ({
+      ...item,
+      reasons: [...item.reasons],
+    }));
   } else if (next.intent.kind === 'timer_start') {
     editableTimerTitle.value = next.intent.title;
     const totalSec = Math.round(next.intent.durationMs / 1000);
     editableTimerMinutes.value = Math.floor(totalSec / 60);
     editableTimerSeconds.value = totalSec % 60;
+  } else if (next.intent.kind === 'timer_control') {
+    selectedTimerId.value = next.timerItems?.length === 1 ? next.timerItems[0].id : null;
   } else if (next.intent.kind === 'cooking_start') {
     selectedCookingRecipeId.value =
       next.selectedRecipe?.id ?? next.matchedRecipes[0]?.id ?? null;
   }
 }
 
-async function analyzeText(): Promise<void> {
-  const clean = commandText.value.trim();
+async function analyzeText(forceRegenerate = false): Promise<void> {
+  const clean = (forceRegenerate ? lastSubmittedText.value || commandText.value : commandText.value).trim();
   if (!clean) return;
+  const runId = ++analyzeRunId;
+  lastSubmittedText.value = clean;
+  commandText.value = clean;
   busy.value = true;
+  processingStage.value = 'analyzing';
   errorMessage.value = null;
   successMessage.value = null;
+  streamingText.value = '';
   try {
+    const liveContext = await loadVoiceContext();
+    if (runId !== analyzeRunId) return;
     const next = await voiceService.analyzeCommand(clean, {
-      recipes: props.recipes,
       pantryItems: props.pantryItems,
+      activeRecipe: props.activeRecipe ?? null,
+      ...liveContext,
+      forceRegenerate,
+      onStageChange: stage => {
+        if (runId === analyzeRunId) {
+          processingStage.value = stage;
+        }
+      },
+      onStreamToken: partial => {
+        if (runId === analyzeRunId) {
+          streamingText.value = partial;
+        }
+      },
     });
+    if (runId !== analyzeRunId) return;
     hydrateEditableProposal(next);
   } catch (err) {
+    if (runId !== analyzeRunId) return;
     errorMessage.value =
       err instanceof Error ? err.message : 'Befehl konnte nicht analysiert werden.';
   } finally {
-    busy.value = false;
+    if (runId === analyzeRunId) {
+      busy.value = false;
+      processingStage.value = 'idle';
+      streamingText.value = '';
+    }
   }
+}
+
+async function regenerateResponse(): Promise<void> {
+  if (!lastSubmittedText.value || busy.value) return;
+  await analyzeText(true);
+}
+
+async function cancelLlmGeneration(): Promise<void> {
+  analyzeRunId += 1;
+  await voiceService.getLiteRtBackend().cancel();
+  busy.value = false;
+  processingStage.value = 'idle';
+  streamingText.value = '';
+  errorMessage.value = 'Verarbeitung wurde abgebrochen.';
+}
+
+async function speakText(text: string): Promise<void> {
+  if (!canUseOfflineTts.value || !text.trim()) return;
+  const res = await speakLocalOffline(text, props.settings.locale || 'de-DE');
+  if (!res.ok && res.errorMessage) {
+    errorMessage.value = res.errorMessage;
+  }
+}
+
+async function stopSpeakingNow(): Promise<void> {
+  await stopLocalSpeaking();
+  ttsState.value = 'idle';
 }
 
 function useExample(text: string): void {
   commandText.value = text;
-  void analyzeText();
+  void analyzeText(false);
 }
 
 function clearProposal(): void {
+  void stopLocalSpeaking();
   proposal.value = null;
+  recipePhotoPreview.value = null;
   errorMessage.value = null;
 }
 
@@ -734,11 +1433,93 @@ async function confirmTimerStart(): Promise<void> {
   }
 }
 
+async function confirmMissingShoppingAdditions(): Promise<void> {
+  const selected = editableMissingShoppingItems.value.filter(i => i.selected);
+  if (selected.length === 0) return;
+  busy.value = true;
+  errorMessage.value = null;
+  try {
+    const res = await shoppingAdapter.addApprovedItems(
+      selected.map(item => ({
+        name: item.name,
+        quantity: item.additionalQuantity,
+        unit: item.additionalUnit,
+        category: item.category,
+        note: 'Aus lokaler KI-Vorratsprüfung ergänzt',
+      })),
+    );
+    emit('shopping-updated');
+    proposal.value = null;
+    commandText.value = '';
+    successMessage.value = `Einkaufsliste aktualisiert: ${res.addedCount} neu, ${res.updatedCount} ergänzt.`;
+  } catch (err) {
+    errorMessage.value =
+      err instanceof Error ? err.message : 'Fehlende Zutaten konnten nicht übernommen werden.';
+  } finally {
+    busy.value = false;
+  }
+}
+
+function confirmWeeklySuggestions(): void {
+  const selected = editableWeeklySuggestions.value.filter(s => s.selected);
+  if (selected.length === 0) return;
+  proposal.value = null;
+  commandText.value = '';
+  emit('apply-weekly-suggestions', selected);
+}
+
+async function confirmTimerControl(): Promise<void> {
+  if (!proposal.value || proposal.value.intent.kind !== 'timer_control' || !selectedTimerId.value) {
+    return;
+  }
+  const action = proposal.value.intent.action;
+  busy.value = true;
+  errorMessage.value = null;
+  try {
+    await voiceService.applyApprovedTimerControl(selectedTimerId.value, action);
+    emit('timer-started');
+    proposal.value = null;
+    commandText.value = '';
+    successMessage.value =
+      action === 'pause'
+        ? 'Timer wurde pausiert.'
+        : action === 'resume'
+          ? 'Timer wurde fortgesetzt.'
+          : 'Timer wurde abgebrochen.';
+  } catch (err) {
+    errorMessage.value =
+      err instanceof Error ? err.message : 'Timer konnte nicht geändert werden.';
+  } finally {
+    busy.value = false;
+  }
+}
+
 function confirmOpenRecipeDraft(): void {
   if (!proposal.value || proposal.value.intent.kind !== 'recipe_create_draft') return;
   const draft = proposal.value.intent.draft;
   proposal.value = null;
+  recipePhotoPreview.value = null;
   emit('open-recipe-draft', draft);
+}
+
+async function confirmSaveRecipeDraft(): Promise<void> {
+  if (!proposal.value || proposal.value.intent.kind !== 'recipe_create_draft') return;
+  const draft = proposal.value.intent.draft;
+  busy.value = true;
+  errorMessage.value = null;
+  try {
+    const newId = await voiceService.saveApprovedRecipeDraft(draft, recipeRepository);
+    proposal.value = null;
+    recipePhotoPreview.value = null;
+    commandText.value = '';
+    successMessage.value = `Rezept „${draft.name}“ wurde im Familienkochbuch gespeichert.`;
+    emit('recipe-saved', newId);
+  } catch (err) {
+    errorMessage.value =
+      err instanceof Error ? err.message : 'Rezept konnte nicht gespeichert werden.';
+  } finally {
+    busy.value = false;
+  }
 }
 
 function turnExplainIntoDraft(): void {
@@ -781,7 +1562,9 @@ function confirmCookingStepAction(): void {
 
 function closeModal(): void {
   void cancelLocalListening();
+  void stopLocalSpeaking();
   listeningState.value = 'idle';
+  ttsState.value = 'idle';
   emit('close');
 }
 </script>
@@ -1054,6 +1837,63 @@ function closeModal(): void {
   color: var(--color-text-primary);
 }
 
+.voice-streaming-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-elevated);
+}
+
+.voice-streaming-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-text-primary);
+}
+
+.voice-streaming-text {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.voice-proposal-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.voice-source-badge {
+  font-size: var(--text-xs);
+}
+
+.voice-tts-inline-actions {
+  margin-top: var(--space-2);
+}
+
+.voice-llm-explanation {
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  font-size: var(--text-sm);
+  color: var(--color-text-primary);
+}
+
+.voice-llm-explanation p {
+  margin: var(--space-1) 0 0;
+  white-space: pre-wrap;
+}
+
 .voice-explain-desc {
   font-size: var(--text-sm);
   color: var(--color-text-primary);
@@ -1091,6 +1931,244 @@ function closeModal(): void {
 
 .voice-choice-btn span {
   font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.voice-info-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.voice-result-row,
+.voice-check-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+}
+
+.voice-check-card {
+  justify-content: flex-start;
+  cursor: pointer;
+}
+
+.voice-check-card.is-selected {
+  border-color: var(--color-primary-border);
+  background: var(--color-primary-soft);
+}
+
+.voice-check-card input[type='checkbox'] {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+
+.voice-result-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.voice-result-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.voice-result-main strong {
+  font-size: var(--text-sm);
+  color: var(--color-text-primary);
+}
+
+.voice-result-sub {
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.voice-result-accent {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-primary-text);
+}
+
+.voice-empty-hint {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.status-badge-warning {
+  border-color: var(--color-accent-border, #d97706);
+  background: var(--color-accent-soft, #fef3c7);
+  color: var(--color-accent-text, #92400e);
+}
+
+.voice-proposal-meta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.voice-stage-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.voice-stage-steps li.is-active {
+  font-weight: 700;
+  color: var(--color-primary-text);
+}
+
+.voice-stage-steps li.is-done {
+  color: var(--color-success, #15803d);
+}
+
+.voice-diff-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+}
+
+.voice-diff-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.voice-diff-grid dt {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.voice-diff-grid dd {
+  margin: 2px 0 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.voice-diff-change {
+  color: var(--color-primary-text);
+}
+
+.voice-diff-new {
+  color: var(--color-success, #15803d);
+}
+
+.voice-recipe-photo-placeholder {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--color-border);
+  background: var(--color-bg-surface);
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.voice-recipe-preview-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.voice-recipe-thumb {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  flex-shrink: 0;
+}
+
+.voice-recipe-head h4 {
+  margin: 0;
+  font-size: var(--text-md);
+  color: var(--color-text-primary);
+}
+
+.voice-recipe-desc {
+  margin: 2px 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.voice-recipe-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.voice-recipe-facts span {
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+}
+
+.voice-recipe-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.voice-recipe-section h5 {
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--color-text-muted);
+}
+
+.voice-ingredient-list,
+.voice-step-list {
+  margin: 0;
+  padding-left: var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--color-text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.voice-ingredient-list {
+  list-style: none;
+  padding-left: 0;
+}
+
+.voice-ingredient-list li {
+  display: flex;
+  gap: var(--space-2);
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.voice-ing-qty {
+  min-width: 78px;
+  font-weight: 600;
   color: var(--color-text-secondary);
 }
 

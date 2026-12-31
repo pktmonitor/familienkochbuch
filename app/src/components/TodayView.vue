@@ -16,6 +16,13 @@
       </button>
     </div>
 
+    <PantryCheckBanner
+      v-if="!weeklyLoading && !weeklyError && pantryCheck && pantryCheck.overallStatus !== 'no-meals'"
+      :result="pantryCheck"
+      @open-details="emit('open-pantry-details')"
+      @open-shopping="emit('open-pantry-shopping')"
+    />
+
     <p
       v-if="weeklyLoading"
       class="today-loading"
@@ -244,6 +251,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import SharedTimersCard from './SharedTimersCard.vue';
+import PantryCheckBanner from './PantryCheckBanner.vue';
+import type { PantryCheckResult } from '../services/pantry-check-service';
 import {
   HERO_KITCHEN_IMAGE,
   editorialImageForSlot,
@@ -276,6 +285,7 @@ const props = defineProps<{
   recipeNameForId: (recipeId: string) => string;
   getTodayDisplayedPlanItem: (mealSlotId: string) => PlannedItem | null;
   timerRefreshToken?: number;
+  pantryCheck?: PantryCheckResult | null;
 }>();
 
 const emit = defineEmits<{
@@ -287,6 +297,8 @@ const emit = defineEmits<{
   (e: 'mark-cooked', day: WeeklyPlanDay, mealSlotId: string): void;
   (e: 'undo-cooked', day: WeeklyPlanDay, mealSlotId: string): void;
   (e: 'restore-skipped-meal', mealTypeId: string): void;
+  (e: 'open-pantry-details'): void;
+  (e: 'open-pantry-shopping'): void;
 }>();
 
 const heroKitchenImage = HERO_KITCHEN_IMAGE;

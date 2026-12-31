@@ -1,20 +1,38 @@
 import { DatabaseService } from './database-service';
+import type { FamilyMember, MemberRecipePreference } from './family-repository';
+import { LiteRtLocalLlmBackend } from './litert-local-llm-backend';
+import type { LocalLlmRuntimeStatus } from './local-llm-plugin';
 import {
   DEFAULT_LOCAL_VOICE_SETTINGS,
   LOCAL_VOICE_SETTINGS_KEY,
   type LocalLlmBackend,
   type LocalModelSpec,
   type LocalVoiceSettings,
+  type MissingShoppingPreviewItem,
+  type PantryQueryMode,
+  type PantryQueryResultItem,
   type ParsedVoiceIntent,
+  type TimerControlAction,
+  type TimerSummaryProposalItem,
   type VoiceActionProposal,
+  type VoiceProcessingStage,
   type VoiceQuantityItem,
   type VoiceRecipeDraftProposal,
   type VoiceShoppingAdapter,
+  type WeeklyPlanSuggestionItem,
 } from './local-voice-types';
+import {
+  analyzePlannedMealsPantry,
+  buildPantryShoppingProposal,
+  getGermanWeekdayLabel,
+} from './pantry-check-service';
 import { normalizePantryName, PantryRepository, type PantryItem } from './pantry-repository';
-import type { Recipe } from './recipe-repository';
-import { SharedTimerService } from './shared-timer-service';
+import { RecipeRepository, type Recipe } from './recipe-repository';
+import { formatTimerDuration, SharedTimerService } from './shared-timer-service';
+import type { SelectablePlannedMeal } from './shopping-planner-service';
 import { ShoppingRepository } from './shopping-repository';
+import type { ShoppingItem } from './shopping-types';
+import type { SharedTimerRecord } from './sync-types';
 import { makeUuid } from './uuid';
 import { matchLocalRecipes, parseVoiceCommand } from './voice-command-parser';
 
@@ -111,37 +129,40 @@ export const LOCAL_AI_ENGINE_EVALUATION: ReadonlyArray<LocalModelSpec> = [
   },
   {
     id: 'whisper-cpp-tiny-base',
-    name: 'whisper.cpp (tiny / base / small, GGML)',
+    name: 'whisper.cpp (optional, noch nicht integriert)',
     runtime: 'whisper-cpp',
     diskSizeLabel: 'tiny: ~31–75 MiB · base: ~57–142 MiB · small: ~181–466 MiB',
     ramRequirementLabel: 'tiny: ~270–350 MB · base: ~400–500 MB · small: ~1,0–1,2 GB',
-    accelerationLabel: 'CPU (ARM NEON, Release-Build empfohlen)',
+    accelerationLabel: 'CPU (ARM NEON, ca. 0,3×–1,5× Echtzeit je nach Gerät & Modell)',
     licenseLabel: 'MIT-Lizenz (whisper.cpp & ggml)',
-    statusLabel: 'Geprüft, nicht im APK gebündelt',
+    statusLabel: 'Bewertet, bewusst nicht gebündelt',
     notes:
-      'Gute Alternative für Android 7–11 oder Geräte ohne System-Offline-Paket. Erfordert native NDK-/CMake-JNI-Einbindung und manuell heruntergeladene GGML-Gewichte.',
+      'Mögliche spätere STT-Alternative für Android 7–11 oder Geräte ohne deutsches System-Offline-Paket. Erfordert NDK/CMake-JNI-Build, zusätzliches Modell (bis ~466 MiB) und läuft nicht parallel zum LLM im RAM, um Engpässe zu vermeiden.',
   },
   {
     id: 'litert-lm-android',
     name: 'LiteRT-LM (Google AI Edge, .litertlm)',
     runtime: 'litert-lm',
-    diskSizeLabel: 'ca. 165–500 MB (klein) bis 1,5–2,6 GB (Gemma 3n / 4 E2B)',
-    ramRequirementLabel: 'Empfohlen mindestens 4–8 GB Geräte-RAM',
-    accelerationLabel: 'CPU, GPU oder NPU (modell- & geräteabhängig)',
-    licenseLabel:
-      'Runtime: Apache 2.0 · Gewichte separat (Gemma 3n: Gemma Terms · Gemma 4 / Qwen: meist Apache 2.0 · Llama: Custom)',
-    statusLabel: 'Schnittstelle vorbereitet, nicht im APK gebündelt',
+    diskSizeLabel: 'Qwen3-1.7B Dynamic INT4: ~932 MB (einmaliger Download, nicht im APK)',
+    ramRequirementLabel: 'Empfohlen mindestens 4 GB Geräte-RAM (arm64-v8a)',
+    accelerationLabel: 'CPU (YNNPACK) oder GPU (OpenCL-Fallback)',
+    licenseLabel: 'Runtime: Apache 2.0 · Qwen3-1.7B: Apache 2.0 (nicht gated)',
+    statusLabel: 'Runtime integriert (Modell extern in App-Speicher)',
     notes:
-      'Benötigt Kotlin 2.3+ Compiler-Metadaten (das aktuelle Android-Projekt nutzt reine Java-Plugins). Große .litertlm-Dateien gehören niemals in das APK, sondern in einen optionalen lokalen Speicherordner.',
+      'Vollständig offline nach einmaligem Download in den privaten App-Speicher. Einfache Befehle bleiben beim deterministischen Regel-Parser; komplexe Sprache und kreative Aufgaben nutzen das lokale LLM.',
   },
 ];
 
 export class LocalVoiceAiService {
   private static instance: LocalVoiceAiService;
   private readonly database = DatabaseService.getInstance();
-  private llmBackend: LocalLlmBackend = new DisabledLocalLlmBackend();
+  private readonly fallbackBackend: LocalLlmBackend = new DisabledLocalLlmBackend();
+  private readonly liteRtBackend: LiteRtLocalLlmBackend = new LiteRtLocalLlmBackend();
+  private llmBackend: LocalLlmBackend;
 
-  private constructor() {}
+  private constructor() {
+    this.llmBackend = this.liteRtBackend;
+  }
 
   public static getInstance(): LocalVoiceAiService {
     if (!LocalVoiceAiService.instance) {
@@ -155,7 +176,28 @@ export class LocalVoiceAiService {
   }
 
   public getLocalLlmBackend(): LocalLlmBackend {
+    return this.llmBackend.isAvailable() ? this.llmBackend : this.fallbackBackend;
+  }
+
+  public getConfiguredLlmBackend(): LocalLlmBackend {
     return this.llmBackend;
+  }
+
+  public getLiteRtBackend(): LiteRtLocalLlmBackend {
+    return this.liteRtBackend;
+  }
+
+  /**
+   * Prüft beim App-Start den realen Runtime- und Modellstatus im privaten App-Speicher.
+   * Ist ein gültiges Modell installiert, bleibt das echte LiteRT-LM-Backend aktiv;
+   * andernfalls greift automatisch DisabledLocalLlmBackend als Fallback.
+   */
+  public async bootstrapLocalLlm(): Promise<LocalLlmRuntimeStatus> {
+    const status = await this.liteRtBackend.refreshStatus();
+    if (this.llmBackend === this.fallbackBackend && this.liteRtBackend.isAvailable()) {
+      this.setLocalLlmBackend(this.liteRtBackend);
+    }
+    return status;
   }
 
   public async loadSettings(): Promise<LocalVoiceSettings> {
@@ -178,6 +220,7 @@ export class LocalVoiceAiService {
       return {
         enabled: Boolean(parsed.enabled),
         showMicShortcut: parsed.showMicShortcut !== false,
+        ttsEnabled: Boolean(parsed.ttsEnabled),
         preferredSpeechEngine: engine,
         locale:
           typeof parsed.locale === 'string' && parsed.locale.trim()
@@ -193,6 +236,7 @@ export class LocalVoiceAiService {
     const sanitized: LocalVoiceSettings = {
       enabled: Boolean(next.enabled),
       showMicShortcut: next.showMicShortcut !== false,
+      ttsEnabled: Boolean(next.ttsEnabled),
       preferredSpeechEngine:
         next.preferredSpeechEngine === 'whisper-cpp' ||
         next.preferredSpeechEngine === 'text-only'
@@ -237,6 +281,8 @@ export class LocalVoiceAiService {
           ...item,
           existingPantryItemId: existing.id,
           existingPantryLabel: existingLabel,
+          existingQuantity: existing.quantity,
+          existingUnit: existing.unit,
           addToExisting: sameUnit && item.quantity !== null && existing.quantity !== null,
           storageLocationId: existing.storage_location_id,
         };
@@ -245,43 +291,143 @@ export class LocalVoiceAiService {
         ...item,
         existingPantryItemId: null,
         existingPantryLabel: undefined,
+        existingQuantity: null,
+        existingUnit: '',
         addToExisting: false,
         storageLocationId: null,
       };
     });
   }
 
+  private enrichShoppingItemsWithMatches(
+    items: ReadonlyArray<VoiceQuantityItem>,
+    pantryItems: ReadonlyArray<PantryItem>,
+    openShoppingItems: ReadonlyArray<ShoppingItem>,
+  ): VoiceQuantityItem[] {
+    const pantryByNorm = new Map<string, PantryItem>();
+    for (const p of pantryItems) {
+      if (!pantryByNorm.has(p.normalized_name)) {
+        pantryByNorm.set(p.normalized_name, p);
+      }
+    }
+    const openByNorm = new Map<string, ShoppingItem>();
+    for (const s of openShoppingItems) {
+      if (s.status !== 'open') continue;
+      if (!openByNorm.has(s.normalized_name)) {
+        openByNorm.set(s.normalized_name, s);
+      }
+    }
+
+    return items.map(item => {
+      const norm = normalizePantryName(item.name);
+      const pantryMatch = pantryByNorm.get(norm);
+      const openMatch = openByNorm.get(norm);
+      const pantryLabel = pantryMatch
+        ? pantryMatch.quantity !== null
+          ? `${pantryMatch.quantity} ${pantryMatch.unit}`.trim()
+          : 'Im Vorrat'
+        : undefined;
+      const openLabel = openMatch
+        ? openMatch.quantity !== null
+          ? `${openMatch.quantity} ${openMatch.unit}`.trim()
+          : 'Offen'
+        : undefined;
+
+      return {
+        ...item,
+        existingPantryItemId: pantryMatch?.id ?? null,
+        existingPantryLabel: pantryLabel,
+        existingQuantity: pantryMatch?.quantity ?? null,
+        existingUnit: pantryMatch?.unit ?? '',
+        existingShoppingQuantity: openMatch?.quantity ?? null,
+        existingShoppingUnit: openMatch?.unit ?? '',
+        existingShoppingLabel: openLabel,
+      };
+    });
+  }
+
   /**
    * Analysiert Spracheingabe / Text lokal und erstellt eine Vorschau (OHNE Daten zu ändern).
+   * Einfache eindeutige Befehle bleiben beim deterministischen Regel-Parser.
+   * Komplexe natürliche Sprache (unknown) sowie kreative/erklärende Aufgaben nutzen das lokale LLM.
    */
   public async analyzeCommand(
     rawText: string,
     context: {
       recipes: ReadonlyArray<Recipe>;
       pantryItems: ReadonlyArray<PantryItem>;
+      activeRecipe?: Recipe | null;
+      openShoppingItems?: ReadonlyArray<ShoppingItem>;
+      plannedMealsToday?: ReadonlyArray<SelectablePlannedMeal>;
+      plannedMealsTomorrow?: ReadonlyArray<SelectablePlannedMeal>;
+      familyMembers?: ReadonlyArray<FamilyMember>;
+      familyPreferences?: ReadonlyArray<MemberRecipePreference>;
+      latestCookedAtByRecipe?: ReadonlyMap<string, string>;
+      activeTimers?: ReadonlyArray<SharedTimerRecord>;
+      onStreamToken?: (partialText: string, token: string) => void;
+      onStageChange?: (stage: VoiceProcessingStage) => void;
+      forceRegenerate?: boolean;
     },
   ): Promise<VoiceActionProposal> {
-    let intent: ParsedVoiceIntent = parseVoiceCommand(rawText);
+    const emitStage = context.onStageChange;
+    emitStage?.('analyzing');
 
-    // Optionales lokales Sprachmodell für Rezeptentwürfe, nur wenn tatsächlich verfügbar.
-    if (intent.kind === 'recipe_create_draft' && this.llmBackend.isAvailable()) {
-      try {
-        const enhanced = await this.llmBackend.generateRecipeDraft(rawText);
-        if (enhanced) {
-          intent = {
-            kind: 'recipe_create_draft',
-            rawText: intent.rawText,
-            draft: enhanced,
-            source: 'local-llm',
-          };
+    try {
+      let intent: ParsedVoiceIntent = parseVoiceCommand(rawText);
+
+      const activeBackend = this.getLocalLlmBackend();
+
+      // Komplexe natürliche Sprache, die der Regel-Parser nicht eindeutig zuordnen konnte → lokales LLM
+      if (
+        intent.kind === 'unknown' &&
+        rawText.trim().length > 0 &&
+        activeBackend.isAvailable() &&
+        typeof activeBackend.interpretCommand === 'function'
+      ) {
+        emitStage?.('generating');
+        try {
+          const llmIntent = await activeBackend.interpretCommand(
+            rawText,
+            context.recipes,
+            context.onStreamToken,
+          );
+          if (llmIntent) {
+            intent = llmIntent;
+          }
+        } catch {
+          // Bei LLM-Fehler bleibt die ehrliche "unknown"-Antwort bestehen.
         }
-      } catch {
-        // Deterministischer Entwurf bleibt sicher bestehen.
       }
-    }
 
-    const id = makeUuid();
-    const warnings: string[] = [];
+      // Optionales lokales Sprachmodell für kreative Rezeptentwürfe, nur wenn tatsächlich verfügbar.
+      if (
+        intent.kind === 'recipe_create_draft' &&
+        (intent.source !== 'local-llm' || context.forceRegenerate) &&
+        activeBackend.isAvailable()
+      ) {
+        emitStage?.('generating');
+        try {
+          const enhanced = await activeBackend.generateRecipeDraft(
+            rawText,
+            context.onStreamToken,
+          );
+          if (enhanced) {
+            intent = {
+              kind: 'recipe_create_draft',
+              rawText: intent.rawText,
+              draft: enhanced,
+              source: 'local-llm',
+            };
+          }
+        } catch {
+          // Deterministischer Entwurf bleibt sicher bestehen.
+        }
+      }
+
+      emitStage?.('validating');
+
+      const id = makeUuid();
+      const warnings: string[] = [];
 
     switch (intent.kind) {
       case 'pantry_add': {
@@ -304,17 +450,112 @@ export class LocalVoiceAiService {
         };
       }
 
-      case 'shopping_add':
+      case 'pantry_query': {
+        const results = this.queryPantryItems(intent.mode, intent.query, context.pantryItems);
+        const title =
+          intent.mode === 'expiring_soon'
+            ? 'Bald ablaufende Lebensmittel'
+            : `Vorrat: ${intent.query}`;
+        const summary =
+          results.length === 0
+            ? intent.mode === 'expiring_soon'
+              ? 'Aktuell sind keine Lebensmittel mit baldigem Mindesthaltbarkeitsdatum (7 Tage) im Vorrat.'
+              : `Kein Eintrag für „${intent.query}“ im Vorrat gefunden.`
+            : `${results.length} passende Einträge aus deinem lokalen Vorrat.`;
         return {
           id,
           intent,
+          title,
+          summary,
+          requiresConfirmation: false,
+          warnings,
+          matchedRecipes: [],
+          selectedRecipe: null,
+          pantryResults: results,
+        };
+      }
+
+      case 'shopping_add': {
+        const enrichedShopping = this.enrichShoppingItemsWithMatches(
+          intent.items,
+          context.pantryItems,
+          context.openShoppingItems ?? [],
+        );
+        return {
+          id,
+          intent: { ...intent, items: enrichedShopping },
           title: 'Einkaufsliste ergänzen',
-          summary: `${intent.items.length} Artikel erkannt. Sie werden nach Bestätigung in die bestehende Einkaufsliste übernommen.`,
+          summary: `${enrichedShopping.length} Artikel erkannt. Sie werden nach Bestätigung in die bestehende Einkaufsliste übernommen.`,
           requiresConfirmation: true,
           warnings,
           matchedRecipes: [],
           selectedRecipe: null,
         };
+      }
+
+      case 'shopping_missing': {
+        const openShop = context.openShoppingItems ?? [];
+        const { items, matchedRecipe, warningText, title } = this.buildMissingShoppingPreview({
+          scope: intent.scope,
+          recipeQuery: intent.recipeQuery,
+          recipes: context.recipes,
+          pantryItems: context.pantryItems,
+          openShoppingItems: openShop,
+          plannedMealsToday: context.plannedMealsToday ?? [],
+          plannedMealsTomorrow: context.plannedMealsTomorrow ?? [],
+        });
+        if (warningText) warnings.push(warningText);
+        return {
+          id,
+          intent,
+          title,
+          summary:
+            items.length === 0
+              ? 'Es fehlen keine zusätzlichen Zutaten (bereits im Vorrat oder auf der Einkaufsliste).'
+              : `${items.length} fehlende Zutaten berechnet. Übernahme erfolgt erst nach deiner Bestätigung.`,
+          requiresConfirmation: items.length > 0,
+          warnings,
+          matchedRecipes: [],
+          selectedRecipe: matchedRecipe,
+          missingShoppingItems: items,
+        };
+      }
+
+      case 'weekly_plan_suggest': {
+        const suggestions = this.buildWeeklyPlanSuggestions({
+          count: intent.count,
+          vegetarianOnly: intent.vegetarianOnly,
+          preferPantry: intent.preferPantry,
+          nextWeek: intent.nextWeek,
+          recipes: context.recipes,
+          pantryItems: context.pantryItems,
+          familyMembers: context.familyMembers ?? [],
+          familyPreferences: context.familyPreferences ?? [],
+          latestCookedAtByRecipe: context.latestCookedAtByRecipe ?? new Map(),
+        });
+        if (suggestions.length === 0) {
+          warnings.push(
+            'Keine passenden Rezepte gefunden (strikte Ausschlüsse der Familie oder Filter beachten).',
+          );
+        } else {
+          warnings.push(
+            'Vorschläge überschreiben den bestehenden Wochenplan niemals automatisch — wähle zuerst die gewünschten Tage aus.',
+          );
+        }
+        return {
+          id,
+          intent,
+          title: intent.nextWeek
+            ? 'Vorschläge für nächste Woche'
+            : 'Rezept- & Wochenplanvorschläge',
+          summary: `${suggestions.length} Vorschläge unter Berücksichtigung von Familie, Ausschlüssen, Vorrat und Kochhistorie.`,
+          requiresConfirmation: false,
+          warnings,
+          matchedRecipes: [],
+          selectedRecipe: null,
+          weeklySuggestions: suggestions,
+        };
+      }
 
       case 'timer_start':
         return {
@@ -327,6 +568,53 @@ export class LocalVoiceAiService {
           matchedRecipes: [],
           selectedRecipe: null,
         };
+
+      case 'timer_status': {
+        const timers = this.summarizeTimers(intent.query, context.activeTimers ?? []);
+        return {
+          id,
+          intent,
+          title: 'Aktive Timer',
+          summary:
+            timers.length === 0
+              ? 'Aktuell laufen keine passenden Timer.'
+              : `${timers.length} aktive Timer gefunden.`,
+          requiresConfirmation: false,
+          warnings,
+          matchedRecipes: [],
+          selectedRecipe: null,
+          timerItems: timers,
+        };
+      }
+
+      case 'timer_control': {
+        const timers = this.summarizeTimers(intent.query, context.activeTimers ?? []);
+        const actionLabel =
+          intent.action === 'pause'
+            ? 'pausieren'
+            : intent.action === 'resume'
+              ? 'fortsetzen'
+              : 'abbrechen';
+        if (timers.length === 0) {
+          warnings.push('Kein passender aktiver Timer gefunden.');
+        } else if (timers.length > 1) {
+          warnings.push('Mehrere Timer gefunden — bitte wähle eindeutig den gewünschten Timer aus.');
+        }
+        return {
+          id,
+          intent,
+          title: `Timer ${actionLabel}`,
+          summary:
+            timers.length === 1
+              ? `Soll „${timers[0].title}“ (${timers[0].remainingDisplay}) ${actionLabel}?`
+              : `Wähle den Timer aus, den du ${actionLabel} möchtest.`,
+          requiresConfirmation: timers.length > 0,
+          warnings,
+          matchedRecipes: [],
+          selectedRecipe: null,
+          timerItems: timers,
+        };
+      }
 
       case 'recipe_create_draft':
         warnings.push(intent.draft.aiGeneratedNotice);
@@ -343,25 +631,55 @@ export class LocalVoiceAiService {
 
       case 'recipe_explain': {
         const matched = matchLocalRecipes(intent.query, context.recipes);
-        const exact = matched[0]
-          ? context.recipes.find(r => r.id === matched[0].id) ?? null
-          : null;
-        if (!exact) {
+        const exact =
+          context.activeRecipe &&
+          (matched.length === 0 ||
+            /(?:schritt\s+\d+|teig|weniger\s+scharf|ersetzen|ersatz|rezept)/i.test(intent.query))
+            ? context.activeRecipe
+            : matched[0]
+              ? context.recipes.find(r => r.id === matched[0].id) ?? null
+              : null;
+        let llmExplanation: string | null = null;
+        if (activeBackend.isAvailable()) {
+          emitStage?.('generating');
+          try {
+            llmExplanation = await activeBackend.explainRecipe(
+              intent.query,
+              exact,
+              context.onStreamToken,
+            );
+          } catch {
+            llmExplanation = null;
+          }
+          emitStage?.('validating');
+        }
+        if (!exact && !llmExplanation) {
           warnings.push(
             `Für „${intent.query}“ liegt lokal kein Rezept vor. Ohne lokales Sprachmodell erfindet die App keine Zubereitung als gesicherte Tatsache.`,
+          );
+        } else if (!exact && llmExplanation) {
+          warnings.push(
+            'Unverbindliche Erklärung der lokalen KI (kein gespeichertes Familienrezept).',
           );
         }
         return {
           id,
           intent,
-          title: exact ? `Rezept: ${exact.name}` : 'Kein lokales Rezept gefunden',
+          title: exact
+            ? `Rezept: ${exact.name}`
+            : llmExplanation
+              ? `Erklärung: ${intent.query}`
+              : 'Kein lokales Rezept gefunden',
           summary: exact
             ? `${exact.ingredients.length} Zutaten · ${exact.steps.length} Schritte (aus deiner lokalen Datenbank)`
-            : `Kein lokaler Treffer für „${intent.query}“. Du kannst stattdessen einen editierbaren Entwurf anlegen.`,
+            : llmExplanation
+              ? 'Lokal generierte Kurzanleitung — auf Wunsch als editierbaren Entwurf übernehmen.'
+              : `Kein lokaler Treffer für „${intent.query}“. Du kannst stattdessen einen editierbaren Entwurf anlegen.`,
           requiresConfirmation: false,
           warnings,
           matchedRecipes: matched,
           selectedRecipe: exact,
+          llmExplanation,
         };
       }
 
@@ -450,7 +768,64 @@ export class LocalVoiceAiService {
           matchedRecipes: [],
           selectedRecipe: null,
         };
+
+      default:
+        return {
+          id,
+          intent: {
+            kind: 'unknown',
+            rawText,
+            reason: 'Der Befehl konnte nicht eindeutig verarbeitet werden.',
+          },
+          title: 'Befehl nicht erkannt',
+          summary: 'Der Befehl konnte nicht eindeutig verarbeitet werden.',
+          requiresConfirmation: false,
+          warnings: [],
+          matchedRecipes: [],
+          selectedRecipe: null,
+        };
     }
+    } finally {
+      emitStage?.('idle');
+    }
+  }
+
+  /**
+   * Speichert einen ausdrücklich vom Benutzer bestätigten Rezeptentwurf über RecipeRepository.
+   */
+  public async saveApprovedRecipeDraft(
+    draft: VoiceRecipeDraftProposal,
+    recipeRepository: RecipeRepository = new RecipeRepository(),
+  ): Promise<string> {
+    const cleanName = draft.name.trim();
+    if (!cleanName) {
+      throw new Error('Der Rezeptname darf nicht leer sein.');
+    }
+    const ingredients = draft.ingredients
+      .map(item => ({
+        name: item.name.trim(),
+        quantity:
+          item.quantity !== null && Number.isFinite(item.quantity) && item.quantity >= 0
+            ? item.quantity
+            : null,
+        unit: item.unit.trim(),
+      }))
+      .filter(item => item.name.length > 0);
+    const steps = draft.steps.map(step => step.trim()).filter(step => step.length > 0);
+
+    return recipeRepository.create({
+      name: cleanName,
+      description: draft.description.trim(),
+      category: draft.category.trim() || 'Hauptgericht',
+      default_servings:
+        Number.isFinite(draft.default_servings) && draft.default_servings > 0
+          ? Math.round(draft.default_servings)
+          : 4,
+      preparation_minutes: Math.max(0, Math.round(draft.preparation_minutes || 0)),
+      cooking_minutes: Math.max(0, Math.round(draft.cooking_minutes || 0)),
+      ingredients,
+      steps,
+    });
   }
 
   /**
@@ -525,6 +900,313 @@ export class LocalVoiceAiService {
       title: title.trim() || 'Sprach-Timer',
       durationMinutes: Math.floor(totalSeconds / 60),
       durationSeconds: totalSeconds % 60,
+    });
+  }
+
+  public async applyApprovedTimerControl(
+    timerId: string,
+    action: TimerControlAction,
+    timerService: SharedTimerService = SharedTimerService.getInstance(),
+  ): Promise<void> {
+    if (!timerId.trim()) {
+      throw new Error('Bitte wähle eindeutig einen Timer aus.');
+    }
+    if (action === 'pause') {
+      await timerService.pauseTimer(timerId);
+    } else if (action === 'resume') {
+      await timerService.resumeTimer(timerId);
+    } else {
+      await timerService.cancelTimer(timerId);
+    }
+  }
+
+  public queryPantryItems(
+    mode: PantryQueryMode,
+    query: string,
+    pantryItems: ReadonlyArray<PantryItem>,
+    now: Date = new Date(),
+  ): PantryQueryResultItem[] {
+    const startOfTodayMs = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate(),
+    ).getTime();
+    const msPerDay = 24 * 60 * 60 * 1000;
+
+    const mapped = pantryItems.map(item => {
+      let daysUntilExpiry: number | null = null;
+      let statusLabel = 'Im Vorrat';
+      if (item.best_before_date) {
+        const parsedMs = Date.parse(item.best_before_date);
+        if (Number.isFinite(parsedMs)) {
+          daysUntilExpiry = Math.floor((parsedMs - startOfTodayMs) / msPerDay);
+          if (daysUntilExpiry < 0) statusLabel = `Abgelaufen (${Math.abs(daysUntilExpiry)} T.)`;
+          else if (daysUntilExpiry === 0) statusLabel = 'Läuft heute ab';
+          else if (daysUntilExpiry <= 7) statusLabel = `Läuft in ${daysUntilExpiry} T. ab`;
+          else statusLabel = `MHD ${item.best_before_date}`;
+        }
+      }
+      const quantityDisplay =
+        item.quantity !== null ? `${item.quantity} ${item.unit}`.trim() : 'Vorhanden';
+      return {
+        id: item.id,
+        name: item.name,
+        normalized: item.normalized_name || normalizePantryName(item.name),
+        quantityDisplay,
+        bestBeforeDate: item.best_before_date,
+        daysUntilExpiry,
+        statusLabel,
+      };
+    });
+
+    if (mode === 'expiring_soon') {
+      return mapped
+        .filter(entry => entry.daysUntilExpiry !== null && entry.daysUntilExpiry <= 7)
+        .sort((a, b) => (a.daysUntilExpiry ?? 999) - (b.daysUntilExpiry ?? 999))
+        .map(({ normalized: _norm, ...rest }) => rest);
+    }
+
+    const qNorm = normalizePantryName(query);
+    if (!qNorm) return [];
+    const tokens = qNorm.split(/\s+/).filter(Boolean);
+    return mapped
+      .filter(entry => tokens.some(t => entry.normalized.includes(t) || t.includes(entry.normalized)))
+      .slice(0, 15)
+      .map(({ normalized: _norm, ...rest }) => rest);
+  }
+
+  public buildMissingShoppingPreview(options: {
+    scope: 'recipe' | 'today' | 'tomorrow';
+    recipeQuery: string;
+    recipes: ReadonlyArray<Recipe>;
+    pantryItems: ReadonlyArray<PantryItem>;
+    openShoppingItems: ReadonlyArray<ShoppingItem>;
+    plannedMealsToday: ReadonlyArray<SelectablePlannedMeal>;
+    plannedMealsTomorrow: ReadonlyArray<SelectablePlannedMeal>;
+  }): {
+    items: MissingShoppingPreviewItem[];
+    matchedRecipe: Recipe | null;
+    title: string;
+    warningText: string | null;
+  } {
+    let meals: SelectablePlannedMeal[] = [];
+    let matchedRecipe: Recipe | null = null;
+    let title = 'Fehlende Zutaten';
+    let warningText: string | null = null;
+
+    if (options.scope === 'today') {
+      meals = [...options.plannedMealsToday];
+      title = 'Fehlende Zutaten für heute';
+      if (meals.length === 0) warningText = 'Für heute sind keine offenen Mahlzeiten geplant.';
+    } else if (options.scope === 'tomorrow') {
+      meals = [...options.plannedMealsTomorrow];
+      title = 'Fehlende Zutaten für morgen';
+      if (meals.length === 0) warningText = 'Für morgen sind keine offenen Mahlzeiten geplant.';
+    } else {
+      const matches = matchLocalRecipes(options.recipeQuery, options.recipes);
+      matchedRecipe = matches[0]
+        ? options.recipes.find(r => r.id === matches[0].id) ?? null
+        : null;
+      if (!matchedRecipe) {
+        return {
+          items: [],
+          matchedRecipe: null,
+          title: `Fehlende Zutaten für „${options.recipeQuery}“`,
+          warningText: `Kein lokales Rezept passend zu „${options.recipeQuery}“ gefunden.`,
+        };
+      }
+      title = `Fehlende Zutaten: ${matchedRecipe.name}`;
+      meals = [
+        {
+          plannedItemId: `preview-${matchedRecipe.id}`,
+          planDate: new Date().toISOString().slice(0, 10),
+          slot: 'Hauptmahlzeit',
+          recipe: matchedRecipe,
+          servings: matchedRecipe.default_servings || 4,
+          status: 'planned',
+        },
+      ];
+    }
+
+    if (meals.length === 0) {
+      return { items: [], matchedRecipe, title, warningText };
+    }
+
+    const analysis = analyzePlannedMealsPantry({
+      scope: options.scope === 'today' ? 'today' : 'week',
+      meals,
+      pantryItems: options.pantryItems,
+      openShoppingItems: options.openShoppingItems,
+    });
+    const proposal = buildPantryShoppingProposal({
+      result: analysis,
+      openShoppingItems: options.openShoppingItems,
+    });
+
+    const items: MissingShoppingPreviewItem[] = proposal.items
+      .filter(i => !i.coveredByShoppingList)
+      .map(i => ({
+        name: i.name,
+        requiredDisplay: i.requiredDisplay,
+        availableDisplay: i.availableDisplay,
+        alreadyOnListDisplay: i.onShoppingListDisplay,
+        additionalQuantity: i.additionalQuantity,
+        additionalUnit: i.additionalUnit,
+        category: i.category,
+        selected: true,
+      }));
+
+    return { items, matchedRecipe, title, warningText };
+  }
+
+  public buildWeeklyPlanSuggestions(options: {
+    count: number;
+    vegetarianOnly: boolean;
+    preferPantry: boolean;
+    nextWeek: boolean;
+    recipes: ReadonlyArray<Recipe>;
+    pantryItems: ReadonlyArray<PantryItem>;
+    familyMembers: ReadonlyArray<FamilyMember>;
+    familyPreferences: ReadonlyArray<MemberRecipePreference>;
+    latestCookedAtByRecipe: ReadonlyMap<string, string>;
+    now?: Date;
+  }): WeeklyPlanSuggestionItem[] {
+    const now = options.now ?? new Date();
+    const meatKeywords = [
+      'haehnchen', 'hähnchen', 'huhn', 'rind', 'schwein', 'hack', 'wurst',
+      'schinken', 'speck', 'lachs', 'fisch', 'thunfisch', 'salami', 'pute', 'kalb', 'lamm',
+    ];
+
+    const likesByRecipe = new Map<string, number>();
+    const dislikesByRecipe = new Set<string>();
+    for (const pref of options.familyPreferences) {
+      if (pref.preference === 'dislikes') {
+        dislikesByRecipe.add(pref.recipe_id);
+      } else if (pref.preference === 'likes') {
+        likesByRecipe.set(pref.recipe_id, (likesByRecipe.get(pref.recipe_id) ?? 0) + 1);
+      }
+    }
+
+    const candidates = options.recipes
+      .filter(recipe => !recipe.archived_at)
+      // Strikte Ausschlüsse der Familie niemals vorschlagen!
+      .filter(recipe => !dislikesByRecipe.has(recipe.id))
+      .filter(recipe => {
+        if (!options.vegetarianOnly) return true;
+        const combined = normalizePantryName(
+          `${recipe.name} ${recipe.ingredients.map(i => i.name).join(' ')}`,
+        );
+        return !meatKeywords.some(k => combined.includes(normalizePantryName(k)));
+      });
+
+    const scored = candidates.map(recipe => {
+      const reasons: string[] = [];
+      let score = 50;
+
+      const likes = likesByRecipe.get(recipe.id) ?? 0;
+      if (likes > 0) {
+        score += likes * 15;
+        reasons.push(likes === 1 ? 'Familienfavorit (1)' : `Familienfavorit (${likes})`);
+      }
+
+      // Vorratsabdeckung über die bestehende analyzePlannedMealsPantry-Logik berechnen
+      const meal: SelectablePlannedMeal = {
+        plannedItemId: `sug-${recipe.id}`,
+        planDate: now.toISOString().slice(0, 10),
+        slot: 'Abendessen',
+        recipe,
+        servings: recipe.default_servings || 4,
+        status: 'planned',
+      };
+      const check = analyzePlannedMealsPantry({
+        scope: 'today',
+        meals: [meal],
+        pantryItems: options.pantryItems,
+      });
+      const total = Math.max(1, check.availableCount + check.missingCount + check.needsCheckCount);
+      const ratio = check.availableCount / total;
+      const availableRatioLabel = `${check.availableCount}/${total} Zutaten da`;
+      if (ratio >= 0.75) {
+        score += options.preferPantry ? 45 : 20;
+        reasons.push('Viel im Vorrat');
+      } else if (ratio >= 0.4) {
+        score += options.preferPantry ? 20 : 8;
+        reasons.push('Teilweise im Vorrat');
+      }
+
+      // Kochhistorie: kürzlich gekochte Gerichte abwerten (Wiederholungen vermeiden)
+      const lastCooked = options.latestCookedAtByRecipe.get(recipe.id);
+      if (lastCooked) {
+        const daysSince = Math.floor((now.getTime() - Date.parse(lastCooked)) / (24 * 60 * 60 * 1000));
+        if (Number.isFinite(daysSince) && daysSince >= 0 && daysSince < 7) {
+          score -= 35;
+          reasons.push(`Kürzlich gekocht (vor ${daysSince} T.)`);
+        } else if (Number.isFinite(daysSince) && daysSince >= 14) {
+          score += 10;
+          reasons.push('Lange nicht gekocht');
+        }
+      }
+
+      if (options.vegetarianOnly) {
+        reasons.push('Vegetarisch');
+      }
+
+      return { recipe, score, availableRatioLabel, reasons };
+    });
+
+    scored.sort((a, b) => b.score - a.score || a.recipe.name.localeCompare(b.recipe.name, 'de'));
+
+    // Startdatum: nächster Montag bei "nächste Woche", sonst ab morgen
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    if (options.nextWeek) {
+      const day = start.getDay(); // 0=So .. 6=Sa
+      const daysUntilNextMonday = day === 0 ? 1 : 8 - day;
+      start.setDate(start.getDate() + daysUntilNextMonday);
+    } else {
+      start.setDate(start.getDate() + 1);
+    }
+
+    return scored.slice(0, Math.min(7, Math.max(1, options.count))).map((entry, idx) => {
+      const target = new Date(start.getFullYear(), start.getMonth(), start.getDate() + idx);
+      const y = target.getFullYear();
+      const m = String(target.getMonth() + 1).padStart(2, '0');
+      const d = String(target.getDate()).padStart(2, '0');
+      const dateIso = `${y}-${m}-${d}`;
+      return {
+        dayOffset: idx,
+        dateIso,
+        weekdayLabel: getGermanWeekdayLabel(dateIso),
+        recipeId: entry.recipe.id,
+        recipeName: entry.recipe.name,
+        category: entry.recipe.category || 'Hauptgericht',
+        score: entry.score,
+        availableRatioLabel: entry.availableRatioLabel,
+        reasons: entry.reasons,
+        selected: true,
+      };
+    });
+  }
+
+  public summarizeTimers(
+    query: string,
+    timers: ReadonlyArray<SharedTimerRecord>,
+    nowMs = Date.now(),
+  ): TimerSummaryProposalItem[] {
+    const timerService = SharedTimerService.getInstance();
+    const active = timers.filter(t => t.state === 'running' || t.state === 'paused');
+    const qNorm = normalizePantryName(query);
+    const filtered = qNorm
+      ? active.filter(t => normalizePantryName(t.title).includes(qNorm))
+      : active;
+    return filtered.map(t => {
+      const remainingMs = timerService.computeRemainingMs(t, nowMs);
+      return {
+        id: t.id,
+        title: t.title,
+        state: t.state,
+        remainingMs,
+        remainingDisplay: formatTimerDuration(remainingMs),
+      };
     });
   }
 }

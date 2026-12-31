@@ -307,6 +307,7 @@ const props = withDefaults(
     recipes?: ReadonlyArray<Recipe>;
     weeklyRangeLabel?: string;
     formatWeeklyDayShort?: (isoDate: string) => string;
+    initialScopeDate?: string | null;
   }>(),
   {
     recipe: null,
@@ -315,6 +316,7 @@ const props = withDefaults(
     recipes: () => [],
     weeklyRangeLabel: '',
     formatWeeklyDayShort: (iso: string) => iso,
+    initialScopeDate: null,
   },
 );
 
@@ -435,9 +437,20 @@ async function initializeModalData(): Promise<void> {
         },
       );
       weeklyMeals.value = meals;
-      const plannedOnly = meals.filter(m => m.status === 'planned').map(m => m.plannedItemId);
+      const scopedPlanned = props.initialScopeDate
+        ? meals
+            .filter(
+              m =>
+                m.status === 'planned' && m.planDate === props.initialScopeDate,
+            )
+            .map(m => m.plannedItemId)
+        : meals.filter(m => m.status === 'planned').map(m => m.plannedItemId);
       selectedMealIds.value =
-        plannedOnly.length > 0 ? plannedOnly : meals.map(m => m.plannedItemId);
+        scopedPlanned.length > 0
+          ? scopedPlanned
+          : props.initialScopeDate
+            ? []
+            : meals.map(m => m.plannedItemId);
     }
 
     rebuildPreviewRows();

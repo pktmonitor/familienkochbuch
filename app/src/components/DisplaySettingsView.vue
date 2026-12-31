@@ -161,6 +161,69 @@
 
     <div class="settings-card">
       <div class="settings-intro">
+        <h2>Vorrats-Benachrichtigungen (Offline)</h2>
+        <p>
+          Informiert dich lokal auf diesem Gerät, wenn für heute oder diese Woche Zutaten fehlen. Keine doppelten Meldungen, solange sich der Fehlbestand nicht wesentlich ändert.
+        </p>
+      </div>
+
+      <div class="reminder-toggle-row">
+        <div class="reminder-toggle-copy">
+          <strong>Vorrats-Benachrichtigungen aktivieren</strong>
+          <span>Standardmäßig ausgeschaltet · rein lokal ohne Server.</span>
+        </div>
+
+        <button
+          type="button"
+          role="switch"
+          class="reminder-switch-btn"
+          :class="{ 'is-on': pantryAlertSettings.enabled }"
+          :aria-checked="pantryAlertSettings.enabled"
+          :disabled="pantryAlertBusy"
+          @click="togglePantryAlerts"
+        >
+          {{ pantryAlertSettings.enabled ? 'Aktiv' : 'Aus' }}
+        </button>
+      </div>
+
+      <div class="settings-group">
+        <h3>Bereich</h3>
+        <div class="settings-options">
+          <button
+            v-for="opt in pantryAlertScopeOptions"
+            :key="opt.value"
+            type="button"
+            class="settings-option-btn"
+            :class="{ 'is-active': pantryAlertSettings.scope === opt.value }"
+            :aria-pressed="pantryAlertSettings.scope === opt.value"
+            :disabled="pantryAlertBusy"
+            @click="updatePantryAlertScope(opt.value)"
+          >
+            <strong>{{ opt.label }}</strong>
+            <span>{{ opt.hint }}</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="reminder-time-row">
+        <label for="pantry-alert-time">Erinnerungszeit</label>
+        <input
+          id="pantry-alert-time"
+          type="time"
+          class="reminder-time-input tabular-nums"
+          :value="pantryAlertTimeValue"
+          :disabled="pantryAlertBusy"
+          @change="handlePantryAlertTimeChange"
+        />
+      </div>
+
+      <p v-if="pantryAlertStatusMessage" class="status-badge status-badge-success" role="status">
+        {{ pantryAlertStatusMessage }}
+      </p>
+    </div>
+
+    <div class="settings-card">
+      <div class="settings-intro">
         <h2>Vorratsverbrauch beim Kochen</h2>
         <p>
           Zutaten werden ausschließlich dann vom Vorrat abgebucht, wenn du ein Gericht ausdrücklich als „Gekocht“ markierst. Beim Planen oder Ansehen erfolgt kein Abzug.
@@ -330,6 +393,14 @@ import {
   type MealReminderSettings,
   type NotificationPermissionState,
 } from '../services/meal-reminder-service';
+import {
+  formatPantryAlertTime,
+  loadPantryAlertSettings,
+  parsePantryAlertTimeInput,
+  savePantryAlertSettings,
+  type PantryAlertScope,
+  type PantryAlertSettings,
+} from '../services/pantry-alert-service';
 
 const props = withDefaults(
   defineProps<{
@@ -344,6 +415,7 @@ const emit = defineEmits<{
   (e: 'open-meal-config'): void;
   (e: 'update-pantry-cooking-settings', next: PantryCookingDeductionSettings): void;
   (e: 'confirm-enable-pantry-cooking'): void;
+  (e: 'pantry-alerts-changed', next: PantryAlertSettings): void;
 }>();
 
 const settings = ref<DisplaySettings>(loadDisplaySettings());
@@ -358,6 +430,18 @@ const reminderStatusMessage = ref<string | null>(null);
 const reminderTimeValue = computed(() =>
   formatMealReminderTime(reminderSettings.value),
 );
+
+const pantryAlertSettings = ref<PantryAlertSettings>(loadPantryAlertSettings());
+const pantryAlertBusy = ref(false);
+const pantryAlertStatusMessage = ref<string | null>(null);
+const pantryAlertTimeValue = computed(() =>
+  formatPantryAlertTime(pantryAlertSettings.value),
+);
+const pantryAlertScopeOptions: Array<{ value: PantryAlertScope; label: string; hint: string }> = [
+  { value: 'today', label: 'Nur heute', hint: 'Heutige Mahlzeiten prüfen' },
+  { value: 'week', label: 'Nur Woche', hint: 'Wochenplan gesamt prüfen' },
+  { value: 'both', label: 'Beide Bereiche', hint: 'Heute & Woche kombiniert' },
+];
 
 const themeOptions: Array<{ value: ThemeSetting; label: string; hint: string }> = [
   { value: 'warm', label: 'Warmes Kochbuch', hint: 'Helles Creme mit Salbeigrün' },
@@ -433,6 +517,58 @@ async function toggleReminders(): Promise<void> {
   await applyAndSyncReminders({
     ...reminderSettings.value,
     enabled: !reminderSettings.value.enabled,
+  });
+}
+
+async function applyPantryAlertSettings(next: PantryAlertSettings): Promise<void> {
+  pantryAlertBusy.value = true;
+  pantryAlertStatusMessage.value = null;
+  try {
+    pantryAlertSettings.value = savePantryAlertSettings(next);
+    if (next.enabled && reminderPermission.value === 'prompt') {
+      reminderPermission.value = await requestMealReminderPermission();
+    } else {
+      reminderPermission.value = await checkMealReminderPermission();
+    }
+    emit('pantry-alerts-changed', pantryAlertSettings.value);
+    if (!pantryAlertSettings.value.enabled) {
+      pantryAlertStatusMessage.value = 'Vorrats-Benachrichtigungen deaktiviert.';
+    } else if (reminderPermission.value === 'unsupported') {
+      pantryAlertStatusMessage.value =
+        `Einstellung gespeichert (${formatPantryAlertTime(pantryAlertSettings.value)} Uhr) – Benachrichtigungen werden auf Android geplant.`;
+    } else if (reminderPermission.value === 'denied') {
+      pantryAlertStatusMessage.value =
+        'Einstellung gespeichert, aber Android-Benachrichtigungen sind noch blockiert.';
+    } else {
+      pantryAlertStatusMessage.value =
+        `Aktiv für ${formatPantryAlertTime(pantryAlertSettings.value)} Uhr.`;
+    }
+  } finally {
+    pantryAlertBusy.value = false;
+  }
+}
+
+async function togglePantryAlerts(): Promise<void> {
+  await applyPantryAlertSettings({
+    ...pantryAlertSettings.value,
+    enabled: !pantryAlertSettings.value.enabled,
+  });
+}
+
+async function updatePantryAlertScope(scope: PantryAlertScope): Promise<void> {
+  await applyPantryAlertSettings({
+    ...pantryAlertSettings.value,
+    scope,
+  });
+}
+
+async function handlePantryAlertTimeChange(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const parsed = parsePantryAlertTimeInput(input.value, pantryAlertSettings.value);
+  await applyPantryAlertSettings({
+    ...pantryAlertSettings.value,
+    hour: parsed.hour,
+    minute: parsed.minute,
   });
 }
 

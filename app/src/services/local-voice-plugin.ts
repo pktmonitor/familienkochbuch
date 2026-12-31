@@ -1,7 +1,10 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import type {
   LocalListeningStateEvent,
+  LocalTtsStateEvent,
   LocalVoiceCapabilities,
+  OfflineTtsSpeakResult,
+  OfflineTtsStatus,
   OnDeviceListenResult,
 } from './local-voice-types';
 
@@ -11,9 +14,16 @@ interface LocalVoiceAiNativePlugin {
   startOnDeviceListening(options: { locale: string }): Promise<OnDeviceListenResult>;
   stopListening(): Promise<void>;
   cancelListening(): Promise<void>;
+  getOfflineTtsStatus(): Promise<OfflineTtsStatus>;
+  speakOffline(options: { text: string; locale: string }): Promise<OfflineTtsSpeakResult>;
+  stopSpeaking(): Promise<void>;
   addListener(
     eventName: 'listeningState',
     listenerFunc: (event: LocalListeningStateEvent) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'ttsState',
+    listenerFunc: (event: LocalTtsStateEvent) => void,
   ): Promise<PluginListenerHandle>;
 }
 
@@ -29,12 +39,16 @@ export function createWebFallbackCapabilities(): LocalVoiceCapabilities {
     sdkInt: 0,
     supportsOnDeviceSpeechApi: false,
     onDeviceSpeechAvailable: false,
+    germanOfflinePackStatus: 'missing',
     cloudFallbackForbidden: true,
     microphonePermission: 'unavailable',
     whisperCppBundled: false,
     whisperCppModelInstalled: false,
     liteRtLmBundled: false,
     liteRtLmModelInstalled: false,
+    offlineTtsAvailable: false,
+    offlineTtsVoiceName: '',
+    offlineTtsVoiceLocale: '',
     totalRamMb: 0,
     freeStorageMb: 0,
     cpuCores:
@@ -108,12 +122,84 @@ export async function cancelLocalListening(): Promise<void> {
   await NativeLocalVoiceAi.cancelListening().catch(() => {});
 }
 
+export async function getOfflineTtsStatus(): Promise<OfflineTtsStatus> {
+  if (!hasNativeLocalVoiceAi()) {
+    return {
+      available: false,
+      offlineVoicesCount: 0,
+      voiceName: '',
+      voiceLocale: '',
+      cloudVoicesBlocked: true,
+      reason:
+        'In der Web-Vorschau wird keine Browser-Sprachsynthese verwendet (keine nachweisliche Offline-Stimme).',
+    };
+  }
+  try {
+    return await NativeLocalVoiceAi.getOfflineTtsStatus();
+  } catch {
+    return {
+      available: false,
+      offlineVoicesCount: 0,
+      voiceName: '',
+      voiceLocale: '',
+      cloudVoicesBlocked: true,
+      reason: 'Der Status der lokalen Sprachausgabe konnte nicht geprüft werden.',
+    };
+  }
+}
+
+/**
+ * Liest Text ausschließlich über eine nachweislich lokal installierte Android-Offline-Stimme vor.
+ * Nutzt niemals speechSynthesis im Web oder Online-Stimmen unter Android.
+ */
+export async function speakLocalOffline(
+  text: string,
+  locale = 'de-DE',
+): Promise<OfflineTtsSpeakResult> {
+  const clean = text.trim();
+  if (!clean) {
+    return {
+      ok: false,
+      errorCode: 'EMPTY_TEXT',
+      errorMessage: 'Kein Text zum Vorlesen vorhanden.',
+    };
+  }
+  if (!hasNativeLocalVoiceAi()) {
+    return {
+      ok: false,
+      errorCode: 'OFFLINE_TTS_UNAVAILABLE',
+      errorMessage:
+        'Offline-Sprachausgabe ist nur in der Android-App mit lokal installierter deutscher Stimme verfügbar.',
+    };
+  }
+  return NativeLocalVoiceAi.speakOffline({
+    text: clean,
+    locale: locale.trim() || 'de-DE',
+  });
+}
+
+export async function stopLocalSpeaking(): Promise<void> {
+  if (!hasNativeLocalVoiceAi()) return;
+  await NativeLocalVoiceAi.stopSpeaking().catch(() => {});
+}
+
 export async function addLocalListeningStateListener(
   callback: (event: LocalListeningStateEvent) => void,
 ): Promise<PluginListenerHandle | null> {
   if (!hasNativeLocalVoiceAi()) return null;
   try {
     return await NativeLocalVoiceAi.addListener('listeningState', callback);
+  } catch {
+    return null;
+  }
+}
+
+export async function addLocalTtsStateListener(
+  callback: (event: LocalTtsStateEvent) => void,
+): Promise<PluginListenerHandle | null> {
+  if (!hasNativeLocalVoiceAi()) return null;
+  try {
+    return await NativeLocalVoiceAi.addListener('ttsState', callback);
   } catch {
     return null;
   }

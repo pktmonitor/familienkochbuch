@@ -77,6 +77,30 @@ public class MealReminderPlugin extends Plugin {
         call.resolve(result);
     }
 
+    @PluginMethod
+    public void syncPantryAlerts(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        JSArray alerts = call.getArray("reminders", new JSArray());
+
+        int scheduledCount = MealReminderScheduler.syncPantryAlerts(
+            getContext(),
+            enabled,
+            alerts
+        );
+
+        JSObject result = new JSObject();
+        result.put("scheduledCount", scheduledCount);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void cancelPantryAlerts(PluginCall call) {
+        MealReminderScheduler.cancelPantryAlerts(getContext());
+        JSObject result = new JSObject();
+        result.put("scheduledCount", 0);
+        call.resolve(result);
+    }
+
     private JSObject buildPermissionStatus() {
         String state;
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {

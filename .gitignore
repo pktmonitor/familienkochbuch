@@ -49,3 +49,15 @@ app/android/app/build/
 /recipe-photo-service.spec.ts
 /recipe-repository.ts
 /recipe-repository.spec.ts
+
+# Lokale KI-Modelle & temporäre Download-Dateien
+*.litertlm
+*.gguf
+*.tflite
+*.task
+*.onnx
+*.part
+
+# Interne Workspace-Metadaten
+.aistudio/
+

@@ -156,3 +156,10 @@ Der erste technische Prototyp soll nur:
 7. das Netzwerk-/Manifest-Prüfverfahren demonstrieren.
 
 Erst nach erfolgreichem Prototyp werden endgültige Paketversionen und Datenbank-Plugin festgelegt.
+
+## 10. Intelligente Vorratsprüfung (Heute & Woche)
+
+- **Berechnungsschicht (`app/src/services/pantry-check-service.ts`)**: Reine, lokal laufende TypeScript-Logik ohne SQL in UI-Komponenten. Verwendet `extractWeeklyPlanMeals`, `resolveUnitSpec`, `combineQuantities`, `suggestShoppingCategory`, `scaleIngredientQuantity`, `normalizePantryName` und `normalizeShoppingItemName`.
+- **UI-Schicht (`PantryCheckBanner.vue`, `PantryCheckDetailsModal.vue`)**: Eingebettet in `TodayView.vue` und `WeeklyPlanView.vue` (inkl. Statuspunkten je Tag im Wochenstreifen). `App.vue` lädt die benötigten Wochenrezepte inklusive Zutaten über `repository.getById` nach, aktualisiert bei Vorrats-, Einkaufs-, Plan-, Koch-, Sync- und Restore-Ereignissen und bindet die Aktionen A (Bestand ersetzen), B (Zugang addieren), C (Fehlmenge ohne Duplikat auf Einkaufsliste), D (`pantry_link_mode = 'none'`) sowie die regelbasierte Alternativsuche (`suggestAlternativeRecipes`).
+- **Lokale Benachrichtigungen (`pantry-alert-service.ts`, `MealReminderPlugin.java`, `MealReminderScheduler.java`)**: Separate Alarm-Keys (`scheduled_pantry_alerts_v1`) und Notification-ID-Offset, damit bestehende Essensplan-Erinnerungen unberührt bleiben; änderungsbasierte Deduplizierung in `localStorage`.
+

@@ -279,4 +279,12 @@ Seit Migration v12 und v13 umfasst die lokale Datenbank neben den Fach-Tabellen 
 
 Schemaänderungen erfolgen ausschließlich über fortlaufende versionierte Migrationen (`schema_migrations`, aktuell Version `20`).
 
+## 14. Intelligente Vorratsprüfung (keine neue Migration erforderlich)
+
+Die intelligente Vorratsprüfung nutzt ausschließlich vorhandene Schema-v20-Tabellen und -Spalten:
+- `recipe_ingredients.pantry_item_id` & `recipe_ingredients.pantry_link_mode` (`'auto' | 'linked' | 'none'`): Speichert dauerhafte manuelle Zuordnungen und Ausschlüsse („Zutat nicht verwalten“); bereits über `SyncTrackingService` im lokalen WLAN synchronisiert und in verschlüsselten `.kochbuch`-Backups enthalten.
+- `pantry_items`, `storage_locations`, `shopping_items`, `weekly_plans`, `planned_items`, `meal_types`, `meal_slots`, `meal_day_skips`: Unveränderte maßgebliche Datenquellen. Die Prüfergebnisse werden je Gerät lokal im Arbeitsspeicher berechnet und nicht zyklisch synchronisiert.
+- Gerätebezogene Benachrichtigungseinstellungen und Deduplizierungssignaturen liegen rein lokal in `localStorage` (`familienkochbuch.pantry-alerts.v1`, `familienkochbuch.pantry-alerts.dedup.v1`).
+
+
 

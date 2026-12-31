@@ -891,6 +891,10 @@ const props = defineProps<{
   cleanupDetachedPhoto: (mediaId: string | null) => Promise<void>;
 }>();
 
+const emit = defineEmits<{
+  (e: 'changed'): void;
+}>();
+
 const pantryRepository = new PantryRepository();
 
 const loading = ref(true);
@@ -1213,6 +1217,7 @@ async function onSingleUnassignedLocationSelect(
     const label = getLocationPathLabel(targetLocationId) || 'Lagerort';
     statusMessage.value = `Artikel wurde „${label}“ zugeordnet.`;
     await refreshData();
+    emit('changed');
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : String(err);
     select.value = '';
@@ -1245,6 +1250,7 @@ async function assignSelectedUnassignedLocation(): Promise<void> {
         ? `1 Vorrat wurde „${label}“ zugeordnet.`
         : `${count} Vorräte wurden „${label}“ zugeordnet.`;
     await refreshData();
+    emit('changed');
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : String(err);
   } finally {
@@ -1442,6 +1448,7 @@ async function saveItem(): Promise<void> {
     stagedItemPhoto.value = undefined;
     showItemModal.value = false;
     await refreshData();
+    emit('changed');
   } catch (err) {
     modalError.value = err instanceof Error ? err.message : String(err);
   } finally {
@@ -1466,6 +1473,7 @@ async function confirmDeleteItem(): Promise<void> {
     itemToDelete.value = null;
     statusMessage.value = `Vorrat „${target.name}“ wurde gelöscht.`;
     await refreshData();
+    emit('changed');
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : String(err);
   } finally {

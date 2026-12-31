@@ -74,14 +74,19 @@
         <strong class="tabular-nums">{{ day.plan_date.slice(8, 10) }}</strong>
         <span
           class="weekly-day-status-dot"
-          :class="{
-            'is-planned': hasPlannedWeeklyDay(day),
-            'is-cooked': !hasPlannedWeeklyDay(day) && hasCookedWeeklyDay(day)
-          }"
+          :class="dayStripDotClass(day)"
+          :title="dayStripDotTitle(day)"
           aria-hidden="true"
         ></span>
       </button>
     </nav>
+
+    <PantryCheckBanner
+      v-if="!weeklyLoading && weeklyPlan && weeklyPantryCheck && weeklyPantryCheck.overallStatus !== 'no-meals'"
+      :result="weeklyPantryCheck"
+      @open-details="emit('open-weekly-pantry-details')"
+      @open-shopping="emit('open-weekly-pantry-shopping')"
+    />
 
     <div
       v-if="!weeklyLoading && weeklyPlan"
@@ -1388,6 +1393,8 @@ import type {
   WeekPlanConflict,
   WeekTemplate,
 } from '../services/weekly-template-repository';
+import PantryCheckBanner from './PantryCheckBanner.vue';
+import type { PantryCheckResult } from '../services/pantry-check-service';
 
 export interface WeeklyViewShuffleSession {
   proposals: FlexibleShuffleProposal<Recipe>[];
@@ -1472,7 +1479,40 @@ const props = defineProps<{
   getWeeklyShuffleSlotRecipe: (proposal: FlexibleShuffleProposal<Recipe>, mealSlotId: string) => Recipe | null;
   getWeeklyShuffleUnavailableMessage: (reason?: ShuffleUnavailableReason) => string;
   hasWeeklyShuffleCandidates: (proposal: FlexibleShuffleProposal<Recipe>) => boolean;
+  weeklyPantryCheck?: PantryCheckResult | null;
+  weeklyPantryDayStatuses?: Record<string, { overallStatus: string; missingCount: number; needsCheckCount: number; plannedMealCount: number }> | null;
 }>();
+
+function dayStripDotClass(day: WeeklyPlanDay): Record<string, boolean> {
+  const status = props.weeklyPantryDayStatuses?.[day.plan_date]?.overallStatus;
+  if (status === 'missing') {
+    return { 'is-pantry-missing': true };
+  }
+  if (status === 'needs-check') {
+    return { 'is-pantry-warning': true };
+  }
+  if (status === 'all-available') {
+    return { 'is-pantry-ok': true };
+  }
+  return {
+    'is-planned': props.hasPlannedWeeklyDay(day),
+    'is-cooked': !props.hasPlannedWeeklyDay(day) && props.hasCookedWeeklyDay(day),
+  };
+}
+
+function dayStripDotTitle(day: WeeklyPlanDay): string {
+  const entry = props.weeklyPantryDayStatuses?.[day.plan_date];
+  if (!entry || entry.overallStatus === 'no-meals') return '';
+  if (entry.overallStatus === 'missing') {
+    return entry.missingCount === 1 ? '1 Zutat fehlt' : `${entry.missingCount} Zutaten fehlen`;
+  }
+  if (entry.overallStatus === 'needs-check') {
+    return entry.needsCheckCount === 1
+      ? '1 Zutat noch prüfen'
+      : `${entry.needsCheckCount} Zutaten noch prüfen`;
+  }
+  return 'Alle Zutaten vorhanden';
+}
 
 const emit = defineEmits<{
   (e: 'touch-start', event: TouchEvent): void;
@@ -1519,6 +1559,8 @@ const emit = defineEmits<{
   (e: 'clear-apply-preview'): void;
   (e: 'confirm-apply-preview', strategy: WeekConflictStrategy): void;
   (e: 'create-shopping-list'): void;
+  (e: 'open-weekly-pantry-details'): void;
+  (e: 'open-weekly-pantry-shopping'): void;
 }>();
 
 const newTemplateName = ref('');
@@ -1799,6 +1841,18 @@ function conflictLabelFor(conflict: WeekPlanConflict): string {
 
 .weekly-day-status-dot.is-cooked {
   background: var(--color-accent);
+}
+
+.weekly-day-status-dot.is-pantry-missing {
+  background: var(--color-danger);
+}
+
+.weekly-day-status-dot.is-pantry-warning {
+  background: var(--color-warning);
+}
+
+.weekly-day-status-dot.is-pantry-ok {
+  background: var(--color-success);
 }
 
 .weekly-shuffle-entry {

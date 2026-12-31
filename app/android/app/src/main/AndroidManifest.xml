@@ -78,6 +78,14 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Local cooking and family meal timer" />
         </service>
+
+        <!-- Optional native libraries for LiteRT-LM GPU backend (falls back to CPU when absent) -->
+        <uses-native-library
+            android:name="libvndksupport.so"
+            android:required="false" />
+        <uses-native-library
+            android:name="libOpenCL.so"
+            android:required="false" />
     </application>
 
     <!-- Features -->
@@ -85,10 +93,13 @@
         android:name="android.hardware.camera.any"
         android:required="false" />
 
-    <!-- Package visibility for Android 11+ (API 30+) on-device speech recognition -->
+    <!-- Package visibility for Android 11+ (API 30+) on-device speech recognition & local TTS -->
     <queries>
         <intent>
             <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
     </queries>
 

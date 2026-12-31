@@ -19,6 +19,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ScreenWakePlugin.class);
         registerPlugin(ProductScannerPlugin.class);
         registerPlugin(LocalVoiceAiPlugin.class);
+        registerPlugin(LocalLlmPlugin.class);
         super.onCreate(savedInstanceState);
         applyImmersiveMode();
     }

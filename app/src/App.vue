@@ -263,6 +263,7 @@
         :recipe-name-for-id="recipeNameForId"
         :get-today-displayed-plan-item="getTodayDisplayedPlanItem"
         :timer-refresh-token="timerRefreshToken"
+        :pantry-check="todayPantryCheck"
         @open-weekly="openWeeklyPlanView"
         @open-meal-config="openMealConfigModal"
         @open-timers="openTimersView()"
@@ -271,6 +272,8 @@
         @mark-cooked="markWeeklyPlanItemCooked"
         @undo-cooked="undoWeeklyPlanItemCooked"
         @restore-skipped-meal="restoreSkippedMealToday"
+        @open-pantry-details="openTodayPantryDetails"
+        @open-pantry-shopping="openPantryShoppingProposal('today')"
       />
 
       <!-- Wochenplanung -->
@@ -288,6 +291,8 @@
         :weekly-window-offset="weeklyWindowOffset"
         :visible-weekly-days="visibleWeeklyDays"
         :selected-weekly-day="selectedWeeklyDay"
+        :weekly-pantry-check="weeklyPantryCheck"
+        :weekly-pantry-day-statuses="weeklyPantryDayStatuses"
         :today-weekly-day="todayWeeklyDay"
         :is-current-weekly-week="isCurrentWeeklyWeek"
         :has-shuffleable-weekly-days="hasShuffleableWeeklyDays"
@@ -382,6 +387,8 @@
         @clear-apply-preview="clearWeeklyApplyPreview"
         @confirm-apply-preview="confirmWeeklyApplyPreview"
         @create-shopping-list="openWeeklyShoppingPreview"
+        @open-weekly-pantry-details="openWeeklyPantryDetails"
+        @open-weekly-pantry-shopping="openPantryShoppingProposal('week')"
       />
 
       <!-- Kochhistorie: Monat -> Woche -> Tag & Statistiken -->
@@ -516,6 +523,7 @@
         :select-photo="selectSharedPhoto"
         :load-photo-as-data-url="loadSharedPhotoDataUrl"
         :cleanup-detached-photo="cleanupDetachedPhoto"
+        @changed="loadPantryCatalog"
       />
 
       <!-- Gemeinsame Einkaufsliste -->
@@ -526,7 +534,7 @@
         :select-photo="selectSharedPhoto"
         :load-photo-as-data-url="loadSharedPhotoDataUrl"
         :cleanup-detached-photo="cleanupDetachedPhoto"
-        @changed="refreshShoppingCount"
+        @changed="handleShoppingViewChanged"
         @open-recipe="openRecipeById"
       />
 
@@ -572,6 +580,7 @@
         @open-meal-config="openMealConfigModal"
         @update-pantry-cooking-settings="updatePantryCookingSettings"
         @confirm-enable-pantry-cooking="confirmEnablePantryCooking"
+        @pantry-alerts-changed="handlePantryAlertsChanged"
       />
 
       <!-- Optionale lokale Sprachsteuerung & lokale KI -->
@@ -804,8 +813,43 @@
       :recipes="recipes"
       :weekly-range-label="weeklyRangeLabel"
       :format-weekly-day-short="formatWeeklyDayShort"
+      :initial-scope-date="shoppingPreviewContext?.initialScopeDate ?? null"
       @close="closeShoppingPreview"
       @applied="handleShoppingPreviewApplied"
+    />
+
+    <PantryCheckDetailsModal
+      :visible="pantryCheckDetailsScope !== null"
+      :result="activePantryCheckDetailsResult"
+      :context-label="activePantryCheckContextLabel"
+      :pantry-items="pantryCatalog"
+      :last-sync-at="syncStatus.lastSyncAt"
+      :alternative-suggestions="pantryCheckAlternativeSuggestions"
+      :can-replace-meal="Boolean(pantryCheckAlternativeTarget)"
+      :busy="pantryCheckActionBusy"
+      :feedback-message="pantryCheckFeedbackMessage"
+      :feedback-error="pantryCheckFeedbackError"
+      @close="closePantryCheckDetails"
+      @open-shopping-list="handlePantryDetailsOpenShoppingList"
+      @add-missing-to-shopping="handlePantryDetailsAddMissing"
+      @add-single-to-shopping="handlePantryCheckAddSingleToShopping"
+      @mutate-stock="handlePantryCheckMutateStock"
+      @set-ingredient-link-mode="handlePantryCheckSetLinkMode"
+      @replace-planned-meal="handlePantryCheckReplacePlannedMeal"
+    />
+
+    <PantryShoppingProposalModal
+      :visible="pantryShoppingProposalScope !== null"
+      :scope="pantryShoppingProposalScope ?? 'today'"
+      :result="activePantryShoppingProposalResult"
+      :open-shopping-items="openShoppingItems"
+      :busy="pantryShoppingProposalBusy"
+      :confirmed-message="pantryShoppingProposalConfirmedMessage"
+      :error-message="pantryShoppingProposalError"
+      @close="closePantryShoppingProposal"
+      @update:scope="handlePantryShoppingProposalScopeChange"
+      @apply="handlePantryShoppingProposalApply"
+      @open-shopping-list="handlePantryShoppingProposalOpenList"
     />
 
     <MealConfigModal
@@ -857,14 +901,17 @@
       :recipes="recipes"
       :pantry-items="pantryCatalog"
       :cooking-mode-active="Boolean(cookingModeOpen && activeCookingSession)"
+      :active-recipe="cookingModeRecipe || selectedRecipe"
       @close="showVoiceAssistantModal = false"
       @pantry-updated="handleVoicePantryUpdated"
       @shopping-updated="handleVoiceShoppingUpdated"
       @timer-started="handleVoiceTimerStarted"
       @open-recipe-draft="openRecipeDraftFromVoice"
+      @recipe-saved="handleVoiceRecipeSaved"
       @open-recipe-detail="openRecipeDetailFromVoice"
       @start-cooking="startCookingModeForRecipe"
       @cooking-step-command="handleCookingVoiceStepCommand"
+      @apply-weekly-suggestions="applyWeeklySuggestionsFromVoice"
     />
 
     <BottomNavigation
@@ -970,6 +1017,8 @@ import CookConfirmationModal, { type CookConfirmPayload } from './components/Coo
 import PantryView from './components/PantryView.vue';
 import ShoppingListView from './components/ShoppingListView.vue';
 import ShoppingPreviewModal from './components/ShoppingPreviewModal.vue';
+import PantryCheckDetailsModal from './components/PantryCheckDetailsModal.vue';
+import PantryShoppingProposalModal from './components/PantryShoppingProposalModal.vue';
 import MoreHubView, { type MoreTargetView } from './components/MoreHubView.vue';
 import BackupRestoreView from './components/BackupRestoreView.vue';
 import DisplaySettingsView from './components/DisplaySettingsView.vue';
@@ -983,6 +1032,7 @@ import {
   DEFAULT_LOCAL_VOICE_SETTINGS,
   type LocalVoiceSettings,
   type VoiceRecipeDraftProposal,
+  type WeeklyPlanSuggestionItem,
 } from './services/local-voice-types';
 import {
   CookingModeService,
@@ -1003,6 +1053,26 @@ import {
   type StorageLocation,
 } from './services/pantry-repository';
 import { ShoppingRepository } from './services/shopping-repository';
+import type { ShoppingItem } from './services/shopping-types';
+import {
+  buildSingleIngredientShoppingAddition,
+  computePantryStockMutation,
+  evaluateWeeklyPlanDayStatuses,
+  evaluateWeeklyPlanPantry,
+  proposalItemsToApprovedAdditions,
+  suggestAlternativeRecipes,
+  type AlternativeRecipeSuggestion,
+  type PantryCheckItem,
+  type PantryCheckResult,
+  type PantryCheckScope,
+  type PantryDayStatus,
+  type PantryShoppingProposalItem,
+  type PantryStockMutationMode,
+} from './services/pantry-check-service';
+import {
+  syncPantryAlerts,
+  type PantryAlertSettings,
+} from './services/pantry-alert-service';
 import { SharedTimerService } from './services/shared-timer-service';
 import type { SharedTimerRecord } from './services/sync-types';
 import {
@@ -1044,6 +1114,8 @@ export default defineComponent({
     PantryView,
     ShoppingListView,
     ShoppingPreviewModal,
+    PantryCheckDetailsModal,
+    PantryShoppingProposalModal,
     MoreHubView,
     TimersView,
     BackupRestoreView,
@@ -1172,6 +1244,14 @@ export default defineComponent({
     >({});
     const shoppingRepository = new ShoppingRepository();
     const openShoppingCount = ref(0);
+    const openShoppingItems = ref<ShoppingItem[]>([]);
+    const hydratedWeeklyRecipes = ref<Recipe[]>([]);
+    const pantryCheckDetailsScope = ref<'today' | 'week' | null>(null);
+    const pantryShoppingProposalScope = ref<PantryCheckScope | null>(null);
+    const pantryShoppingProposalBusy = ref(false);
+    const pantryShoppingProposalConfirmedMessage = ref<string | null>(null);
+    const pantryShoppingProposalError = ref<string | null>(null);
+    let hydratedWeeklyRecipesLoadSeq = 0;
     const localVoiceService = LocalVoiceAiService.getInstance();
     const voiceSettings = ref<LocalVoiceSettings>({ ...DEFAULT_LOCAL_VOICE_SETTINGS });
     const showVoiceAssistantModal = ref(false);
@@ -1179,6 +1259,7 @@ export default defineComponent({
       mode: 'recipe' | 'weekly';
       recipe: Recipe | null;
       initialServings: number;
+      initialScopeDate?: string | null;
     } | null>(null);
     const syncEngine = SyncEngineService.getInstance();
     const syncTracking = SyncTrackingService.getInstance();
@@ -2958,6 +3039,10 @@ export default defineComponent({
         archivedRecipes.value = loadedArchivedRecipes;
         recipeIngredientIndex.value = ingredientRows;
 
+        if (weeklyPlan.value) {
+          void loadHydratedWeeklyRecipes(weeklyPlan.value);
+        }
+
         void refreshAllLatestCookedDates();
 
         // Fotos archivierter Rezepte bleiben für ältere Wochenpläne verfügbar.
@@ -4308,7 +4393,10 @@ export default defineComponent({
 
     const refreshShoppingCount = async (): Promise<void> => {
       try {
-        openShoppingCount.value = await shoppingRepository.getOpenCount();
+        const items = await shoppingRepository.listItems({ includeArchived: false });
+        const openItems = items.filter(item => item.status === 'open');
+        openShoppingItems.value = openItems;
+        openShoppingCount.value = openItems.length;
       } catch {
         // DB evtl. noch nicht bereit
       }
@@ -4328,6 +4416,7 @@ export default defineComponent({
         mode: 'recipe',
         recipe,
         initialServings: effectiveTargetServings.value || recipe.default_servings || 4,
+        initialScopeDate: null,
       };
     };
 
@@ -4336,6 +4425,16 @@ export default defineComponent({
         mode: 'weekly',
         recipe: null,
         initialServings: 4,
+        initialScopeDate: null,
+      };
+    };
+
+    const openTodayShoppingPreview = (): void => {
+      shoppingPreviewContext.value = {
+        mode: 'weekly',
+        recipe: null,
+        initialServings: 4,
+        initialScopeDate: getCurrentLocalDateIso(),
       };
     };
 
@@ -4445,6 +4544,7 @@ export default defineComponent({
 
     const loadVoiceSettings = async (): Promise<void> => {
       voiceSettings.value = await localVoiceService.loadSettings();
+      void localVoiceService.bootstrapLocalLlm().catch(() => {});
     };
 
     const saveVoiceSettings = async (next: LocalVoiceSettings): Promise<void> => {
@@ -4474,6 +4574,65 @@ export default defineComponent({
     const handleVoiceTimerStarted = (): void => {
       timerRefreshToken.value += 1;
       void refreshTimerSummary();
+    };
+
+    const applyWeeklySuggestionsFromVoice = async (
+      suggestions: WeeklyPlanSuggestionItem[],
+    ): Promise<void> => {
+      showVoiceAssistantModal.value = false;
+      if (suggestions.length === 0) return;
+
+      let addedCount = 0;
+      let skippedCount = 0;
+      let firstDateIso = suggestions[0].dateIso;
+
+      try {
+        for (const item of suggestions) {
+          const d = parseLocalIsoDate(item.dateIso);
+          d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+          const mondayIso = formatLocalIsoDate(d);
+          const planId = await weeklyRepository.getOrCreateWeek(mondayIso);
+          const plan = await weeklyRepository.getWeek(mondayIso);
+          const day = plan?.days.find(entry => entry.plan_date === item.dateIso);
+          const hasMainMeal = Boolean(
+            day?.planned_items.some(
+              planned => planned.slot === 'main' && planned.status === 'planned',
+            ),
+          );
+          if (hasMainMeal) {
+            skippedCount += 1;
+            continue;
+          }
+          const recipe = recipes.value.find(r => r.id === item.recipeId);
+          await weeklyRepository.savePlannedItem(
+            planId,
+            item.dateIso,
+            'main',
+            item.recipeId,
+            recipe?.default_servings || 4,
+          );
+          addedCount += 1;
+        }
+
+        const firstDate = parseLocalIsoDate(firstDateIso);
+        firstDate.setDate(firstDate.getDate() - ((firstDate.getDay() + 6) % 7));
+        weeklyWeekStartDate.value = formatLocalIsoDate(firstDate);
+        currentView.value = 'weekly';
+        await loadWeeklyPlan(firstDateIso);
+
+        if (skippedCount > 0) {
+          weeklySuccess.value =
+            `${addedCount} Vorschlag/Vorschläge eingeplant. ` +
+            `${skippedCount} Tag(e) wurden nicht überschrieben, da bereits ein Hauptgericht geplant war.`;
+        } else {
+          weeklySuccess.value = `${addedCount} Vorschlag/Vorschläge im Wochenplan übernommen.`;
+        }
+      } catch (err) {
+        currentView.value = 'weekly';
+        weeklyError.value =
+          'Vorschläge konnten nicht eingeplant werden: ' +
+          (err instanceof Error ? err.message : String(err));
+      }
     };
 
     const openRecipeDraftFromVoice = (draft: VoiceRecipeDraftProposal): void => {
@@ -4506,6 +4665,12 @@ export default defineComponent({
     };
 
     const openRecipeDetailFromVoice = (recipeId: string): void => {
+      showVoiceAssistantModal.value = false;
+      void openRecipeById(recipeId);
+    };
+
+    const handleVoiceRecipeSaved = async (recipeId: string): Promise<void> => {
+      await loadRecipes();
       showVoiceAssistantModal.value = false;
       void openRecipeById(recipeId);
     };
@@ -5402,6 +5567,48 @@ export default defineComponent({
       await toggleMealDaySkip(getCurrentLocalDateIso(), mealTypeId, false);
     };
 
+    const loadHydratedWeeklyRecipes = async (
+      plan: WeeklyPlan | null,
+    ): Promise<void> => {
+      const seq = ++hydratedWeeklyRecipesLoadSeq;
+      if (!plan) {
+        hydratedWeeklyRecipes.value = [];
+        return;
+      }
+
+      const uniqueIds = new Set<string>();
+      for (const day of plan.days) {
+        for (const item of day.planned_items) {
+          if (item.recipe_id) {
+            uniqueIds.add(item.recipe_id);
+          }
+        }
+      }
+
+      if (uniqueIds.size === 0) {
+        hydratedWeeklyRecipes.value = [];
+        return;
+      }
+
+      try {
+        const loaded = await Promise.all(
+          Array.from(uniqueIds).map(id =>
+            repository.getById(id).catch(() => null),
+          ),
+        );
+        if (seq !== hydratedWeeklyRecipesLoadSeq) {
+          return;
+        }
+        hydratedWeeklyRecipes.value = loaded.filter(
+          (recipe): recipe is Recipe => recipe !== null,
+        );
+      } catch {
+        if (seq === hydratedWeeklyRecipesLoadSeq) {
+          hydratedWeeklyRecipes.value = [];
+        }
+      }
+    };
+
     const refreshWeeklyPlan = async (): Promise<void> => {
       const refreshed = await weeklyRepository.getWeek(
         weeklyWeekStartDate.value
@@ -5412,7 +5619,10 @@ export default defineComponent({
       }
 
       weeklyPlan.value = refreshed;
-      await loadWeeklyDaySkips(refreshed.days);
+      await Promise.all([
+        loadWeeklyDaySkips(refreshed.days),
+        loadHydratedWeeklyRecipes(refreshed),
+      ]);
     };
 
     const loadWeeklyPlan = async (preferredDateIso?: string): Promise<void> => {
@@ -5422,7 +5632,12 @@ export default defineComponent({
       weeklyPlan.value = null;
 
       try {
-        await Promise.all([loadMealConfig(), loadFamilyMembers()]);
+        await Promise.all([
+          loadMealConfig(),
+          loadFamilyMembers(),
+          loadPantryCatalog(),
+          refreshShoppingCount(),
+        ]);
 
         if (familyError.value) {
           throw new Error(familyError.value);
@@ -5440,7 +5655,10 @@ export default defineComponent({
         }
 
         weeklyPlan.value = plan;
-        await loadWeeklyDaySkips(plan.days);
+        await Promise.all([
+          loadWeeklyDaySkips(plan.days),
+          loadHydratedWeeklyRecipes(plan),
+        ]);
         weeklyRecipeSelections.value = {};
         weeklyServingsDraft.value = {};
         const targetDate = preferredDateIso ?? getCurrentLocalDateIso();
@@ -5459,6 +5677,452 @@ export default defineComponent({
           (err instanceof Error ? err.message : String(err));
       } finally {
         weeklyLoading.value = false;
+      }
+    };
+
+    const todayPantryCheck = computed<PantryCheckResult>(() =>
+      evaluateWeeklyPlanPantry({
+        scope: 'today',
+        weekPlan: weeklyPlan.value,
+        recipes: hydratedWeeklyRecipes.value,
+        activeMealStructure: activeMealStructure.value,
+        daySkips: weeklyDaySkips.value,
+        pantryItems: pantryCatalog.value,
+        locations: storageLocationsCatalog.value,
+        openShoppingItems: openShoppingItems.value,
+        targetDateIso: getCurrentLocalDateIso(),
+      }),
+    );
+
+    const weeklyPantryCheck = computed<PantryCheckResult>(() =>
+      evaluateWeeklyPlanPantry({
+        scope: 'week',
+        weekPlan: weeklyPlan.value,
+        recipes: hydratedWeeklyRecipes.value,
+        activeMealStructure: activeMealStructure.value,
+        daySkips: weeklyDaySkips.value,
+        pantryItems: pantryCatalog.value,
+        locations: storageLocationsCatalog.value,
+        openShoppingItems: openShoppingItems.value,
+      }),
+    );
+
+    const activePantryCheckDetailsResult = computed<PantryCheckResult | null>(() => {
+      if (pantryCheckDetailsScope.value === 'today') {
+        return todayPantryCheck.value;
+      }
+      if (pantryCheckDetailsScope.value === 'week') {
+        return weeklyPantryCheck.value;
+      }
+      return null;
+    });
+
+    const activePantryCheckContextLabel = computed<string>(() => {
+      if (pantryCheckDetailsScope.value === 'today') {
+        return todayDateLabel.value;
+      }
+      if (pantryCheckDetailsScope.value === 'week') {
+        return `${weeklyRangeLabel.value} (KW ${weeklyCalendarWeekNumber.value})`;
+      }
+      return '';
+    });
+
+    const pantryCheckActionBusy = ref(false);
+    const pantryCheckFeedbackMessage = ref<string | null>(null);
+    const pantryCheckFeedbackError = ref<string | null>(null);
+    const hydratedAllRecipesForAlternatives = ref<Recipe[]>([]);
+    const familyPrefsForAlternatives = ref<MemberRecipePreference[]>([]);
+
+    const weeklyPantryDayStatuses = computed<Record<string, PantryDayStatus>>(() =>
+      evaluateWeeklyPlanDayStatuses({
+        weekPlan: weeklyPlan.value,
+        recipes: hydratedWeeklyRecipes.value,
+        activeMealStructure: activeMealStructure.value,
+        daySkips: weeklyDaySkips.value,
+        pantryItems: pantryCatalog.value,
+        locations: storageLocationsCatalog.value,
+        openShoppingItems: openShoppingItems.value,
+      }),
+    );
+
+    const pantryCheckAlternativeTarget = computed(() => {
+      const result = activePantryCheckDetailsResult.value;
+      const plan = weeklyPlan.value;
+      if (!result || !plan || result.missingCount === 0) return null;
+
+      const missingPlannedIds = new Set<string>();
+      for (const item of result.missingItems) {
+        for (const src of item.sourceMeals) {
+          missingPlannedIds.add(src.plannedItemId);
+        }
+      }
+
+      for (const day of plan.days) {
+        for (const planned of day.planned_items) {
+          if (planned.status === 'planned' && missingPlannedIds.has(planned.id)) {
+            return planned;
+          }
+        }
+      }
+      return null;
+    });
+
+    const pantryCheckAlternativeSuggestions = computed<AlternativeRecipeSuggestion[]>(() => {
+      const target = pantryCheckAlternativeTarget.value;
+      const plan = weeklyPlan.value;
+      if (!target || !plan || hydratedAllRecipesForAlternatives.value.length === 0) {
+        return [];
+      }
+      const plannedWeekIds = plan.days.flatMap(d =>
+        d.planned_items
+          .filter(i => i.status === 'planned')
+          .map(i => i.recipe_id),
+      );
+      return suggestAlternativeRecipes({
+        targetMealDate: target.plan_date,
+        targetMealTypeId: target.meal_type_id,
+        targetMealSlotId: target.meal_slot_id,
+        targetServings: target.servings,
+        excludeRecipeIds: [target.recipe_id],
+        plannedThisWeekRecipeIds: plannedWeekIds,
+        recipes: hydratedAllRecipesForAlternatives.value,
+        pantryItems: pantryCatalog.value,
+        preferences: familyPrefsForAlternatives.value,
+        memberIds: target.attendees,
+        maxResults: 5,
+      });
+    });
+
+    const loadAlternativeRecipePool = async (): Promise<void> => {
+      try {
+        const memberIds = familyMembers.value.map(m => m.id);
+        const [loadedRecipes, prefs] = await Promise.all([
+          Promise.all(
+            recipes.value
+              .filter(r => !r.archived_at)
+              .map(r => repository.getById(r.id).catch(() => null)),
+          ),
+          memberIds.length > 0
+            ? familyRepository.getPreferencesForMembers(memberIds).catch(() => [])
+            : Promise.resolve([]),
+        ]);
+        hydratedAllRecipesForAlternatives.value = loadedRecipes.filter(
+          (r): r is Recipe => r !== null,
+        );
+        familyPrefsForAlternatives.value = prefs;
+      } catch {
+        // Alternative-Suche ist optional
+      }
+    };
+
+    const handleShoppingViewChanged = async (): Promise<void> => {
+      await Promise.all([refreshShoppingCount(), loadPantryCatalog()]);
+    };
+
+    const handlePantryAlertsChanged = (_next: PantryAlertSettings): void => {
+      void syncPantryAlerts({
+        todayResult: todayPantryCheck.value,
+        weekResult: weeklyPantryCheck.value,
+        force: true,
+      });
+    };
+
+    watch(
+      [todayPantryCheck, weeklyPantryCheck],
+      ([todayRes, weekRes]) => {
+        if (todayRes.overallStatus === 'no-meals' && weekRes.overallStatus === 'no-meals') {
+          return;
+        }
+        void syncPantryAlerts({
+          todayResult: todayRes,
+          weekResult: weekRes,
+        });
+      },
+    );
+
+    const openTodayPantryDetails = (): void => {
+      pantryCheckFeedbackMessage.value = null;
+      pantryCheckFeedbackError.value = null;
+      pantryCheckDetailsScope.value = 'today';
+      void loadPantryCatalog();
+      void refreshShoppingCount();
+      void loadAlternativeRecipePool();
+      if (weeklyPlan.value) {
+        void loadHydratedWeeklyRecipes(weeklyPlan.value);
+      }
+    };
+
+    const openWeeklyPantryDetails = (): void => {
+      pantryCheckFeedbackMessage.value = null;
+      pantryCheckFeedbackError.value = null;
+      pantryCheckDetailsScope.value = 'week';
+      void loadPantryCatalog();
+      void refreshShoppingCount();
+      void loadAlternativeRecipePool();
+      if (weeklyPlan.value) {
+        void loadHydratedWeeklyRecipes(weeklyPlan.value);
+      }
+    };
+
+    const closePantryCheckDetails = (): void => {
+      pantryCheckDetailsScope.value = null;
+      pantryCheckFeedbackMessage.value = null;
+      pantryCheckFeedbackError.value = null;
+    };
+
+    const handlePantryDetailsOpenShoppingList = (): void => {
+      pantryCheckDetailsScope.value = null;
+      openShoppingView();
+    };
+
+    const activePantryShoppingProposalResult = computed<PantryCheckResult | null>(() => {
+      if (pantryShoppingProposalScope.value === 'today') {
+        return todayPantryCheck.value;
+      }
+      if (pantryShoppingProposalScope.value === 'week') {
+        return weeklyPantryCheck.value;
+      }
+      return null;
+    });
+
+    const openPantryShoppingProposal = (scope: PantryCheckScope): void => {
+      pantryShoppingProposalConfirmedMessage.value = null;
+      pantryShoppingProposalError.value = null;
+      pantryShoppingProposalScope.value = scope;
+      void loadPantryCatalog();
+      void refreshShoppingCount();
+      if (weeklyPlan.value) {
+        void loadHydratedWeeklyRecipes(weeklyPlan.value);
+      }
+    };
+
+    const closePantryShoppingProposal = (): void => {
+      pantryShoppingProposalScope.value = null;
+      pantryShoppingProposalConfirmedMessage.value = null;
+      pantryShoppingProposalError.value = null;
+    };
+
+    const handlePantryShoppingProposalScopeChange = (next: PantryCheckScope): void => {
+      pantryShoppingProposalConfirmedMessage.value = null;
+      pantryShoppingProposalError.value = null;
+      pantryShoppingProposalScope.value = next;
+    };
+
+    const handlePantryShoppingProposalOpenList = (): void => {
+      closePantryShoppingProposal();
+      openShoppingView();
+    };
+
+    const handlePantryShoppingProposalApply = async (
+      items: PantryShoppingProposalItem[],
+    ): Promise<void> => {
+      pantryShoppingProposalBusy.value = true;
+      pantryShoppingProposalError.value = null;
+      pantryShoppingProposalConfirmedMessage.value = null;
+      try {
+        const ops = proposalItemsToApprovedAdditions(items, openShoppingItems.value);
+        if (ops.length === 0) {
+          pantryShoppingProposalError.value = 'Bitte mindestens eine fehlende Zutat mit Menge auswählen.';
+          return;
+        }
+        await shoppingRepository.applyApprovedAdditions(ops);
+        // Nur Einkaufsliste aktualisieren – gekaufte Mengen gehen erst nach dem tatsächlichen Kauf in den Vorrat!
+        await refreshShoppingCount();
+        await shoppingViewRef.value?.refreshData();
+        pantryShoppingProposalConfirmedMessage.value =
+          'Die fehlenden Zutaten wurden zur Einkaufsliste hinzugefügt.';
+      } catch (err) {
+        pantryShoppingProposalError.value =
+          err instanceof Error ? err.message : String(err);
+      } finally {
+        pantryShoppingProposalBusy.value = false;
+      }
+    };
+
+    const handlePantryDetailsAddMissing = (): void => {
+      const scope = pantryCheckDetailsScope.value ?? 'today';
+      pantryCheckDetailsScope.value = null;
+      openPantryShoppingProposal(scope);
+    };
+
+    const handlePantryCheckAddSingleToShopping = async (
+      item: PantryCheckItem,
+    ): Promise<void> => {
+      pantryCheckActionBusy.value = true;
+      pantryCheckFeedbackMessage.value = null;
+      pantryCheckFeedbackError.value = null;
+      try {
+        const op = buildSingleIngredientShoppingAddition({
+          item,
+          openShoppingItems: openShoppingItems.value,
+        });
+        const summary = await shoppingRepository.applyApprovedAdditions([op]);
+        await refreshShoppingCount();
+        await shoppingViewRef.value?.refreshData();
+        pantryCheckFeedbackMessage.value =
+          summary.updatedCount > 0
+            ? `„${item.name}“ auf der Einkaufsliste aktualisiert.`
+            : `Fehlmenge für „${item.name}“ auf die Einkaufsliste gesetzt.`;
+      } catch (err) {
+        pantryCheckFeedbackError.value =
+          err instanceof Error ? err.message : String(err);
+      } finally {
+        pantryCheckActionBusy.value = false;
+      }
+    };
+
+    const handlePantryCheckMutateStock = async (
+      item: PantryCheckItem,
+      mode: PantryStockMutationMode,
+      inputQuantity: number,
+      inputUnit: string,
+    ): Promise<void> => {
+      pantryCheckActionBusy.value = true;
+      pantryCheckFeedbackMessage.value = null;
+      pantryCheckFeedbackError.value = null;
+      try {
+        const existing = item.matchedPantryItemId
+          ? pantryCatalog.value.find(p => p.id === item.matchedPantryItemId) ?? null
+          : null;
+
+        const computedNext = computePantryStockMutation({
+          mode,
+          existingQuantity: existing?.quantity ?? null,
+          existingUnit: existing?.unit ?? '',
+          inputQuantity,
+          inputUnit,
+        });
+
+        if (!computedNext.ok) {
+          pantryCheckFeedbackError.value = computedNext.error;
+          return;
+        }
+
+        if (existing) {
+          await pantryRepository.updateItem(existing.id, {
+            name: existing.name,
+            quantity: computedNext.quantity,
+            unit: computedNext.unit,
+            storage_location_id: existing.storage_location_id,
+            best_before_date: existing.best_before_date,
+            brand: existing.brand,
+            barcode: existing.barcode,
+            purchase_price: existing.purchase_price,
+            last_purchased_at:
+              mode === 'add' ? new Date().toISOString() : existing.last_purchased_at,
+            product_id: existing.product_id,
+            category: existing.category,
+            ingredients_text: existing.ingredients_text,
+            allergens: existing.allergens,
+            nutriments: existing.nutriments,
+            source_attribution: existing.source_attribution,
+          });
+          pantryCheckFeedbackMessage.value =
+            mode === 'replace'
+              ? `Bestand von „${existing.name}“ wurde auf ${computedNext.quantity} ${computedNext.unit} korrigiert.`
+              : `Zugang für „${existing.name}“ verbucht (neu: ${computedNext.quantity} ${computedNext.unit}).`;
+        } else {
+          await pantryRepository.createItem({
+            name: item.name,
+            quantity: computedNext.quantity,
+            unit: computedNext.unit,
+            storage_location_id: null,
+            best_before_date: null,
+            last_purchased_at: mode === 'add' ? new Date().toISOString() : null,
+          });
+          pantryCheckFeedbackMessage.value = `„${item.name}“ (${computedNext.quantity} ${computedNext.unit}) neu im Vorrat angelegt.`;
+        }
+
+        await loadPantryCatalog();
+        await pantryViewRef.value?.refreshData();
+      } catch (err) {
+        pantryCheckFeedbackError.value =
+          err instanceof Error ? err.message : String(err);
+      } finally {
+        pantryCheckActionBusy.value = false;
+      }
+    };
+
+    const handlePantryCheckSetLinkMode = async (
+      item: PantryCheckItem,
+      mode: IngredientPantryLinkMode,
+      pantryItemId: string | null,
+    ): Promise<void> => {
+      pantryCheckActionBusy.value = true;
+      pantryCheckFeedbackMessage.value = null;
+      pantryCheckFeedbackError.value = null;
+      try {
+        const byRecipe = new Map<string, CookingIngredientMappingOverride[]>();
+        for (const src of item.sourceMeals) {
+          const list = byRecipe.get(src.recipeId) ?? [];
+          list.push({
+            recipeIngredientId: src.recipeIngredientId ?? null,
+            ingredientName: item.name,
+            linkMode: mode,
+            pantryItemId: mode === 'linked' ? pantryItemId : null,
+            persistToRecipe: true,
+          });
+          byRecipe.set(src.recipeId, list);
+        }
+
+        for (const [recipeId, mappings] of byRecipe.entries()) {
+          await cookingConsumptionService.saveRecipeIngredientLinks(recipeId, mappings);
+        }
+
+        if (weeklyPlan.value) {
+          await loadHydratedWeeklyRecipes(weeklyPlan.value);
+        }
+        await loadRecipes();
+
+        if (mode === 'none') {
+          pantryCheckFeedbackMessage.value = `„${item.name}“ wird künftig nicht mehr als fehlend geprüft.`;
+        } else if (mode === 'linked') {
+          pantryCheckFeedbackMessage.value = `Zuordnung für „${item.name}“ gespeichert.`;
+        } else {
+          pantryCheckFeedbackMessage.value = `„${item.name}“ wird wieder automatisch geprüft.`;
+        }
+      } catch (err) {
+        pantryCheckFeedbackError.value =
+          err instanceof Error ? err.message : String(err);
+      } finally {
+        pantryCheckActionBusy.value = false;
+      }
+    };
+
+    const handlePantryCheckReplacePlannedMeal = async (
+      nextRecipeId: string,
+    ): Promise<void> => {
+      const target = pantryCheckAlternativeTarget.value;
+      const plan = weeklyPlan.value;
+      if (!target || !plan) return;
+
+      pantryCheckActionBusy.value = true;
+      pantryCheckFeedbackMessage.value = null;
+      pantryCheckFeedbackError.value = null;
+      try {
+        await weeklyRepository.savePlannedItem(
+          plan.id,
+          target.plan_date,
+          target.slot,
+          nextRecipeId,
+          target.servings,
+          target.attendees ?? [],
+          {
+            mealTypeId: target.meal_type_id,
+            mealSlotId: target.meal_slot_id,
+          },
+        );
+        await refreshWeeklyPlan();
+        void syncMealRemindersFromDatabase();
+        const nextName =
+          hydratedAllRecipesForAlternatives.value.find(r => r.id === nextRecipeId)?.name ??
+          'Alternative';
+        pantryCheckFeedbackMessage.value = `Geplante Mahlzeit durch „${nextName}“ ersetzt.`;
+      } catch (err) {
+        pantryCheckFeedbackError.value =
+          err instanceof Error ? err.message : String(err);
+      } finally {
+        pantryCheckActionBusy.value = false;
       }
     };
 
@@ -6655,6 +7319,8 @@ export default defineComponent({
       // Immer die aktuelle Woche laden und auf heute fokussieren.
       weeklyWeekStartDate.value = getCurrentMondayIso();
       void loadWeeklyPlan(getCurrentLocalDateIso());
+      void loadPantryCatalog();
+      void refreshShoppingCount();
     };
 
     const openTodayPlannedRecipe = async (
@@ -6873,6 +7539,8 @@ export default defineComponent({
       // Beim Öffnen über das Hauptmenü mit der aktuellen Woche und dem heutigen Tag beginnen.
       weeklyWeekStartDate.value = getCurrentMondayIso();
       void loadWeeklyPlan(getCurrentLocalDateIso());
+      void loadPantryCatalog();
+      void refreshShoppingCount();
       void loadWeekTemplates();
     };
 
@@ -7573,6 +8241,16 @@ export default defineComponent({
         return;
       }
 
+      if (pantryShoppingProposalScope.value !== null) {
+        closePantryShoppingProposal();
+        return;
+      }
+
+      if (pantryCheckDetailsScope.value !== null) {
+        closePantryCheckDetails();
+        return;
+      }
+
       if (shoppingPreviewContext.value) {
         closeShoppingPreview();
         return;
@@ -7958,6 +8636,8 @@ export default defineComponent({
       !selectedRecipe.value &&
       !showRecipeCategoryManageModal.value &&
       !showMealConfigModal.value &&
+      pantryShoppingProposalScope.value === null &&
+      pantryCheckDetailsScope.value === null &&
       !shoppingPreviewContext.value &&
       !showCreateForm.value &&
       !showEditForm.value &&
@@ -8119,11 +8799,46 @@ export default defineComponent({
       openCookConfirmForRecipe,
       shoppingViewRef,
       openShoppingCount,
+      openShoppingItems,
       shoppingPreviewContext,
+      pantryCheckDetailsScope,
+      pantryShoppingProposalScope,
+      pantryShoppingProposalBusy,
+      pantryShoppingProposalConfirmedMessage,
+      pantryShoppingProposalError,
+      activePantryShoppingProposalResult,
+      openPantryShoppingProposal,
+      closePantryShoppingProposal,
+      handlePantryShoppingProposalScopeChange,
+      handlePantryShoppingProposalOpenList,
+      handlePantryShoppingProposalApply,
+      todayPantryCheck,
+      weeklyPantryCheck,
+      weeklyPantryDayStatuses,
+      activePantryCheckDetailsResult,
+      activePantryCheckContextLabel,
+      pantryCheckActionBusy,
+      pantryCheckFeedbackMessage,
+      pantryCheckFeedbackError,
+      pantryCheckAlternativeTarget,
+      pantryCheckAlternativeSuggestions,
       refreshShoppingCount,
+      handleShoppingViewChanged,
+      handlePantryAlertsChanged,
+      loadPantryCatalog,
       openShoppingView,
       openRecipeShoppingPreview,
       openWeeklyShoppingPreview,
+      openTodayShoppingPreview,
+      openTodayPantryDetails,
+      openWeeklyPantryDetails,
+      closePantryCheckDetails,
+      handlePantryDetailsOpenShoppingList,
+      handlePantryDetailsAddMissing,
+      handlePantryCheckAddSingleToShopping,
+      handlePantryCheckMutateStock,
+      handlePantryCheckSetLinkMode,
+      handlePantryCheckReplacePlannedMeal,
       closeShoppingPreview,
       handleShoppingPreviewApplied,
       syncStatus,
@@ -8526,7 +9241,9 @@ export default defineComponent({
       handleVoicePantryUpdated,
       handleVoiceShoppingUpdated,
       handleVoiceTimerStarted,
+      applyWeeklySuggestionsFromVoice,
       openRecipeDraftFromVoice,
+      handleVoiceRecipeSaved,
       openRecipeDetailFromVoice,
       handleCookingVoiceStepCommand,
       editorialImageForRecipe,

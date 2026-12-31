@@ -11,8 +11,13 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.StatFs;
 import android.speech.RecognitionListener;
+import android.speech.RecognitionSupport;
+import android.speech.RecognitionSupportCallback;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -26,20 +31,27 @@ import com.getcapacitor.annotation.PermissionCallback;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.Executors;
 
 /**
- * Optionales, strikt lokales Sprach- und KI-Plugin für das Familienkochbuch.
+ * Optionales, strikt lokales Sprach- und Sprachausgabe-Plugin für das Familienkochbuch.
  *
  * Datenschutzgarantien:
  * - Verwendet auf Android 12+ (API 31+) AUSSCHLIESSLICH
  *   SpeechRecognizer.createOnDeviceSpeechRecognizer(context).
  * - Fällt NIEMALS stillschweigend auf createSpeechRecognizer(...) oder eine Cloud-Erkennung zurück.
+ * - Prüft auf Android 13+ (API 33+) über checkRecognitionSupport(), ob das deutsche Offline-Sprachpaket
+ *   tatsächlich installiert ist.
+ * - Optionale Sprachausgabe (TextToSpeech) verwendet AUSSCHLIESSLICH nachweislich lokal installierte
+ *   Offline-Stimmen (!voice.isNetworkConnectionRequired() und nicht KEY_FEATURE_NOT_INSTALLED).
  * - Fordert RECORD_AUDIO erst bei ausdrücklicher Benutzeraktion (Mikrofon-Button) an.
  * - Keine Hintergrundaufnahme: stoppt sofort bei Pause, Destroy oder explizitem Stopp.
  * - Speichert keine Sprachaufnahmen auf dem Gerät.
- * - whisper.cpp und LiteRT-LM sind in diesem Build bewusst nicht gebündelt und werden
- *   ehrlich als nicht installiert gemeldet.
+ * - whisper.cpp ist in diesem Build bewusst nicht gebündelt und wird ehrlich als nicht installiert gemeldet.
  */
 @CapacitorPlugin(
     name = "LocalVoiceAi",
@@ -52,17 +64,23 @@ import java.util.Locale;
 )
 public class LocalVoiceAiPlugin extends Plugin {
 
+    private static final String DEFAULT_LOCALE_TAG = "de-DE";
+    private static final int MAX_TTS_TEXT_LENGTH = 1200;
+
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private SpeechRecognizer activeRecognizer = null;
     private PluginCall pendingListenCall = null;
     private boolean isListening = false;
-    private String pendingLocale = "de-DE";
+    private String pendingLocale = DEFAULT_LOCALE_TAG;
+
+    private TextToSpeech ttsEngine = null;
+    private boolean ttsInitializing = false;
+    private boolean ttsReady = false;
+    private final List<Runnable> pendingTtsCallbacks = new ArrayList<>();
 
     @PluginMethod
     public void getCapabilities(PluginCall call) {
         Context context = getContext();
-        JSObject result = new JSObject();
-
         int sdkInt = Build.VERSION.SDK_INT;
         boolean supportsOnDeviceApi = sdkInt >= Build.VERSION_CODES.S;
         boolean onDeviceSpeechAvailable = false;
@@ -74,9 +92,44 @@ public class LocalVoiceAiPlugin extends Plugin {
             }
         }
 
-        boolean micGranted = getPermissionState("microphone") == PermissionState.GRANTED;
+        final boolean finalOnDeviceAvailable = onDeviceSpeechAvailable;
+        checkGermanOfflinePackStatus(context, finalOnDeviceAvailable, germanPackStatus ->
+            ensureTtsInitialized(context, ttsOk -> {
+                Voice offlineVoice = ttsOk ? findBestOfflineVoice(DEFAULT_LOCALE_TAG) : null;
+                boolean offlineTtsAvailable = offlineVoice != null;
+                String offlineTtsVoiceName = offlineVoice != null ? safeVoiceName(offlineVoice) : "";
+                String offlineTtsVoiceLocale = offlineVoice != null && offlineVoice.getLocale() != null
+                    ? offlineVoice.getLocale().toLanguageTag()
+                    : "";
+
+                JSObject result = buildBaseCapabilities(
+                    context,
+                    sdkInt,
+                    supportsOnDeviceApi,
+                    finalOnDeviceAvailable,
+                    germanPackStatus,
+                    offlineTtsAvailable,
+                    offlineTtsVoiceName,
+                    offlineTtsVoiceLocale
+                );
+                call.resolve(result);
+            })
+        );
+    }
+
+    private JSObject buildBaseCapabilities(
+        Context context,
+        int sdkInt,
+        boolean supportsOnDeviceApi,
+        boolean onDeviceSpeechAvailable,
+        String germanPackStatus,
+        boolean offlineTtsAvailable,
+        String offlineTtsVoiceName,
+        String offlineTtsVoiceLocale
+    ) {
+        JSObject result = new JSObject();
         PermissionState micState = getPermissionState("microphone");
-        String micPermissionStatus = micGranted
+        String micPermissionStatus = micState == PermissionState.GRANTED
             ? "granted"
             : (micState == PermissionState.DENIED ? "denied" : "prompt");
 
@@ -91,23 +144,137 @@ public class LocalVoiceAiPlugin extends Plugin {
             }
         }
 
-        // Ehrliche Meldung: weder whisper.cpp (JNI) noch LiteRT-LM (Kotlin 2.3+) sind in diesem Build gebündelt.
+        // Ehrlicher Live-Status der LiteRT-LM-Modelldatei im privaten App-Speicher.
+        boolean liteRtModelPresent = isLocalLlmModelFilePresent(context);
+
         result.put("platform", "android");
         result.put("sdkInt", sdkInt);
         result.put("supportsOnDeviceSpeechApi", supportsOnDeviceApi);
         result.put("onDeviceSpeechAvailable", onDeviceSpeechAvailable);
+        result.put("germanOfflinePackStatus", germanPackStatus);
         result.put("cloudFallbackForbidden", true);
         result.put("microphonePermission", micPermissionStatus);
         result.put("whisperCppBundled", false);
         result.put("whisperCppModelInstalled", false);
-        result.put("liteRtLmBundled", false);
-        result.put("liteRtLmModelInstalled", false);
+        result.put("liteRtLmBundled", true);
+        result.put("liteRtLmModelInstalled", liteRtModelPresent);
+        result.put("offlineTtsAvailable", offlineTtsAvailable);
+        result.put("offlineTtsVoiceName", offlineTtsVoiceName);
+        result.put("offlineTtsVoiceLocale", offlineTtsVoiceLocale);
         result.put("totalRamMb", totalRamMb);
         result.put("freeStorageMb", freeStorageMb);
         result.put("cpuCores", cpuCores);
         result.put("supportedAbis", abis);
         result.put("estimatedLiteRtLmSuitable", totalRamMb >= 4096 && freeStorageMb >= 2500);
-        call.resolve(result);
+        return result;
+    }
+
+    private boolean isLocalLlmModelFilePresent(Context context) {
+        if (context == null) return false;
+        File modelFile = new File(
+            new File(context.getFilesDir(), LocalLlmPlugin.MODELS_SUBDIR),
+            LocalLlmPlugin.DEFAULT_MODEL_FILENAME
+        );
+        return modelFile.exists()
+            && modelFile.isFile()
+            && modelFile.length() == LocalLlmPlugin.DEFAULT_EXPECTED_SIZE_BYTES;
+    }
+
+    private interface StringCallback {
+        void onResult(String value);
+    }
+
+    private interface BoolCallback {
+        void onResult(boolean ok);
+    }
+
+    /**
+     * Prüft ab Android 13 (API 33+) über SpeechRecognizer.checkRecognitionSupport(),
+     * ob ein deutsches Offline-Sprachpaket installiert ist.
+     * Auf Android 12 (API 31–32) steht diese API noch nicht bereit -> "unknown".
+     */
+    private void checkGermanOfflinePackStatus(
+        Context context,
+        boolean onDeviceSpeechAvailable,
+        StringCallback callback
+    ) {
+        if (context == null || !onDeviceSpeechAvailable || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            callback.onResult("missing");
+            return;
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            callback.onResult("unknown");
+            return;
+        }
+
+        mainHandler.post(() -> {
+            SpeechRecognizer probe = null;
+            try {
+                probe = SpeechRecognizer.createOnDeviceSpeechRecognizer(context);
+                final SpeechRecognizer finalProbe = probe;
+                Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, DEFAULT_LOCALE_TAG);
+                intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+
+                probe.checkRecognitionSupport(
+                    intent,
+                    Executors.newSingleThreadExecutor(),
+                    new RecognitionSupportCallback() {
+                        @Override
+                        public void onSupportResult(RecognitionSupport recognitionSupport) {
+                            String status = "missing";
+                            try {
+                                List<String> installed = recognitionSupport.getInstalledOnDeviceLanguages();
+                                if (installed != null) {
+                                    for (String lang : installed) {
+                                        if (isGermanLocaleTag(lang)) {
+                                            status = "installed";
+                                            break;
+                                        }
+                                    }
+                                }
+                            } catch (Exception ignored) {
+                                status = "unknown";
+                            }
+                            final String finalStatus = status;
+                            mainHandler.post(() -> {
+                                try {
+                                    finalProbe.destroy();
+                                } catch (Exception ignored) {
+                                }
+                                callback.onResult(finalStatus);
+                            });
+                        }
+
+                        @Override
+                        public void onError(int error) {
+                            mainHandler.post(() -> {
+                                try {
+                                    finalProbe.destroy();
+                                } catch (Exception ignored) {
+                                }
+                                callback.onResult("unknown");
+                            });
+                        }
+                    }
+                );
+            } catch (Exception ignored) {
+                if (probe != null) {
+                    try {
+                        probe.destroy();
+                    } catch (Exception ignoredDestroy) {
+                    }
+                }
+                callback.onResult("unknown");
+            }
+        });
+    }
+
+    private boolean isGermanLocaleTag(String rawTag) {
+        if (rawTag == null) return false;
+        String norm = rawTag.trim().toLowerCase(Locale.ROOT).replace('_', '-');
+        return norm.equals("de") || norm.startsWith("de-");
     }
 
     @PluginMethod
@@ -133,7 +300,7 @@ public class LocalVoiceAiPlugin extends Plugin {
 
     @PluginMethod
     public void startOnDeviceListening(PluginCall call) {
-        String requestedLocale = call.getString("locale", "de-DE");
+        String requestedLocale = call.getString("locale", DEFAULT_LOCALE_TAG);
         if (requestedLocale == null || requestedLocale.trim().isEmpty()) {
             requestedLocale = Locale.GERMANY.toLanguageTag();
         }
@@ -204,23 +371,330 @@ public class LocalVoiceAiPlugin extends Plugin {
                 payload.put("cancelled", true);
                 payload.put("transcript", "");
                 payload.put("engine", "android-on-device");
+                payload.put("processedLocally", true);
                 existing.resolve(payload);
             }
             call.resolve();
         });
     }
 
+    // -------------------------------------------------------------------------
+    // Strikte Offline-Sprachausgabe (Android TextToSpeech, NUR lokale Stimmen)
+    // -------------------------------------------------------------------------
+
+    @PluginMethod
+    public void getOfflineTtsStatus(PluginCall call) {
+        Context context = getContext();
+        ensureTtsInitialized(context, ok -> {
+            Voice best = ok ? findBestOfflineVoice(DEFAULT_LOCALE_TAG) : null;
+            int offlineCount = ok ? countOfflineVoices(DEFAULT_LOCALE_TAG) : 0;
+
+            JSObject res = new JSObject();
+            res.put("available", best != null);
+            res.put("offlineVoicesCount", offlineCount);
+            res.put("voiceName", best != null ? safeVoiceName(best) : "");
+            res.put("voiceLocale", best != null && best.getLocale() != null ? best.getLocale().toLanguageTag() : "");
+            res.put("cloudVoicesBlocked", true);
+            res.put(
+                "reason",
+                best != null
+                    ? ""
+                    : "Keine nachweislich lokal installierte deutsche Offline-Stimme gefunden. Es wird keine Online-Sprachsynthese verwendet."
+            );
+            call.resolve(res);
+        });
+    }
+
+    @PluginMethod
+    public void speakOffline(PluginCall call) {
+        String rawText = call.getString("text", "");
+        String text = rawText != null ? rawText.trim() : "";
+        String localeTag = call.getString("locale", DEFAULT_LOCALE_TAG);
+        if (localeTag == null || localeTag.trim().isEmpty()) {
+            localeTag = DEFAULT_LOCALE_TAG;
+        }
+        if (text.isEmpty()) {
+            JSObject res = new JSObject();
+            res.put("ok", false);
+            res.put("errorCode", "EMPTY_TEXT");
+            res.put("errorMessage", "Kein Text zum Vorlesen vorhanden.");
+            call.resolve(res);
+            return;
+        }
+        if (text.length() > MAX_TTS_TEXT_LENGTH) {
+            text = text.substring(0, MAX_TTS_TEXT_LENGTH);
+        }
+
+        final String finalText = text;
+        final String finalLocale = localeTag.trim();
+        Context context = getContext();
+
+        ensureTtsInitialized(context, ok -> {
+            if (!ok || ttsEngine == null) {
+                JSObject res = new JSObject();
+                res.put("ok", false);
+                res.put("errorCode", "OFFLINE_TTS_UNAVAILABLE");
+                res.put("errorMessage", "Die lokale Android-Sprachausgabe konnte nicht gestartet werden.");
+                call.resolve(res);
+                return;
+            }
+
+            Voice offlineVoice = findBestOfflineVoice(finalLocale);
+            if (offlineVoice == null) {
+                JSObject res = new JSObject();
+                res.put("ok", false);
+                res.put("errorCode", "OFFLINE_VOICE_MISSING");
+                res.put(
+                    "errorMessage",
+                    "Auf diesem Gerät ist keine nachweislich offline verfügbare deutsche Stimme installiert. Online-Stimmen werden aus Datenschutzgründen blockiert."
+                );
+                call.resolve(res);
+                return;
+            }
+
+            try {
+                // Doppelte Sicherheit: explizit geprüfte Offline-Stimme setzen
+                if (offlineVoice.isNetworkConnectionRequired()) {
+                    JSObject res = new JSObject();
+                    res.put("ok", false);
+                    res.put("errorCode", "CLOUD_VOICE_BLOCKED");
+                    res.put("errorMessage", "Die ausgewählte Stimme benötigt eine Netzwerkverbindung und wurde blockiert.");
+                    call.resolve(res);
+                    return;
+                }
+
+                ttsEngine.setVoice(offlineVoice);
+                String utteranceId = UUID.randomUUID().toString();
+                Bundle params = new Bundle();
+                params.putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId);
+
+                int status = ttsEngine.speak(finalText, TextToSpeech.QUEUE_FLUSH, params, utteranceId);
+                if (status != TextToSpeech.SUCCESS) {
+                    JSObject res = new JSObject();
+                    res.put("ok", false);
+                    res.put("errorCode", "TTS_SPEAK_FAILED");
+                    res.put("errorMessage", "Der Text konnte lokal nicht vorgelesen werden.");
+                    call.resolve(res);
+                    return;
+                }
+
+                JSObject res = new JSObject();
+                res.put("ok", true);
+                res.put("voiceName", safeVoiceName(offlineVoice));
+                res.put("voiceLocale", offlineVoice.getLocale() != null ? offlineVoice.getLocale().toLanguageTag() : finalLocale);
+                res.put("processedLocally", true);
+                call.resolve(res);
+            } catch (Exception ex) {
+                JSObject res = new JSObject();
+                res.put("ok", false);
+                res.put("errorCode", "TTS_SPEAK_FAILED");
+                res.put("errorMessage", "Die lokale Sprachausgabe hat einen Fehler gemeldet.");
+                call.resolve(res);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void stopSpeaking(PluginCall call) {
+        mainHandler.post(() -> {
+            stopTtsSilently();
+            notifyTtsState("idle");
+            call.resolve();
+        });
+    }
+
+    private void ensureTtsInitialized(Context context, BoolCallback callback) {
+        mainHandler.post(() -> {
+            if (context == null) {
+                callback.onResult(false);
+                return;
+            }
+            if (ttsReady && ttsEngine != null) {
+                callback.onResult(true);
+                return;
+            }
+            pendingTtsCallbacks.add( () -> callback.onResult(ttsReady && ttsEngine != null) );
+            if (ttsInitializing) {
+                return;
+            }
+            ttsInitializing = true;
+            try {
+                ttsEngine = new TextToSpeech(context.getApplicationContext(), status ->
+                    mainHandler.post(() -> {
+                        ttsInitializing = false;
+                        ttsReady = (status == TextToSpeech.SUCCESS && ttsEngine != null);
+                        if (ttsReady && ttsEngine != null) {
+                            attachTtsListener(ttsEngine);
+                        }
+                        List<Runnable> callbacks = new ArrayList<>(pendingTtsCallbacks);
+                        pendingTtsCallbacks.clear();
+                        for (Runnable r : callbacks) {
+                            r.run();
+                        }
+                    })
+                );
+            } catch (Exception ignored) {
+                ttsInitializing = false;
+                ttsReady = false;
+                ttsEngine = null;
+                List<Runnable> callbacks = new ArrayList<>(pendingTtsCallbacks);
+                pendingTtsCallbacks.clear();
+                for (Runnable r : callbacks) {
+                    r.run();
+                }
+            }
+        });
+    }
+
+    private void attachTtsListener(TextToSpeech engine) {
+        engine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+            @Override
+            public void onStart(String utteranceId) {
+                notifyTtsState("speaking");
+            }
+
+            @Override
+            public void onDone(String utteranceId) {
+                notifyTtsState("idle");
+            }
+
+            @Override
+            @Deprecated
+            public void onError(String utteranceId) {
+                notifyTtsState("idle");
+            }
+
+            @Override
+            public void onError(String utteranceId, int errorCode) {
+                notifyTtsState("idle");
+            }
+
+            @Override
+            public void onStop(String utteranceId, boolean interrupted) {
+                notifyTtsState("idle");
+            }
+        });
+    }
+
+    private Voice findBestOfflineVoice(String requestedLocaleTag) {
+        if (ttsEngine == null) return null;
+        try {
+            Set<Voice> voices = ttsEngine.getVoices();
+            if (voices == null || voices.isEmpty()) return null;
+
+            String wantedTag = requestedLocaleTag != null
+                ? requestedLocaleTag.trim().toLowerCase(Locale.ROOT).replace('_', '-')
+                : "de-de";
+            String wantedLang = wantedTag.contains("-") ? wantedTag.substring(0, wantedTag.indexOf('-')) : wantedTag;
+
+            Voice exactMatch = null;
+            Voice langMatch = null;
+
+            for (Voice voice : voices) {
+                if (!isProvablyOfflineVoice(voice)) continue;
+                Locale loc = voice.getLocale();
+                if (loc == null) continue;
+                String voiceTag = loc.toLanguageTag().toLowerCase(Locale.ROOT).replace('_', '-');
+                String voiceLang = loc.getLanguage().toLowerCase(Locale.ROOT);
+                if (voiceTag.equals(wantedTag)) {
+                    exactMatch = voice;
+                    break;
+                }
+                if (langMatch == null && voiceLang.equals(wantedLang)) {
+                    langMatch = voice;
+                }
+            }
+            return exactMatch != null ? exactMatch : langMatch;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private int countOfflineVoices(String requestedLocaleTag) {
+        if (ttsEngine == null) return 0;
+        try {
+            Set<Voice> voices = ttsEngine.getVoices();
+            if (voices == null) return 0;
+            String wantedTag = requestedLocaleTag != null
+                ? requestedLocaleTag.trim().toLowerCase(Locale.ROOT).replace('_', '-')
+                : "de-de";
+            String wantedLang = wantedTag.contains("-") ? wantedTag.substring(0, wantedTag.indexOf('-')) : wantedTag;
+            int count = 0;
+            for (Voice voice : voices) {
+                if (!isProvablyOfflineVoice(voice)) continue;
+                Locale loc = voice.getLocale();
+                if (loc != null && loc.getLanguage().toLowerCase(Locale.ROOT).equals(wantedLang)) {
+                    count++;
+                }
+            }
+            return count;
+        } catch (Exception ignored) {
+            return 0;
+        }
+    }
+
+    private boolean isProvablyOfflineVoice(Voice voice) {
+        if (voice == null) return false;
+        if (voice.isNetworkConnectionRequired()) return false;
+        Set<String> features = voice.getFeatures();
+        if (features != null && features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) {
+            return false;
+        }
+        return true;
+    }
+
+    private String safeVoiceName(Voice voice) {
+        String name = voice.getName();
+        return name != null ? name : "Lokale Stimme";
+    }
+
+    private void stopTtsSilently() {
+        if (ttsEngine != null) {
+            try {
+                ttsEngine.stop();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void shutdownTtsSilently() {
+        if (ttsEngine != null) {
+            try {
+                ttsEngine.stop();
+                ttsEngine.shutdown();
+            } catch (Exception ignored) {
+            }
+            ttsEngine = null;
+        }
+        ttsReady = false;
+        ttsInitializing = false;
+        pendingTtsCallbacks.clear();
+    }
+
+    private void notifyTtsState(String state) {
+        JSObject data = new JSObject();
+        data.put("state", state);
+        notifyListeners("ttsState", data);
+    }
+
     @Override
     protected void handleOnPause() {
         super.handleOnPause();
-        // Datenschutz: Keine Hintergrundaufnahme beim Verlassen der App.
-        mainHandler.post(this::cancelAndReleaseSilently);
+        // Datenschutz: Keine Hintergrundaufnahme oder laufende Sprachausgabe beim Verlassen der App.
+        mainHandler.post(() -> {
+            cancelAndReleaseSilently();
+            stopTtsSilently();
+            notifyTtsState("idle");
+        });
     }
 
     @Override
     protected void handleOnDestroy() {
         super.handleOnDestroy();
-        mainHandler.post(this::cancelAndReleaseSilently);
+        mainHandler.post(() -> {
+            cancelAndReleaseSilently();
+            shutdownTtsSilently();
+        });
     }
 
     private void cancelAndReleaseSilently() {
@@ -232,6 +706,7 @@ public class LocalVoiceAiPlugin extends Plugin {
             payload.put("cancelled", true);
             payload.put("transcript", "");
             payload.put("engine", "android-on-device");
+            payload.put("processedLocally", true);
             existing.resolve(payload);
         }
     }
@@ -257,8 +732,10 @@ public class LocalVoiceAiPlugin extends Plugin {
                 return;
             }
 
-            // Vorherige Sitzung sauber beenden.
+            // Vorherige Sitzung sauber beenden & TTS stoppen, damit das Mikrofon sich nicht selbst aufnimmt.
             cancelAndReleaseSilently();
+            stopTtsSilently();
+            notifyTtsState("idle");
 
             try {
                 // WICHTIG: Niemals SpeechRecognizer.createSpeechRecognizer(...) als Fallback verwenden!

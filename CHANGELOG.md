@@ -2,6 +2,22 @@
 
 Alle nachvollziehbaren Änderungen am Familienkochbuch werden in dieser Datei dokumentiert.
 
+## [Unreleased]
+
+### Added
+- **Intelligente Vorratsprüfung für Heute & Woche (`pantry-check-service.ts`, `pantry-alert-service.ts`, `PantryCheckBanner.vue`, `PantryCheckDetailsModal.vue`)**:
+  - Automatische Bedarfs- und Bestandsprüfung auf der **Heute**-Seite und in der **Wochenplanung** (inkl. kleiner Statuspunkte pro Tag im Wochenstreifen) ohne parallele Datenbank oder Schema-Migration.
+  - Berücksichtigt alle aktiven Mahlzeitenarten/Gerichtsfelder und tatsächliche Portionszahlen; schließt deaktivierte, ausgelassene und bereits gekochte Mahlzeiten aus. Aggregiert identische Zutaten über alle Tage/Mahlzeiten hinweg inklusive Wochentags-Aufschlüsselung, kompatibler Einheitenumrechnung (`g`/`kg`, `ml`/`l`, Stück) und gemeinsamem Bestandspool.
+  - Unklare Fälle (fehlende Menge, inkompatible Einheit, ähnlicher Name, defekte Verknüpfung) werden ehrlich als `Noch zuordnen` / orangefarbener Hinweis ausgewiesen.
+  - Detailansicht mit **Aktion A** (`Bestand korrigieren`, ersetzt Gesamtbestand), **Aktion B** (`Zugang eintragen`, addiert auf Bestand), **Aktion C** (`Zur Einkaufsliste`, nur Fehlmenge mit Duplikat-Merge und Kategorieerkennung), **Aktion D** (`Nicht verwalten`, speichert `pantry_link_mode = 'none'` an `recipe_ingredients`, LAN-sync- und backupfähig) sowie manueller Vorratszuordnung.
+  - Optionale lokale, rein regelbasierte Funktion **„Alternative Gerichte finden“** (ohne Cloud/KI), die Familienvorlieben und aktuellen Vorrat berücksichtigt und geplante Mahlzeiten erst nach Bestätigung ersetzt.
+  - Optionale lokale Offline-Vorrats-Benachrichtigungen über `MealReminderPlugin`/`MealReminderScheduler` (eigener Alarm-Namespace ohne Konflikt mit Essensplan-Erinnerungen, Bereich `Nur heute` / `Nur Woche` / `Beide`, Erinnerungszeit und änderungsbasierte Deduplizierung) in `DisplaySettingsView.vue`.
+  - Hinweis auf den letzten Synchronisationszeitpunkt in der Detailansicht sowie automatische Aktualisierung bei Vorrats-, Einkaufs-, Rezept-, Portions-, Shuffle- und Kochänderungen.
+- **Intelligente Einkaufslisten-Vorschau aus der Vorratsprüfung (`PantryShoppingProposalModal.vue`, `pantry-check-service.ts`)**:
+  - Automatische, rein lesende Berechnung der zusätzlich benötigten Netto-Menge (`max(0, Gesamtbedarf − Vorrat − bereits auf offener Einkaufsliste)`) für **Nur heute** und **Gesamte Woche** ohne Datenbank-Migration und ohne automatische Übernahme oder Vorratsänderung.
+  - Bestätigungsdialog („Fehlende Zutaten übernehmen?“) mit Einzel-/Gesamtauswahl, Mengen- und Einheitsbearbeitung, Entfernen, manuellem Ergänzen, duplikatfreier Zusammenführung kompatibler Einheiten (`g`/`kg`, `ml`/`l`, Stück) sowie Schutz vor Doppelübernahmen beim Wechsel von Heute auf Woche.
+  - Reaktive Aktualisierung bei Änderungen an Wochenplan, Vorrat oder Einkaufsliste ohne stillschweigendes Überschreiben bereits bestätigter Einkaufsartikel; Hinweis bei inkompatiblen Einheiten auf der offenen Liste.
+
 ## [1.3.0-beta.1] - 2026-12-24
 
 Beta-Update aufbauend auf `1.2.0-beta.1` (Stand `2026-12-16`, vor Veröffentlichung von `v1.3.0-beta.1` erweitert am `2026-12-24`) mit individuellem Rezeptkategorien-System, automatischem Vorratsverbrauch beim Kochen, interaktivem Schritt-für-Schritt-Kochmodus, Offline-Barcode-/QR- und Verpackungs-Produkterkennung, **Universal Recipe Converter (Offline)**, optionaler **lokaler Sprachsteuerung & KI-Vorbereitung** sowie überarbeitetem Design mit großer **Tablet-„Heute“-Menütafel** (Datenbankschema `v17` bis `v20`).

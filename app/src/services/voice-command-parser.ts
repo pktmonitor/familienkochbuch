@@ -480,8 +480,44 @@ export function parseVoiceCommand(rawInput: string): ParsedVoiceIntent {
     return { kind: 'cooking_pause', rawText, source: 'deterministic-parser' };
   }
 
-  // 2. Timer stellen: "Stelle einen Timer auf 15 Minuten."
+  // 2. Timer abfragen / steuern / stellen
   if (/\b(?:timer|wecker|eieruhr|kurzzeitwecker|countdown)\b/i.test(lower)) {
+    // 2a. Timer-Restlaufzeit abfragen: "Wie lange läuft der Timer noch?"
+    if (/(?:wie\s+lange|restzeit|status|wann\s+(?:ist|läuft|laeuft)|l[aä]uft\s+.+noch)/i.test(lower)) {
+      const cleanedQuery = rawText
+        .replace(/\b(?:wie|lange|l[aä]uft|laeuft|noch|der|die|das|mein|unser|für|fuer|von|timer|wecker|eieruhr|kurzzeitwecker|countdown|status|ist|hat)\b/gi, ' ')
+        .replace(/[?.!,;:]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      return {
+        kind: 'timer_status',
+        rawText,
+        query: cleanedQuery,
+        source: 'deterministic-parser',
+      };
+    }
+
+    // 2b. Bestehenden Timer pausieren / fortsetzen / abbrechen
+    const isPause = /\b(?:pausiere|pausier|pause|unterbrich|halte\s+.+\s*an|anhalten)\b/i.test(lower);
+    const isResume = /\b(?:setze\s+.+\s*fort|fortsetzen|weiterlaufen|weiter\s+laufen|reaktiviere)\b/i.test(lower);
+    const isCancel = /\b(?:brich\s+.+\s*ab|abbrechen|stoppe|stopp|beende|l[oö]sche)\b/i.test(lower);
+    if (isPause || isResume || isCancel) {
+      const action = isPause ? 'pause' : isResume ? 'resume' : 'cancel';
+      const cleanedQuery = rawText
+        .replace(/\b(?:bitte|pausiere|pausier|pause|unterbrich|halte|an|anhalten|setze|fort|fortsetzen|weiterlaufen|weiter|laufen|reaktiviere|brich|ab|abbrechen|stoppe|stopp|beende|l[oö]sche|den|der|die|das|meinen?|unseren?|für|fuer|von|zum|timer|wecker|eieruhr|kurzzeitwecker|countdown)\b/gi, ' ')
+        .replace(/[?.!,;:]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      return {
+        kind: 'timer_control',
+        rawText,
+        action,
+        query: cleanedQuery,
+        source: 'deterministic-parser',
+      };
+    }
+
+    // 2c. Neuen Timer starten: "Stelle einen Timer auf 15 Minuten."
     const { durationMs, remainder } = extractTimerDurationMs(rawText);
     if (durationMs === null) {
       return {
@@ -512,7 +548,46 @@ export function parseVoiceCommand(rawInput: string): ParsedVoiceIntent {
     };
   }
 
-  // 3. Einkaufsliste: "Setze Milch, Butter und Eier auf meine Einkaufsliste."
+  // 3. Einkaufsliste: Fehlende Zutaten für Rezept / heute / morgen
+  if (
+    /(?:was\s+fehlt|fehlende[n]?\s+zutaten)/i.test(lower) &&
+    !/(?:wochenplan|n[aä]chste\s+woche)/i.test(lower)
+  ) {
+    if (/\bmorgen\b/i.test(lower)) {
+      return {
+        kind: 'shopping_missing',
+        rawText,
+        scope: 'tomorrow',
+        recipeQuery: '',
+        source: 'deterministic-parser',
+      };
+    }
+    if (/\bheute\b/i.test(lower)) {
+      return {
+        kind: 'shopping_missing',
+        rawText,
+        scope: 'today',
+        recipeQuery: '',
+        source: 'deterministic-parser',
+      };
+    }
+    const recipeMatch = rawText.match(/(?:f[uü]r|zu|zum|beim)\s+(?:den|die|das|einen?|eine)?\s*(.+?)[.!?]*$/i);
+    const recipeQuery = (recipeMatch?.[1] ?? '')
+      .replace(/\b(?:noch|einkaufsliste|hinzu|hinzuf[uü]gen|setzen)\b/gi, '')
+      .replace(/[.!?]+$/g, '')
+      .trim();
+    if (recipeQuery) {
+      return {
+        kind: 'shopping_missing',
+        rawText,
+        scope: 'recipe',
+        recipeQuery,
+        source: 'deterministic-parser',
+      };
+    }
+  }
+
+  // 3b. Einkaufsliste: "Setze Milch, Butter und Eier auf meine Einkaufsliste."
   const shoppingMatch = rawText.match(
     /^(?:bitte\s+)?(?:setze|schreibe|packe|tue|tu|f[uü]ge|nimm)\s+(.+?)\s+(?:auf|zur|zu|in)\s+(?:meine|die|unsere|der)?\s*einkaufsliste(?:\s+hinzu)?[.!?]*$/i,
   );
@@ -554,7 +629,55 @@ export function parseVoiceCommand(rawInput: string): ParsedVoiceIntent {
     };
   }
 
-  // 5. Kochmodus für ein Rezept starten: "Starte den Kochmodus für das Hähnchengericht."
+  // 4b. Vorratsabfragen: Bestand & bald ablaufende Lebensmittel
+  if (/(?:bald\s+ablaufen|l[aä]uft\s+bald\s+ab|laufen\s+bald\s+ab|bald\s+verbrauchen|muss\s+bald\s+verbraucht|ablauf(?:datum|ende)|mhd)/i.test(lower)) {
+    return {
+      kind: 'pantry_query',
+      rawText,
+      mode: 'expiring_soon',
+      query: '',
+      source: 'deterministic-parser',
+    };
+  }
+  const stockLookupMatch = rawText.match(
+    /(?:wie\s+viel(?:e)?|haben\s+wir\s+noch|ist\s+noch|sind\s+noch)\s+(.+?)(?:\s+(?:haben\s+wir(?:\s+noch)?|im\s+vorrat|da|vorhanden|[uü]brig))?[?.!]*$/i,
+  );
+  if (stockLookupMatch?.[1]) {
+    const cleanedItem = stockLookupMatch[1]
+      .replace(/\b(?:haben\s+wir(?:\s+noch)?|noch|im\s+vorrat|im\s+k[uü]hlschrank|da|daheim|vorhanden|[uü]brig|an|von)\b/gi, ' ')
+      .replace(/[?.!,;:]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleanedItem.length >= 2) {
+      return {
+        kind: 'pantry_query',
+        rawText,
+        mode: 'item_lookup',
+        query: cleanedItem,
+        source: 'deterministic-parser',
+      };
+    }
+  }
+
+  // 5. Wochenplanung & Vorrats-Ideen
+  if (
+    /(?:schlage\s+.+(?:gerichte|abendessen|mittagessen|mahlzeiten|woche)|plane\s+.+(?:gerichte|vegetarisch|woche|abendessen|mittagessen)|n[aä]chste\s+woche|was\s+kann\s+ich\s+mit\s+(?:meinem|unserem|dem)\s+(?:aktuellen?\s+)?vorrat\s+kochen)/i.test(lower)
+  ) {
+    const countMatch = rawText.match(/(\d+|ein(?:e|en)?|zwei|drei|vier|f[uü]nf|sechs|sieben)\s+(?:abendessen|mittagessen|gerichte|mahlzeiten|tage|rezepte)/i);
+    const parsedCount = countMatch ? parseGermanNumberToken(countMatch[1]) : null;
+    const count = parsedCount ? Math.min(7, Math.max(1, Math.round(parsedCount))) : 5;
+    return {
+      kind: 'weekly_plan_suggest',
+      rawText,
+      count,
+      vegetarianOnly: /vegetarisch|fleischlos|veggie/i.test(lower),
+      preferPantry: /vorrat|vorhanden|daheim|aufbrauchen|verbrauchen/i.test(lower),
+      nextWeek: /n[aä]chste\s+woche/i.test(lower),
+      source: 'deterministic-parser',
+    };
+  }
+
+  // 6. Kochmodus für ein Rezept starten: "Starte den Kochmodus für das Hähnchengericht."
   const startCookingMatch = rawText.match(
     /(?:starte|öffne|oeffne|beginne)\s+(?:bitte\s+)?(?:den\s+)?kochmodus\s+(?:f[uü]r|mit|zu|beim)\s+(.+?)[.!?]*$/i,
   );
@@ -567,7 +690,9 @@ export function parseVoiceCommand(rawInput: string): ParsedVoiceIntent {
     };
   }
 
-  // 6. Rezept erklären: "Erkläre mir, wie ich Lasagne zubereite."
+  // 7. Rezept erklären & kontextuelle Fragen:
+  //    "Erkläre mir, wie ich Lasagne zubereite." / "Erkläre mir Schritt 3." / "Warum muss der Teig ruhen?"
+  //    "Wie kann ich das Rezept weniger scharf machen?" / "Welche Zutaten kann ich ersetzen?"
   const explainMatch = rawText.match(
     /(?:erkl[aä]re?(?:\s+mir)?[,\s]+wie\s+(?:ich|man)\s+|wie\s+(?:koche|mache|bereite)\s+(?:ich|man)\s+)(.+?)(?:\s+(?:zubereite[nt]?|koche[nt]?|mache[nt]?|backe[nt]?))?[.!?]*$/i,
   );
@@ -579,10 +704,21 @@ export function parseVoiceCommand(rawInput: string): ParsedVoiceIntent {
       source: 'deterministic-parser',
     };
   }
-
-  // 7. Rezeptentwurf erstellen: "Erstelle ein Rezept für Kartoffelauflauf." / "Ich möchte einen einfachen Kartoffelauflauf mit Käse und Sahne für vier Personen."
   if (
-    /(?:erstelle|mach(?:e)?|lege?)\s+(?:mir\s+)?(?:ein\s+)?rezept/i.test(lower) ||
+    /(?:erkl[aä]re?\s+(?:mir\s+)?schritt\s+\d+|warum\s+muss\s+.+(?:ruhen|ziehen|kochen|backen|anbraten)|weniger\s+scharf|zutaten?\s+(?:kann\s+ich\s+)?ersetzen|ersatz\s+f[uü]r|alternative\s+f[uü]r)/i.test(lower)
+  ) {
+    return {
+      kind: 'recipe_explain',
+      rawText,
+      query: rawText,
+      source: 'deterministic-parser',
+    };
+  }
+
+  // 8. Rezeptentwurf erstellen: "Erstelle ein Rezept für Kartoffelauflauf." / "Ich möchte einen einfachen Kartoffelauflauf mit Käse und Sahne für vier Personen."
+  if (
+    /(?:erstelle|mach(?:e)?|lege?)\s+(?:mir\s+)?(?:ein(?:en|e)?\s+)?rezept/i.test(lower) ||
+    /(?:erstelle|mach(?:e)?|backe?|koche?)\s+mir\s+(?:einen?|eine)\s+.+(?:auflauf|suppe|pasta|salat|pfanne|gericht|kuchen|curry|eintopf)/i.test(lower) ||
     /ich\s+(?:m[oö]chte|will|h[aä]tte\s+gern(?:e)?)\s+.+(?:mit|f[uü]r|kochen|backen|zubereiten|auflauf|suppe|pasta|salat|pfanne|gericht|kuchen)/i.test(lower)
   ) {
     return {
@@ -597,6 +733,6 @@ export function parseVoiceCommand(rawInput: string): ParsedVoiceIntent {
     kind: 'unknown',
     rawText,
     reason:
-      'Dieser Befehl wurde lokal nicht eindeutig erkannt. Versuche z. B. „Füge zwei Liter Milch zum Vorrat hinzu“, „Stelle einen Timer auf 15 Minuten“ oder „Setze Milch und Eier auf meine Einkaufsliste“.',
+      'Dieser Befehl wurde lokal nicht eindeutig erkannt. Versuche z. B. „Füge zwei Liter Milch zum Vorrat hinzu“, „Welche Lebensmittel laufen bald ab?“, „Was fehlt für den Kartoffelauflauf?“, „Schlage mir fünf Abendessen für nächste Woche vor“ oder „Stelle einen Timer auf 15 Minuten“.',
   };
 }

@@ -44,7 +44,7 @@ Ein lokales, offline-first arbeitendes digitales Familienkochbuch für Android (
 
 - `app/` – Vue-/Capacitor-Anwendung
 - `app/src/components/` – modulare UI-Komponenten (Ansichten, Karten, Modale, Navigation inkl. Kochmodus, Produktscanner, Sync & Timer)
-- `app/src/services/` – Datenbankzugriff (Schema v20), Repositories (inkl. `product_catalog`), interaktiver Kochmodus, Einkaufslisten- und Kauf-/Vorratsservice, Produkterkennung & Verpackungs-OCR, automatischer Vorratsverbrauch beim Kochen, flexible Mahlzeitenplanung, Backup/Crypto, PDF-Export, Shuffle, Statistiken, Pairing, Sync-Engine und Timer-Service
+- `app/src/services/` – Datenbankzugriff (Schema v20), Repositories (inkl. `product_catalog`), intelligente Vorratsprüfung & lokale Vorrats-Benachrichtigungen, interaktiver Kochmodus, Einkaufslisten- und Kauf-/Vorratsservice, Produkterkennung & Verpackungs-OCR, automatischer Vorratsverbrauch beim Kochen, flexible Mahlzeitenplanung, Backup/Crypto, PDF-Export, Shuffle, Statistiken, Pairing, Sync-Engine und Timer-Service
 - `app/src/styles/` – Designsystem-Tokens (`tokens.css`) und globales Styling
 - `app/android/` – natives Android-Projekt inkl. `MediaVaultPlugin`, `MealReminderPlugin`, `ScreenWakePlugin`, `ProductScannerPlugin` & `ProductBarcodeScannerActivity`, `LanSyncPlugin`, `LanIdentityKeyStore`, `SharedTimerPlugin` und `TimerForegroundService`
 - `docs/` – technische und fachliche Dokumentation (inkl. [`docs/PROMOTION.md`](docs/PROMOTION.md), [`docs/SEO_SEARCH_SETUP.md`](docs/SEO_SEARCH_SETUP.md) & [`docs/screenshots/README.md`](docs/screenshots/README.md))

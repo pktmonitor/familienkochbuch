@@ -49,6 +49,14 @@
               "@type": "Answer",
               "text": "Devices paired via temporary one-time QR codes and a 6-digit SAS confirmation code discover each other via mDNS/NSD inside the same local Wi-Fi and sync directly using mutual TLS and AES-256-GCM."
             }
+          },
+          {
+            "@type": "Question",
+            "name": "Does the optional local voice and AI assistant send data to the cloud?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. It is disabled by default with zero cloud AI APIs. Optional LiteRT-LM / Qwen3-1.7B support downloads the model once via HTTPS only after explicit confirmation and SHA-256 verification, and every data change requires user approval. Physical Android offline verification is still pending."
+            }
           }
         ]
       }
@@ -139,6 +147,17 @@
               Nextcloud Cookbook, and RecipeSage) including ZIP collections, image folders, preview
               reports, quality checks, and duplicate detection without auto-downloading external web
               images.
+            </p>
+          </details>
+
+          <details class="faq-item">
+            <summary>Does the optional local voice and AI assistant send data to the cloud?</summary>
+            <p>
+              No. It is disabled by default with zero cloud AI APIs. Simple commands run locally
+              via deterministic rules, while the optional <code>LiteRT-LM 0.21.0</code> /
+              <code>Qwen3-1.7B</code> integration downloads the model once over HTTPS only after
+              explicit confirmation and SHA-256 verification. Every proposed change requires user
+              approval; native Android build and physical offline verification remain pending.
             </p>
           </details>
 

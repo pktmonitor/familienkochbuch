@@ -292,11 +292,12 @@
 
             <article class="card">
               <span class="editorial-index">04 · Küche &amp; Vorrat</span>
-              <h3>Vorratsverwaltung mit Lagerorten</h3>
+              <h3>Vorratsverwaltung &amp; intelligente Vorratsprüfung</h3>
               <p>
                 Lebensmittel werden mit Menge, Einheit, Mindesthaltbarkeitsdatum und hierarchischen
-                Lagerorten (Raum → Schrank → Fach) verwaltet – inklusive Bereich „Noch einzuräumen“
-                beim Einkauf sowie optionaler automatischer Verbrauchsabbuchung beim Kochen.
+                Lagerorten (Raum → Schrank → Fach) verwaltet – inklusive Bereich „Noch einzuräumen“,
+                optionaler Verbrauchsabbuchung beim Kochen sowie automatischer Vorratsprüfung für
+                Heute und Woche samt Netto-Einkaufsvorschlag nach Bestätigung.
               </p>
             </article>
 
@@ -326,13 +327,14 @@
             </article>
 
             <article class="card card-tint">
-              <span class="editorial-index">07 · Tablet-Tafel &amp; Sprachsteuerung</span>
-              <h3>Ruhige „Heute“-Ansicht &amp; optionale Offline-Sprache</h3>
+              <span class="editorial-index">07 · Tablet-Tafel &amp; optionale lokale KI</span>
+              <h3>Ruhige „Heute“-Ansicht &amp; Offline-Sprachassistent</h3>
               <p>
-                Die überarbeitete „Heute“-Ansicht dient auf Tablets als großformatige Menütafel
-                mit warmem Editorial-Design (Hell-/Dunkelmodus) und 6 lokal gebündelten
-                Fallback-Bildern. Eine optionale lokale Sprachsteuerung (Standard: deaktiviert)
-                arbeitet ohne Cloud-KI per Text-Fallback oder Android-On-Device-Erkennung.
+                Die „Heute“-Ansicht dient auf Tablets als großformatige Menütafel mit warmem
+                Editorial-Design (Hell-/Dunkelmodus) und 6 lokal gebündelten Fallback-Bildern.
+                Optionale lokale Sprachsteuerung und <code>LiteRT-LM</code>/<code>Qwen3-1.7B</code>-Anbindung
+                sind standardmäßig deaktiviert (keine Cloud-KI; Modell-Download nur nach Bestätigung
+                mit SHA-256-Prüfung, physischer Android-Offline-Test noch offen).
               </p>
             </article>
           </div>
@@ -469,9 +471,9 @@
                 </a>
               </li>
               <li>
-                Hinweis: Die aktuellen Beta-Stände sind automatisiert per Vitest/SQLite (289 Tests)
-                geprüft; physische Zwei-Geräte-Tests auf Android-Hardware sind noch als offener
-                Meilenstein dokumentiert.
+                Hinweis: Die automatisierten Vitest-/SQLite-Suiten sind grün (38 Testdateien,
+                328 Tests); der native Android-Build sowie physische Zwei-Geräte- und
+                Offline-KI-Tests auf Zielhardware sind noch als offene Meilensteine dokumentiert.
               </li>
             </ul>
             <div class="cta-group mt-4">

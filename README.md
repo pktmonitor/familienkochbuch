@@ -30,6 +30,9 @@ Ein lokales, offline-first arbeitendes digitales Familienkochbuch für Android (
 - **Verschlüsseltes Backup & Teilen (`.kochbuch`)**: Passwortgeschütztes Komplettbackup und Teilen einzelner Rezepte mit Vorschau und Konfliktprüfung beim Import.
 - **Darstellung & lokale Erinnerungen**: Umschaltbares helles/dunkles Design, anpassbare Schrift-, Bild- und Kartengrößen sowie optionale lokale Android-Essensplan-Erinnerungen.
 - **Dezentrale WLAN-Synchronisierung & gemeinsame Essens-Timer**: Direkter, Ende-zu-Ende-verschlüsselter P2P-Abgleich (`mTLS` + `AES-256-GCM`) im selben lokalen WLAN per bidirektionaler QR-Code-Aufnahme (ohne Cloud, Relay-Server oder Konten) inkl. Gerätewiderruf & Schlüsselrotation sowie gemeinsame Essens-Timer mit unabhängigem lokalem Countdown und nativen Benachrichtigungen je Gerät.
+- **Intelligente Vorratsprüfung & Einkaufslisten-Vorschau**: Automatischer Bedarfs- und Bestandsabgleich für **Heute** und **Woche** mit Aktionen A–D, alternativen Gerichten (regelbasierend, offline), optionalen lokalen Vorrats-Benachrichtigungen sowie einer Netto-Einkaufslisten-Vorschau (`max(0, Gesamtbedarf − Vorrat − bereits auf offener Einkaufsliste)`), die ausschließlich nach ausdrücklicher Benutzerbestätigung übernimmt.
+- **Universal Recipe Converter (Offline)**: Import & Export über 8 Formate (`Familienkochbuch`, `Schema.org JSON-LD / HTML`, `Cooklang`, `Mealie`, `Tandoor`, `Paprika`, `Nextcloud Cookbook`, `RecipeSage`) inkl. ZIP-Archiven, Bilderordnern, Qualitäts-/Duplikatprüfung und Vorschau ohne automatische Web-Bild-Downloads.
+- **Optionale lokale Sprachsteuerung & lokale KI (Phase 24)**: Standardmäßig deaktiviert und ohne Cloud-KI. Deterministischer Regel-Parser plus integrierte Anbindung für `LiteRT-LM 0.21.0` + `Qwen3-1.7B` (Dynamic INT4, HTTPS-Download nur nach ausdrücklicher Bestätigung & SHA-256-Prüfung, Tool-Allowlist, Bestätigung vor jeder Änderung). *Hinweis: Der native Android-Build und der physische Offline-Inferenztest auf Zielhardware stehen noch aus.*
 
 ## Technologien
 
@@ -93,14 +96,14 @@ Private Signaturschlüssel gehören nicht in dieses Repository.
 
 - Die App arbeitet offline-first ohne Cloudserver, externe Synchronisierungsdienste, Relay-Server, Benutzerkonten, Tracking oder Telemetrie.
 - Netzwerkkommunikation findet ausschließlich direkt per Peer-to-Peer (`_famkochbuch._tcp.` mDNS/Android NSD + TLS/mTLS + AES-256-GCM) innerhalb desselben lokalen WLANs statt. Ausgehende Sockets werden hart an `NetworkCapabilities.TRANSPORT_WIFI` gebunden; öffentliche IP-Adressen sowie Übertragungen über Mobilfunk werden abgewiesen.
-- `app/android/app/src/main/AndroidManifest.xml` deklariert ausschließlich die für den lokalen WLAN-Sync, QR-Scan und Timer-Betrieb benötigten Berechtigungen (`INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`, `ACCESS_LOCAL_NETWORK`, `CAMERA`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, `SCHEDULE_EXACT_ALARM`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`).
+- `app/android/app/src/main/AndroidManifest.xml` deklariert ausschließlich die für den lokalen WLAN-Sync, QR-/Produkt-Scan, optionale lokale Sprachsteuerung und Timer-Betrieb benötigten Berechtigungen (`INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`, `ACCESS_LOCAL_NETWORK`, `CAMERA`, `RECORD_AUDIO`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, `SCHEDULE_EXACT_ALARM`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`).
 - Auf Android werden Daten lokal in SQLCipher gespeichert, Fotos separat über das `MediaVaultPlugin` (AES-GCM mit `AndroidKeyStore`) verschlüsselt abgelegt und `.kochbuch`-Archive mit PBKDF2-SHA-256 + AES-256-GCM geschützt; `android:allowBackup="false"` bleibt aktiv und `backup_rules.xml` / `data_extraction_rules.xml` schließen sämtliche Domains aus.
 
 ## Projektstatus
 
-Aktueller vorbereiteter Beta-/Pre-Release-Stand: **`v1.3.0-beta.1`** (`versionCode 4`, Release-Datum `2026-12-16`).
+Aktueller vorbereiteter Beta-/Pre-Release-Stand: **`v1.3.0-beta.1`** (`versionCode 4`; unveröffentlichte Erweiterungen im Quellcode bis `2026-12-31`).
 
-> **Hinweis zum Beta-Status:** Ein Release als Beta-Version bedeutet nicht automatisch, dass bereits alle physischen Android-Geräte- und Hardwaretests abgeschlossen sind. Während Typprüfung, Build und automatisierte Vitest-/SQLite-Suiten erfolgreich ausgeführt wurden, stehen der native Android-Gradle-APK-Build sowie Praxisprüfungen mit zwei physischen Android-Smartphones im echten Heim-WLAN (mDNS/NSD, Live-QR-Kamera-Scan, ML-Kit-Barcode-/Verpackungs-OCR, freiwilliger Open-Food-Facts-Abruf, mTLS, Gerätewiderruf, Hintergrund-/Doze-/Neustart-Timer und APK-Update-Installation) noch aus. Details stehen in [`docs/RELEASE_1.3.0-beta.1.md`](docs/RELEASE_1.3.0-beta.1.md).
+> **Hinweis zum Beta-Status:** Ein Release als Beta-Version bedeutet nicht automatisch, dass bereits alle physischen Android-Geräte- und Hardwaretests abgeschlossen sind. Während Typprüfung, Build und automatisierte Vitest-/SQLite-Suiten (**38 Testdateien, 328 Tests**) erfolgreich ausgeführt wurden, stehen der native Android-Gradle-APK-Build sowie Praxisprüfungen auf physischen Android-Smartphones (mDNS/NSD, Live-QR-Kamera-Scan, ML-Kit-Barcode-/Verpackungs-OCR, freiwilliger Open-Food-Facts-Abruf, mTLS, Gerätewiderruf, Hintergrund-/Doze-/Neustart-Timer, APK-Update-Installation sowie Offline-KI-Inferenz für Phase 24) noch aus. Details stehen in [`docs/RELEASE_1.3.0-beta.1.md`](docs/RELEASE_1.3.0-beta.1.md).
 
 ## Feedback und Mitarbeit
 

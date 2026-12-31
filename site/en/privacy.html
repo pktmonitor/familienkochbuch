@@ -102,7 +102,7 @@
               <li>Bundled ML Kit barcode/QR and packaging OCR run locally on-device; pairing QRs (<code>fkpair://v1/</code>) are strictly rejected in the product scanner.</li>
               <li>Optional Open Food Facts API v3 lookup sends only a single <code>GET</code> request on explicit user button click and never uploads user photos.</li>
               <li>Universal Recipe Converter runs 100% locally and never downloads external recipe images automatically.</li>
-              <li>Optional local voice control is disabled by default, uses no cloud AI, and requires <code>RECORD_AUDIO</code> only when explicitly activated on-device.</li>
+              <li>Optional local voice control and <code>LiteRT-LM</code>/<code>Qwen3-1.7B</code> integration are disabled by default, use zero cloud AI, and require explicit confirmation + SHA-256 verification before any one-time HTTPS model download (~932 MB from Hugging Face). Physical Android offline inference verification is still pending.</li>
             </ul>
           </article>
         </div>

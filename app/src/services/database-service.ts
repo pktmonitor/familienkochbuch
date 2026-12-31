@@ -1028,12 +1028,11 @@ export class DatabaseService {
       {
         toVersion: 13,
         statements: [
-          `ALTER TABLE shared_timers ADD COLUMN started_at TEXT NOT NULL DEFAULT '';`,
-          `ALTER TABLE shared_timers ADD COLUMN target_finished_at TEXT;`,
-          `ALTER TABLE shared_timers ADD COLUMN paused_at TEXT;`,
-          `ALTER TABLE shared_timers ADD COLUMN completed_at TEXT;`,
-          `ALTER TABLE shared_timers ADD COLUMN completion_source TEXT CHECK (completion_source IS NULL OR completion_source IN ('auto', 'manual'));`,
-          `ALTER TABLE shared_timers ADD COLUMN created_by_device_id TEXT NOT NULL DEFAULT '';`,
+          // SHARED_TIMERS_SCHEMA enthält ab v13 alle erweiterten Timer-Spalten bereits bei der
+          // Neuanlage in toVersion 12. Doppelte ALTER TABLE-Anweisungen brechen das native
+          // Android-onUpgrade (duplicate column name: started_at). Fehlende Spalten bei echten
+          // Alt-v12-Datenbanken ergänzt prepareSchema() sicher über PRAGMA table_info().
+          SHARED_TIMERS_SCHEMA,
         ],
       },
       {
@@ -1085,7 +1084,12 @@ export class DatabaseService {
       },
       {
         toVersion: 19,
-        statements: [],
+        // @capacitor-community/sqlite UtilsUpgrade.java bricht bei leerem statements-Array mit
+        // "Error: onUpgrade statement not given" ab. Idempotentes DDL verhindert den Absturz;
+        // fehlende note-Spalten auf Alt-v18-Datenbanken ergänzt prepareSchema().
+        statements: [
+          COOKING_EVENTS_SCHEMA,
+        ],
       },
       {
         toVersion: 20,
@@ -1583,28 +1587,35 @@ export class DatabaseService {
     const timerColumns = (timerColumnsResult.values ?? []) as { name?: string }[];
     const timerColNames = new Set(timerColumns.map(col => col.name).filter(Boolean));
     if (timerColNames.size > 0) {
+      let addedTimerColumns = false;
       if (!timerColNames.has('started_at')) {
         await db.execute("ALTER TABLE shared_timers ADD COLUMN started_at TEXT NOT NULL DEFAULT '';");
+        addedTimerColumns = true;
       }
       if (!timerColNames.has('target_finished_at')) {
         await db.execute('ALTER TABLE shared_timers ADD COLUMN target_finished_at TEXT;');
+        addedTimerColumns = true;
       }
       if (!timerColNames.has('paused_at')) {
         await db.execute('ALTER TABLE shared_timers ADD COLUMN paused_at TEXT;');
+        addedTimerColumns = true;
       }
       if (!timerColNames.has('completed_at')) {
         await db.execute('ALTER TABLE shared_timers ADD COLUMN completed_at TEXT;');
+        addedTimerColumns = true;
       }
       if (!timerColNames.has('completion_source')) {
         await db.execute(
           "ALTER TABLE shared_timers ADD COLUMN completion_source TEXT CHECK (completion_source IS NULL OR completion_source IN ('auto', 'manual'));",
         );
+        addedTimerColumns = true;
       }
       if (!timerColNames.has('created_by_device_id')) {
         await db.execute("ALTER TABLE shared_timers ADD COLUMN created_by_device_id TEXT NOT NULL DEFAULT '';");
+        addedTimerColumns = true;
       }
 
-      if (currentVersion < 13) {
+      if (currentVersion < 13 || addedTimerColumns) {
         await db.execute(`
           UPDATE shared_timers
           SET

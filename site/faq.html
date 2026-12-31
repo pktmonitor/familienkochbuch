@@ -198,12 +198,15 @@
           </details>
 
           <details class="faq-item">
-            <summary>Welche Rolle spielt die optionale lokale Sprachsteuerung?</summary>
+            <summary>Welche Rolle spielt die optionale lokale Sprachsteuerung und KI?</summary>
             <p>
-              Sie ist standardmäßig deaktiviert und nutzt keinerlei Cloud-KI. Erst nach bewusster
-              Aktivierung lassen sich Vorräte, Einkaufslisten, Timer und Kochschritte lokal per
-              On-Device-Spracherkennung oder Texteingabe steuern – jede Änderung wird vorab
-              angezeigt und bestätigt.
+              Sie ist standardmäßig deaktiviert und nutzt keinerlei Cloud-KI. Einfache Befehle
+              laufen lokal über einen deterministischen Regel-Parser per On-Device-Spracherkennung
+              oder Texteingabe. Zusätzlich ist die optionale lokale LLM-Anbindung
+              (<code>LiteRT-LM 0.21.0</code> + <code>Qwen3-1.7B</code>) im Quellcode integriert:
+              Das Modell wird erst nach ausdrücklicher Bestätigung und SHA-256-Prüfung geladen; der
+              native Android-Build und der physische Offline-Test auf Zielhardware stehen noch aus.
+              Jede Datenänderung erfordert weiterhin eine Bestätigung durch den Nutzer.
             </p>
           </details>
 

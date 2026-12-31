@@ -81,6 +81,34 @@
       <section class="section section-subtle">
         <div class="container faq-list">
           <article class="card">
+            <span class="editorial-index">Unreleased · Stand 2026-12-31 · Aktueller Quellcode</span>
+            <h2>Intelligente Vorratsprüfung, Einkaufsvorschläge &amp; lokale KI (Phase 24)</h2>
+            <ul class="clean-list">
+              <li>
+                <strong>Intelligente Vorratsprüfung (Heute &amp; Woche):</strong> Bedarfs- und
+                Bestandsabgleich mit Aktionen A–D, alternativen Gerichten (regelbasierend, offline)
+                und optionalen lokalen Vorrats-Benachrichtigungen.
+              </li>
+              <li>
+                <strong>Einkaufslisten-Vorschau aus der Vorratsprüfung:</strong> Netto-Berechnung
+                (<code>max(0, Gesamtbedarf − Vorrat − bereits auf Einkaufsliste)</code>) mit
+                Bestätigungsdialog ohne automatische Übernahme.
+              </li>
+              <li>
+                <strong>Optionale lokale KI (Phase 24):</strong> Integration von
+                <code>LiteRT-LM 0.21.0</code> + <code>Qwen3-1.7B</code> (Dynamic INT4, Standard:
+                deaktiviert), Download-/Modellverwaltung mit SHA-256-Prüfung, Tool-Allowlist sowie
+                erweiterten Status- und Vorschau-Ansichten.
+                <em>(Nativer Android-Build &amp; physischer Offline-Test auf Zielhardware stehen noch aus.)</em>
+              </li>
+              <li>
+                <strong>Prüfstand (Web/Vitest):</strong> 38 Testdateien, 328 Tests,
+                TypeScript-Prüfung und Produktionsbuild erfolgreich.
+              </li>
+            </ul>
+          </article>
+
+          <article class="card">
             <span class="editorial-index">v1.3.0-beta.1 · 2026-12-24 · versionCode 4 · Schema v17–v20</span>
             <h2>Universal Converter, Sprachsteuerung, Kochmodus, Tablet-Design &amp; Scanner</h2>
             <ul class="clean-list">

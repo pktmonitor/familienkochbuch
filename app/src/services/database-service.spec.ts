@@ -250,8 +250,11 @@ describe('DatabaseService – Migration Version 10', () => {
       'CREATE TABLE IF NOT EXISTS shared_timers',
     );
     expect(upgrades[9].toVersion).toBe(13);
+    expect(upgrades[9].statements.join('\n')).not.toContain(
+      'ALTER TABLE shared_timers ADD COLUMN started_at',
+    );
     expect(upgrades[9].statements.join('\n')).toContain(
-      'ALTER TABLE shared_timers ADD COLUMN target_finished_at TEXT;',
+      'CREATE TABLE IF NOT EXISTS shared_timers',
     );
     expect(upgrades[10].toVersion).toBe(14);
     expect(upgrades[10].statements.join('\n')).toContain(
@@ -289,6 +292,10 @@ describe('DatabaseService – Migration Version 10', () => {
       'CREATE TABLE IF NOT EXISTS cooking_pantry_consumptions',
     );
     expect(upgrades[15].toVersion).toBe(19);
+    expect(upgrades[15].statements.length).toBeGreaterThan(0);
+    expect(upgrades[15].statements.join('\n')).toContain(
+      'CREATE TABLE IF NOT EXISTS cooking_events',
+    );
     expect(upgrades[16].toVersion).toBe(20);
     expect(upgrades[16].statements.join('\n')).toContain(
       'CREATE TABLE IF NOT EXISTS product_catalog',
@@ -656,6 +663,44 @@ describe('DatabaseService – Migration Version 10', () => {
 
     expect(mocks.db.execute).not.toHaveBeenCalled();
     expect(mocks.db.run).not.toHaveBeenCalled();
+  });
+
+  it('führt alle nativen addUpgradeStatement-Blöcke (v0 → v20) fehlerfrei in echtem SQLite aus', async () => {
+    const initSqlJs = (await import('sql.js')).default;
+    const SQL = await initSqlJs();
+    const sqliteDb = new SQL.Database();
+
+    await service.getDatabase();
+    const [, upgrades] =
+      mocks.sqlite.addUpgradeStatement.mock.calls[0] as unknown as [
+        string,
+        { toVersion: number; statements: string[] }[],
+      ];
+
+    const sorted = [...upgrades].sort((a, b) => a.toVersion - b.toVersion);
+    for (const entry of sorted) {
+      // Spiegelt UtilsUpgrade.java: leere statements-Arrays brechen auf Android sofort ab.
+      expect(entry.statements.length).toBeGreaterThan(0);
+      for (const stmt of entry.statements) {
+        sqliteDb.exec(stmt);
+      }
+      sqliteDb.exec(`PRAGMA user_version = ${entry.toVersion};`);
+    }
+
+    const versionRes = sqliteDb.exec('PRAGMA user_version;');
+    expect(versionRes[0]?.values[0]?.[0]).toBe(20);
+
+    const timerCols = sqliteDb
+      .exec('PRAGMA table_info(shared_timers);')[0]
+      ?.values.map(row => row[1]);
+    expect(timerCols).toContain('started_at');
+    expect(timerCols).toContain('target_finished_at');
+    expect(timerCols).toContain('paused_at');
+    expect(timerCols).toContain('completed_at');
+    expect(timerCols).toContain('completion_source');
+    expect(timerCols).toContain('created_by_device_id');
+
+    sqliteDb.close();
   });
 
 });

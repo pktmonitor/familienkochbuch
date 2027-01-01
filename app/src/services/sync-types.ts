@@ -20,6 +20,7 @@ export type SyncableEntityType =
   | 'meal_slot'
   | 'meal_day_skip'
   | 'recipe_category'
+  | 'recipe_next_time_note'
   | 'sync_device';
 
 export type SyncOperation = 'upsert' | 'delete';

@@ -299,6 +299,161 @@
           </div>
         </section>
 
+        <!-- Nicht-blockierender Hinweis „Beim nächsten Mal“ beim Kochstart -->
+        <section
+          v-if="!notesBannerDismissed && (activeNextTimeNotes.length > 0 || showNewCookingNoteForm)"
+          class="cooking-ntn-banner"
+          aria-label="Hinweise für dieses Rezept"
+        >
+          <div class="cooking-ntn-head">
+            <div>
+              <span class="cooking-ntn-kicker">Beim nächsten Mal</span>
+              <h2 class="cooking-ntn-title">
+                {{
+                  activeNextTimeNotes.length === 1
+                    ? 'Dein letzter Hinweis zu diesem Rezept:'
+                    : `Hinweise zu diesem Rezept (${activeNextTimeNotes.length}):`
+                }}
+              </h2>
+            </div>
+            <div class="cooking-ntn-head-actions">
+              <button
+                v-if="!showNewCookingNoteForm"
+                type="button"
+                class="btn btn-secondary btn-sm"
+                :disabled="cookingNotesBusy"
+                @click="openNewCookingNoteForm"
+              >
+                + Neue Notiz
+              </button>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                @click="notesBannerDismissed = true"
+              >
+                Ignorieren
+              </button>
+            </div>
+          </div>
+
+          <p v-if="cookingNotesError" class="cooking-inline-error" role="alert">
+            {{ cookingNotesError }}
+          </p>
+
+          <ul v-if="activeNextTimeNotes.length > 0" class="cooking-ntn-list">
+            <li
+              v-for="note in activeNextTimeNotes"
+              :key="note.id"
+              class="cooking-ntn-item"
+              :class="{ 'is-acked': Boolean(note.acknowledged_at) }"
+            >
+              <template v-if="editingCookingNoteId === note.id">
+                <textarea
+                  v-model="editingCookingNoteText"
+                  rows="2"
+                  maxlength="600"
+                  class="cooking-ntn-textarea"
+                />
+                <div class="cooking-ntn-item-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" :disabled="cookingNotesBusy" @click="editingCookingNoteId = null">
+                    Abbrechen
+                  </button>
+                  <button type="button" class="btn btn-primary btn-sm" :disabled="cookingNotesBusy || !editingCookingNoteText.trim()" @click="saveCookingNoteEdit(note.id)">
+                    Speichern
+                  </button>
+                </div>
+              </template>
+              <template v-else>
+                <p class="cooking-ntn-text">{{ note.note_text }}</p>
+                <div class="cooking-ntn-meta-row">
+                  <span class="cooking-ntn-meta">
+                    {{ note.scope === 'personal' ? cookingMemberName(note.member_id) : 'Familiennotiz' }}
+                    <template v-if="note.acknowledged_at"> · Übernommen</template>
+                  </span>
+                  <div class="cooking-ntn-item-actions">
+                    <button
+                      v-if="!note.acknowledged_at"
+                      type="button"
+                      class="btn btn-primary btn-sm"
+                      :disabled="cookingNotesBusy"
+                      @click="acknowledgeCookingNote(note.id)"
+                    >
+                      Übernehmen
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm"
+                      :disabled="cookingNotesBusy"
+                      @click="startCookingNoteEdit(note)"
+                    >
+                      Bearbeiten
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm"
+                      :disabled="cookingNotesBusy"
+                      @click="archiveCookingNote(note.id)"
+                    >
+                      Archivieren
+                    </button>
+                  </div>
+                </div>
+              </template>
+            </li>
+          </ul>
+
+          <form
+            v-if="showNewCookingNoteForm"
+            class="cooking-ntn-new-form"
+            @submit.prevent="createCookingNote"
+          >
+            <div class="cooking-ntn-scope-row">
+              <button
+                type="button"
+                class="btn btn-sm"
+                :class="newCookingNoteScope === 'family' ? 'btn-primary' : 'btn-secondary'"
+                @click="newCookingNoteScope = 'family'"
+              >
+                Familiennotiz
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm"
+                :class="newCookingNoteScope === 'personal' ? 'btn-primary' : 'btn-secondary'"
+                :disabled="familyMembers.length === 0"
+                @click="newCookingNoteScope = 'personal'"
+              >
+                Persönlich
+              </button>
+            </div>
+            <select
+              v-if="newCookingNoteScope === 'personal' && familyMembers.length > 0"
+              v-model="newCookingNoteMemberId"
+              class="cooking-ntn-select"
+            >
+              <option v-for="member in familyMembers" :key="member.id" :value="member.id">
+                {{ member.name }}
+              </option>
+            </select>
+            <textarea
+              v-model="newCookingNoteText"
+              rows="2"
+              maxlength="600"
+              required
+              class="cooking-ntn-textarea"
+              placeholder="z. B. Käse erst in den letzten 10 Minuten hinzufügen"
+            />
+            <div class="cooking-ntn-item-actions">
+              <button type="button" class="btn btn-secondary btn-sm" :disabled="cookingNotesBusy" @click="showNewCookingNoteForm = false">
+                Abbrechen
+              </button>
+              <button type="submit" class="btn btn-primary btn-sm" :disabled="cookingNotesBusy || !newCookingNoteText.trim()">
+                Speichern
+              </button>
+            </div>
+          </form>
+        </section>
+
         <!-- Großer aktueller Arbeitsschritt -->
         <section
           v-if="totalSteps > 0"
@@ -696,6 +851,54 @@
           />
         </div>
 
+        <!-- Optionale „Beim nächsten Mal“-Notiz direkt mit Kochvorgang verknüpft -->
+        <div class="cooking-finish-block cooking-next-time-block">
+          <label for="cooking-next-time-note">
+            Möchtest du eine Notiz für das nächste Mal speichern? (optional)
+          </label>
+          <p class="cooking-empty-hint">
+            Wird getrennt von der offiziellen Rezeptbeschreibung gespeichert und mit diesem Kochvorgang verknüpft.
+          </p>
+          <div class="cooking-ntn-scope-row">
+            <button
+              type="button"
+              class="btn btn-sm"
+              :class="finishNextTimeScope === 'family' ? 'btn-primary' : 'btn-secondary'"
+              :disabled="completionBusy || photoBusy"
+              @click="finishNextTimeScope = 'family'"
+            >
+              Familiennotiz
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm"
+              :class="finishNextTimeScope === 'personal' ? 'btn-primary' : 'btn-secondary'"
+              :disabled="completionBusy || photoBusy || familyMembers.length === 0"
+              @click="selectFinishPersonalScope"
+            >
+              Persönliche Notiz
+            </button>
+          </div>
+          <select
+            v-if="finishNextTimeScope === 'personal' && familyMembers.length > 0"
+            v-model="finishNextTimeMemberId"
+            class="cooking-ntn-select"
+            :disabled="completionBusy || photoBusy"
+          >
+            <option v-for="member in familyMembers" :key="member.id" :value="member.id">
+              {{ member.name }}
+            </option>
+          </select>
+          <textarea
+            id="cooking-next-time-note"
+            v-model="finishNextTimeText"
+            rows="2"
+            maxlength="600"
+            placeholder="z. B. Beim nächsten Mal doppelte Soßenmenge oder 5 Min. kürzer backen"
+            :disabled="completionBusy || photoBusy"
+          />
+        </div>
+
         <!-- Kochfoto hinzufügen -->
         <div class="cooking-finish-block">
           <label>Kochfoto hinzufügen (optional)</label>
@@ -952,6 +1155,11 @@ import type { PantryItem, StorageLocation } from '../services/pantry-repository'
 import type { Recipe } from '../services/recipe-repository';
 import { formatIngredientQuantity } from '../services/recipe-scaling';
 import { formatTimerDuration, SharedTimerService } from '../services/shared-timer-service';
+import {
+  RecipeNextTimeNotesRepository,
+  type RecipeNextTimeNote,
+  type RecipeNextTimeNoteScope,
+} from '../services/recipe-next-time-notes-repository';
 import type { SharedTimerRecord } from '../services/sync-types';
 
 export interface CookingModeCompletePayload {
@@ -961,6 +1169,11 @@ export interface CookingModeCompletePayload {
   deductPantry: boolean;
   confirmEnableSettings: boolean;
   mappings: CookingIngredientMappingOverride[];
+  nextTimeNote?: {
+    text: string;
+    scope: RecipeNextTimeNoteScope;
+    memberId: string | null;
+  } | null;
 }
 
 const props = defineProps<{
@@ -1015,6 +1228,22 @@ const deductPantry = ref(true);
 const confirmEnableSettings = ref(false);
 const overridesByKey = ref<Record<string, CookingIngredientMappingOverride>>({});
 const expandedMappingKeys = ref<Record<string, boolean>>({});
+
+const nextTimeNotesRepo = new RecipeNextTimeNotesRepository();
+const activeNextTimeNotes = ref<RecipeNextTimeNote[]>([]);
+const notesBannerDismissed = ref(false);
+const cookingNotesBusy = ref(false);
+const cookingNotesError = ref<string | null>(null);
+const editingCookingNoteId = ref<string | null>(null);
+const editingCookingNoteText = ref('');
+const showNewCookingNoteForm = ref(false);
+const newCookingNoteScope = ref<RecipeNextTimeNoteScope>('family');
+const newCookingNoteMemberId = ref('');
+const newCookingNoteText = ref('');
+
+const finishNextTimeText = ref('');
+const finishNextTimeScope = ref<RecipeNextTimeNoteScope>('family');
+const finishNextTimeMemberId = ref('');
 
 let tickInterval: number | null = null;
 let autoFinishCheckPending = false;
@@ -1486,8 +1715,119 @@ function statusLabel(item: CookingIngredientDeductionPreview): string {
   }
 }
 
+async function loadCookingNextTimeNotes(): Promise<void> {
+  if (!props.recipe?.id) {
+    activeNextTimeNotes.value = [];
+    return;
+  }
+  try {
+    cookingNotesError.value = null;
+    activeNextTimeNotes.value = await nextTimeNotesRepo.listActiveForCookingStart(
+      props.recipe.id,
+      props.session?.cookedByMemberId ?? null,
+    );
+  } catch (err) {
+    cookingNotesError.value = err instanceof Error ? err.message : String(err);
+  }
+}
+
+function cookingMemberName(memberId: string | null): string {
+  if (!memberId) return 'Persönlich';
+  return props.familyMembers.find(m => m.id === memberId)?.name ?? 'Familienmitglied';
+}
+
+function openNewCookingNoteForm(): void {
+  newCookingNoteScope.value = 'family';
+  newCookingNoteMemberId.value =
+    props.session?.cookedByMemberId ?? props.familyMembers[0]?.id ?? '';
+  newCookingNoteText.value = '';
+  showNewCookingNoteForm.value = true;
+}
+
+async function createCookingNote(): Promise<void> {
+  if (!props.recipe?.id || !newCookingNoteText.value.trim()) return;
+  cookingNotesBusy.value = true;
+  cookingNotesError.value = null;
+  try {
+    await nextTimeNotesRepo.create({
+      recipe_id: props.recipe.id,
+      scope: newCookingNoteScope.value,
+      member_id: newCookingNoteScope.value === 'personal' ? newCookingNoteMemberId.value : null,
+      note_text: newCookingNoteText.value,
+    });
+    newCookingNoteText.value = '';
+    showNewCookingNoteForm.value = false;
+    await loadCookingNextTimeNotes();
+  } catch (err) {
+    cookingNotesError.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    cookingNotesBusy.value = false;
+  }
+}
+
+async function acknowledgeCookingNote(noteId: string): Promise<void> {
+  cookingNotesBusy.value = true;
+  cookingNotesError.value = null;
+  try {
+    await nextTimeNotesRepo.acknowledge(noteId);
+    await loadCookingNextTimeNotes();
+  } catch (err) {
+    cookingNotesError.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    cookingNotesBusy.value = false;
+  }
+}
+
+function startCookingNoteEdit(note: RecipeNextTimeNote): void {
+  editingCookingNoteId.value = note.id;
+  editingCookingNoteText.value = note.note_text;
+}
+
+async function saveCookingNoteEdit(noteId: string): Promise<void> {
+  if (!editingCookingNoteText.value.trim()) return;
+  cookingNotesBusy.value = true;
+  cookingNotesError.value = null;
+  try {
+    await nextTimeNotesRepo.update(noteId, { note_text: editingCookingNoteText.value });
+    editingCookingNoteId.value = null;
+    editingCookingNoteText.value = '';
+    await loadCookingNextTimeNotes();
+  } catch (err) {
+    cookingNotesError.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    cookingNotesBusy.value = false;
+  }
+}
+
+async function archiveCookingNote(noteId: string): Promise<void> {
+  cookingNotesBusy.value = true;
+  cookingNotesError.value = null;
+  try {
+    await nextTimeNotesRepo.archive(noteId);
+    await loadCookingNextTimeNotes();
+  } catch (err) {
+    cookingNotesError.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    cookingNotesBusy.value = false;
+  }
+}
+
+function selectFinishPersonalScope(): void {
+  finishNextTimeScope.value = 'personal';
+  if (!finishNextTimeMemberId.value) {
+    finishNextTimeMemberId.value =
+      props.session?.cookedByMemberId ?? props.familyMembers[0]?.id ?? '';
+  }
+}
+
 function submitCompletion(): void {
   if (!props.session || props.completionBusy || props.photoBusy) return;
+  const trimmedNextTime = finishNextTimeText.value.trim();
+  const nextTimeMember =
+    finishNextTimeScope.value === 'personal'
+      ? finishNextTimeMemberId.value || props.session.cookedByMemberId || props.familyMembers[0]?.id || null
+      : null;
+
   emit('complete', {
     servings: props.session.servings,
     memberId: props.session.cookedByMemberId,
@@ -1495,6 +1835,14 @@ function submitCompletion(): void {
     deductPantry: deductPantry.value,
     confirmEnableSettings: confirmEnableSettings.value,
     mappings: Object.values(overridesByKey.value),
+    nextTimeNote:
+      trimmedNextTime && (finishNextTimeScope.value === 'family' || nextTimeMember)
+        ? {
+            text: trimmedNextTime,
+            scope: finishNextTimeScope.value,
+            memberId: nextTimeMember,
+          }
+        : null,
   });
 }
 
@@ -1505,9 +1853,26 @@ watch(
     deductPantry.value = props.pantryCookingSettings.enabled;
     confirmEnableSettings.value = false;
     confirmAbortOpen.value = false;
+    notesBannerDismissed.value = false;
+    editingCookingNoteId.value = null;
+    showNewCookingNoteForm.value = false;
+    finishNextTimeText.value = '';
+    finishNextTimeScope.value = 'family';
+    finishNextTimeMemberId.value =
+      props.session?.cookedByMemberId ?? props.familyMembers[0]?.id ?? '';
     void loadTimers();
+    void loadCookingNextTimeNotes();
   },
   { immediate: true },
+);
+
+watch(
+  () => props.session?.cookedByMemberId,
+  () => {
+    if (props.visible && props.recipe?.id) {
+      void loadCookingNextTimeNotes();
+    }
+  },
 );
 
 watch(
@@ -2496,5 +2861,114 @@ onUnmounted(() => {
   .cooking-completion-card {
     padding: var(--space-3);
   }
+}
+
+.cooking-ntn-banner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-accent-primary);
+  background: var(--color-bg-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.cooking-ntn-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.cooking-ntn-kicker {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-accent-primary);
+}
+
+.cooking-ntn-title {
+  margin: 2px 0 0;
+  font-size: var(--text-base);
+  color: var(--color-text-primary);
+}
+
+.cooking-ntn-head-actions,
+.cooking-ntn-scope-row,
+.cooking-ntn-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cooking-ntn-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cooking-ntn-item {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cooking-ntn-item.is-acked {
+  opacity: 0.85;
+}
+
+.cooking-ntn-text {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-primary);
+  white-space: pre-wrap;
+}
+
+.cooking-ntn-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cooking-ntn-meta {
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.cooking-ntn-new-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.cooking-ntn-textarea,
+.cooking-ntn-select {
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.cooking-next-time-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 </style>

@@ -238,6 +238,14 @@
       Für heute ist noch kein Tagesplan vorhanden.
     </p>
 
+    <LeftoverRescueSection
+      v-if="leftoverRescue && leftoverWarningDays !== undefined"
+      :result="leftoverRescue"
+      :warning-days="leftoverWarningDays"
+      @update-warning-days="days => emit('update-leftover-warning-days', days)"
+      @open-suggestion="suggestion => emit('open-leftover-suggestion', suggestion)"
+    />
+
     <!-- Timer erscheinen auf der Heute-Tafel ausschließlich, wenn tatsächlich einer läuft oder fertig ist -->
     <SharedTimersCard
       :refresh-token="timerRefreshToken"
@@ -252,7 +260,12 @@
 import { computed } from 'vue';
 import SharedTimersCard from './SharedTimersCard.vue';
 import PantryCheckBanner from './PantryCheckBanner.vue';
+import LeftoverRescueSection from './LeftoverRescueSection.vue';
 import type { PantryCheckResult } from '../services/pantry-check-service';
+import type {
+  LeftoverRescueResult,
+  RecipeRescueSuggestion,
+} from '../services/leftover-rescue-service';
 import {
   HERO_KITCHEN_IMAGE,
   editorialImageForSlot,
@@ -286,6 +299,8 @@ const props = defineProps<{
   getTodayDisplayedPlanItem: (mealSlotId: string) => PlannedItem | null;
   timerRefreshToken?: number;
   pantryCheck?: PantryCheckResult | null;
+  leftoverRescue?: LeftoverRescueResult | null;
+  leftoverWarningDays?: number;
 }>();
 
 const emit = defineEmits<{
@@ -299,6 +314,8 @@ const emit = defineEmits<{
   (e: 'restore-skipped-meal', mealTypeId: string): void;
   (e: 'open-pantry-details'): void;
   (e: 'open-pantry-shopping'): void;
+  (e: 'update-leftover-warning-days', days: number): void;
+  (e: 'open-leftover-suggestion', suggestion: RecipeRescueSuggestion): void;
 }>();
 
 const heroKitchenImage = HERO_KITCHEN_IMAGE;

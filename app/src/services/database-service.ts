@@ -323,6 +323,37 @@ const STORAGE_LOCATIONS_PARENT_INDEX = `
   ON storage_locations(parent_id, sort_order, name);
 `;
 
+const RECIPE_NEXT_TIME_NOTES_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS recipe_next_time_notes (
+    id TEXT PRIMARY KEY NOT NULL,
+    recipe_id TEXT NOT NULL,
+    cooking_event_id TEXT,
+    scope TEXT NOT NULL CHECK (scope IN ('personal', 'family')),
+    member_id TEXT,
+    note_text TEXT NOT NULL CHECK (length(trim(note_text)) > 0),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+    acknowledged_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (recipe_id)
+      REFERENCES recipes(id) ON DELETE CASCADE,
+    FOREIGN KEY (cooking_event_id)
+      REFERENCES cooking_events(id) ON DELETE SET NULL,
+    FOREIGN KEY (member_id)
+      REFERENCES family_members(id) ON DELETE SET NULL
+  );
+`;
+
+const RECIPE_NEXT_TIME_NOTES_RECIPE_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_recipe_next_time_notes_recipe
+  ON recipe_next_time_notes(recipe_id, status, updated_at);
+`;
+
+const RECIPE_NEXT_TIME_NOTES_EVENT_INDEX = `
+  CREATE INDEX IF NOT EXISTS idx_recipe_next_time_notes_event
+  ON recipe_next_time_notes(cooking_event_id);
+`;
+
 const PANTRY_ITEMS_SCHEMA = `
   CREATE TABLE IF NOT EXISTS pantry_items (
     id TEXT PRIMARY KEY NOT NULL,
@@ -333,6 +364,7 @@ const PANTRY_ITEMS_SCHEMA = `
     storage_location_id TEXT,
     product_photo_id TEXT,
     best_before_date TEXT,
+    expiry_type TEXT NOT NULL DEFAULT 'mhd' CHECK (expiry_type IN ('mhd', 'use_by')),
     brand TEXT NOT NULL DEFAULT '',
     barcode TEXT NOT NULL DEFAULT '',
     purchase_price REAL CHECK (purchase_price IS NULL OR purchase_price >= 0),
@@ -1163,6 +1195,7 @@ export class DatabaseService {
         preparation_minutes INTEGER NOT NULL DEFAULT 0,
         cooking_minutes INTEGER NOT NULL DEFAULT 0,
         is_favorite INTEGER NOT NULL DEFAULT 0,
+        is_demo INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         archived_at TEXT
@@ -1223,6 +1256,9 @@ export class DatabaseService {
     await db.execute(COOKING_EVENTS_RECIPE_DATE_INDEX);
     await db.execute(COOKING_EVENTS_DATE_INDEX);
     await db.execute(COOKING_EVENTS_PLANNED_ITEM_INDEX);
+    await db.execute(RECIPE_NEXT_TIME_NOTES_SCHEMA);
+    await db.execute(RECIPE_NEXT_TIME_NOTES_RECIPE_INDEX);
+    await db.execute(RECIPE_NEXT_TIME_NOTES_EVENT_INDEX);
     await db.execute(WEEKLY_SHUFFLE_CONFIRMATIONS_SCHEMA);
     await db.execute(STORAGE_LOCATIONS_SCHEMA);
     await db.execute(STORAGE_LOCATIONS_PARENT_INDEX);
@@ -1362,6 +1398,11 @@ export class DatabaseService {
     if (recipeColNames.size > 0 && !recipeColNames.has('category_ids_json')) {
       await db.execute(
         "ALTER TABLE recipes ADD COLUMN category_ids_json TEXT NOT NULL DEFAULT '[]';",
+      );
+    }
+    if (recipeColNames.size > 0 && !recipeColNames.has('is_demo')) {
+      await db.execute(
+        'ALTER TABLE recipes ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0;',
       );
     }
 
@@ -1636,6 +1677,11 @@ export class DatabaseService {
         .filter(Boolean),
     );
     if (pantryColNames.size > 0) {
+      if (!pantryColNames.has('expiry_type')) {
+        await db.execute(
+          "ALTER TABLE pantry_items ADD COLUMN expiry_type TEXT NOT NULL DEFAULT 'mhd' CHECK (expiry_type IN ('mhd', 'use_by'));",
+        );
+      }
       if (!pantryColNames.has('brand')) {
         await db.execute("ALTER TABLE pantry_items ADD COLUMN brand TEXT NOT NULL DEFAULT '';");
       }
@@ -1656,6 +1702,11 @@ export class DatabaseService {
         );
       }
     }
+
+    // PROMPT 25C: Persönliche und gemeinsame „Beim nächsten Mal“-Notizen je Rezept.
+    await db.execute(RECIPE_NEXT_TIME_NOTES_SCHEMA);
+    await db.execute(RECIPE_NEXT_TIME_NOTES_RECIPE_INDEX);
+    await db.execute(RECIPE_NEXT_TIME_NOTES_EVENT_INDEX);
 
     // Version 16: shopping_items um Status 'bought' und Kauf-Verknüpfungsfelder verlustfrei neu aufbauen.
     const shoppingColumnsResult = await db.query('PRAGMA table_info(shopping_items);');

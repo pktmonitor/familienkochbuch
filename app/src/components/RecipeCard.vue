@@ -66,6 +66,10 @@
               {{ categoryLabel }}
             </span>
 
+            <span v-if="recipe.is_demo" class="recipe-card-demo-badge">
+              Beispiel
+            </span>
+
             <span v-if="totalMinutes > 0" class="recipe-card-time tabular-nums">
               {{ totalMinutes }} Min.
             </span>
@@ -312,6 +316,20 @@ const resolvedPhotoUrl = computed(() => {
 .recipe-card-category {
   color: var(--color-primary-text);
   font-weight: 600;
+}
+
+.recipe-card-demo-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-accent-border);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
 }
 
 .recipe-card-time {

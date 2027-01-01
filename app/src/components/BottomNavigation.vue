@@ -92,7 +92,8 @@ export type AnyAppView =
   | 'backup'
   | 'devices'
   | 'settings'
-  | 'voice';
+  | 'voice'
+  | 'cookbook';
 
 const props = withDefaults(
   defineProps<{
@@ -126,6 +127,7 @@ const MORE_SUBVIEWS = new Set<AnyAppView>([
   'devices',
   'settings',
   'voice',
+  'cookbook',
 ]);
 
 function isTabActive(tabView: NavTabView): boolean {

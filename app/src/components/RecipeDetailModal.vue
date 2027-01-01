@@ -41,6 +41,9 @@
           >
             {{ getRecipeCategoryDisplayLabel(recipe.category) }}
           </span>
+          <span v-if="recipe.is_demo" class="detail-demo-badge">
+            Beispielrezept · jederzeit unter „Mehr“ entfernbar
+          </span>
           <h2>{{ recipe.name }}</h2>
         </div>
 
@@ -229,6 +232,12 @@
           <p v-else class="empty-list">Keine Schritte angegeben</p>
         </section>
 
+        <!-- Persönliche & gemeinsame „Beim nächsten Mal“-Notizen (getrennt von offiziellen Rezeptdaten) -->
+        <RecipeNextTimeNotesSection
+          :recipe-id="recipe.id"
+          :family-members="familyMembers"
+        />
+
         <!-- Familienvorlieben direkt in der Detailansicht -->
         <section class="detail-section detail-preferences-section">
           <h3>Familienvorlieben</h3>
@@ -354,6 +363,14 @@
           <button
             type="button"
             class="btn btn-secondary"
+            @click="emit('open-large-print')"
+          >
+            Großdruck / Einfachansicht
+          </button>
+
+          <button
+            type="button"
+            class="btn btn-secondary"
             :disabled="pdfExportBusy"
             @click="emit('export-pdf')"
           >
@@ -365,7 +382,7 @@
             class="btn btn-secondary"
             @click="emit('open-share')"
           >
-            Teilen (.kochbuch)
+            Rezept teilen
           </button>
 
           <button
@@ -437,24 +454,54 @@
     </div>
   </div>
 
-  <!-- Einzelnes Rezept verschlüsselt teilen (.kochbuch) -->
+  <!-- Rezept lokal teilen (Text, A4-PDF, Bildkarte oder verschlüsselte .kochbuch-Datei) -->
   <div
     v-if="showShareDialog && recipe"
     class="modal-overlay delete-confirm-overlay"
     @click.self="emit('close-share')"
   >
     <div
-      class="modal-content delete-modal"
+      class="modal-content delete-modal recipe-share-modal"
       role="dialog"
       aria-modal="true"
       aria-labelledby="recipe-share-dialog-title"
       @click.stop
     >
-      <h2 id="recipe-share-dialog-title">Rezept verschlüsselt teilen</h2>
+      <h2 id="recipe-share-dialog-title">Rezept teilen</h2>
       <p>
-        Exportiert „{{ recipe.name }}“ inkl. Zutaten, Schritten und Foto als passwortgeschützte .kochbuch-Datei.
+        Alle Formate werden vollständig lokal auf deinem Gerät erzeugt – ohne Upload-Server.
       </p>
 
+      <div class="recipe-share-quick-actions">
+        <button
+          type="button"
+          class="btn btn-secondary"
+          :disabled="shareBusy || pdfExportBusy"
+          @click="emit('share-text')"
+        >
+          Als formatierten Text teilen
+        </button>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          :disabled="shareBusy || pdfExportBusy"
+          @click="emit('share-pdf')"
+        >
+          Als A4-PDF teilen
+        </button>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          :disabled="shareBusy || pdfExportBusy"
+          @click="emit('share-card')"
+        >
+          Als Bild-/Textkarte teilen
+        </button>
+      </div>
+
+      <hr class="recipe-share-divider" />
+
+      <h3 class="recipe-share-subtitle">Oder verschlüsselt als .kochbuch-Datei</h3>
       <form class="recipe-share-form" @submit.prevent="emit('export-kochbuch')">
         <label for="recipe-share-password">Export-Passwort (mind. 6 Zeichen)</label>
         <input
@@ -490,7 +537,7 @@
             :disabled="shareBusy"
             @click="emit('close-share')"
           >
-            Abbrechen
+            Schließen
           </button>
           <button
             type="submit"
@@ -508,6 +555,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import CategoryBadge from './CategoryBadge.vue';
+import RecipeNextTimeNotesSection from './RecipeNextTimeNotesSection.vue';
 import type { Recipe } from '../services/recipe-repository';
 import type { FamilyMember } from '../services/family-repository';
 import type { MealTypeWithSlots } from '../services/meal-config-types';
@@ -625,8 +673,12 @@ const emit = defineEmits<{
   (e: 'mark-cooked-now', recipe: Recipe): void;
   (e: 'start-timer', recipe: Recipe): void;
   (e: 'add-to-shopping', recipe: Recipe): void;
+  (e: 'open-large-print'): void;
   (e: 'export-pdf'): void;
   (e: 'open-share'): void;
+  (e: 'share-text'): void;
+  (e: 'share-pdf'): void;
+  (e: 'share-card'): void;
   (e: 'close-share'): void;
   (e: 'export-kochbuch'): void;
   (e: 'update:sharePassword', value: string): void;
@@ -669,6 +721,18 @@ function onServingsInput(event: Event): void {
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+.detail-demo-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-accent-border);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+  font-size: var(--text-xs);
+  font-weight: 600;
 }
 
 .detail-header h2 {
@@ -970,5 +1034,22 @@ function onServingsInput(event: Event): void {
   .detail-section {
     padding: var(--space-4);
   }
+}
+.recipe-share-quick-actions {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.recipe-share-divider {
+  border: 0;
+  border-top: 1px solid var(--color-border);
+  margin: 12px 0;
+}
+
+.recipe-share-subtitle {
+  margin: 0 0 8px;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
 }
 </style>

@@ -126,7 +126,8 @@ export type AppView =
   | 'backup'
   | 'devices'
   | 'settings'
-  | 'voice';
+  | 'voice'
+  | 'cookbook';
 
 const props = withDefaults(
   defineProps<{
@@ -191,6 +192,8 @@ const pageTitle = computed(() => {
       return 'Darstellung';
     case 'voice':
       return 'Sprachsteuerung & KI';
+    case 'cookbook':
+      return 'Internes Kochbuch';
     default:
       return 'Familienkochbuch';
   }

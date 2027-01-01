@@ -4,6 +4,30 @@
       <button
         type="button"
         class="more-hub-card"
+        data-testid="more-open-cookbook-btn"
+        @click="emit('navigate', 'cookbook')"
+      >
+        <div class="more-hub-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+            <path d="M9 7h7" />
+            <path d="M9 11h5" />
+          </svg>
+        </div>
+        <div class="more-hub-body">
+          <div class="more-hub-title-row">
+            <h2>Internes Kochbuch</h2>
+            <span class="status-badge status-badge-success tabular-nums">60 Rezepte</span>
+          </div>
+          <p>6 Küchen offline durchsuchen, einzeln oder gesammelt übernehmen und frei anpassen.</p>
+        </div>
+        <span class="more-hub-chevron" aria-hidden="true">›</span>
+      </button>
+
+      <button
+        type="button"
+        class="more-hub-card"
         @click="emit('navigate', 'timers')"
       >
         <div class="more-hub-icon is-accent" aria-hidden="true">
@@ -175,6 +199,52 @@
         </div>
         <span class="more-hub-chevron" aria-hidden="true">›</span>
       </button>
+
+      <button
+        type="button"
+        class="more-hub-card"
+        @click="emit('open-onboarding')"
+      >
+        <div class="more-hub-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3l2.6 5.3L20 9.1l-4 3.9.9 5.5L12 15.9 7.1 18.5 8 13l-4-3.9 5.4-.8L12 3z" />
+          </svg>
+        </div>
+        <div class="more-hub-body">
+          <div class="more-hub-title-row">
+            <h2>Einrichtungsassistent</h2>
+            <span class="status-badge status-badge-muted">Optional</span>
+          </div>
+          <p>Haushalt, Familie, Mahlzeiten, Kategorien oder die 6 Beispielrezepte erneut öffnen.</p>
+        </div>
+        <span class="more-hub-chevron" aria-hidden="true">›</span>
+      </button>
+
+      <button
+        v-if="demoRecipeCount > 0"
+        type="button"
+        class="more-hub-card is-danger"
+        data-testid="more-remove-demo-btn"
+        @click="emit('remove-demo')"
+      >
+        <div class="more-hub-icon is-danger" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6" />
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+            <path d="M10 11v6" />
+            <path d="M14 11v6" />
+            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+          </svg>
+        </div>
+        <div class="more-hub-body">
+          <div class="more-hub-title-row">
+            <h2>Beispieldaten entfernen</h2>
+            <span class="status-badge status-badge-muted tabular-nums">{{ demoRecipeCount }} Demo</span>
+          </div>
+          <p>Entfernt ausschließlich Beispielrezepte. Eigene Rezepte, Vorräte und Notizen bleiben geschützt.</p>
+        </div>
+        <span class="more-hub-chevron" aria-hidden="true">›</span>
+      </button>
     </div>
 
     <div class="more-offline-card">
@@ -189,7 +259,7 @@
 </template>
 
 <script setup lang="ts">
-export type MoreTargetView = 'categories' | 'timers' | 'family' | 'history' | 'backup' | 'devices' | 'settings' | 'voice';
+export type MoreTargetView = 'cookbook' | 'categories' | 'timers' | 'family' | 'history' | 'backup' | 'devices' | 'settings' | 'voice';
 
 withDefaults(
   defineProps<{
@@ -198,15 +268,19 @@ withDefaults(
     historyCount: number;
     timerCount?: number;
     categoryCount?: number;
+    demoRecipeCount?: number;
   }>(),
   {
     timerCount: 0,
     categoryCount: 0,
+    demoRecipeCount: 0,
   },
 );
 
 const emit = defineEmits<{
   (e: 'navigate', view: MoreTargetView): void;
+  (e: 'open-onboarding'): void;
+  (e: 'remove-demo'): void;
 }>();
 </script>
 
@@ -260,6 +334,16 @@ const emit = defineEmits<{
   background: var(--color-accent-soft);
   border-color: var(--color-accent-border);
   color: var(--color-accent-text);
+}
+
+.more-hub-card.is-danger:hover {
+  border-color: var(--color-danger-border);
+}
+
+.more-hub-icon.is-danger {
+  background: var(--color-danger-soft);
+  border-color: var(--color-danger-border);
+  color: var(--color-danger-text);
 }
 
 .more-hub-icon svg {

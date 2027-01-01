@@ -712,6 +712,7 @@ export class SyncTrackingService {
             ? row.suitable_meal_type_ids_json
             : '[]',
         is_favorite: Number(row.is_favorite ?? 0),
+        is_demo: Number(row.is_demo ?? 0) === 1 ? 1 : 0,
         default_servings: Number(row.default_servings ?? 4),
         preparation_minutes: Number(row.preparation_minutes ?? 0),
         cooking_minutes: Number(row.cooking_minutes ?? 0),
@@ -1204,7 +1205,7 @@ export class SyncTrackingService {
     if (this.suppressDepth > 0 || !itemId.trim()) return;
     const res = await db.query(
       `SELECT id, name, normalized_name, quantity, unit,
-              storage_location_id, product_photo_id, best_before_date,
+              storage_location_id, product_photo_id, best_before_date, expiry_type,
               brand, barcode, purchase_price, last_purchased_at,
               applied_movement_ids_json, product_id, category,
               ingredients_text, allergens_json, nutriments_json,
@@ -1248,6 +1249,33 @@ export class SyncTrackingService {
   ): Promise<void> {
     if (this.suppressDepth > 0 || !timerId.trim()) return;
     await this.recordDelete(db, 'shared_timer', timerId, { id: timerId });
+  }
+
+  public async recordRecipeNextTimeNoteSnapshot(
+    db: ISQLiteDBConnection,
+    noteId: string,
+  ): Promise<void> {
+    if (this.suppressDepth > 0 || !noteId.trim()) return;
+    const res = await db.query(
+      `SELECT id, recipe_id, cooking_event_id, scope, member_id,
+              note_text, status, acknowledged_at, created_at, updated_at
+       FROM recipe_next_time_notes WHERE id = ?`,
+      [noteId],
+    );
+    const row = (res.values ?? [])[0] as Record<string, unknown> | undefined;
+    if (!row) return;
+    await this.recordUpsert(db, 'recipe_next_time_note', noteId, row, {
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    });
+  }
+
+  public async recordRecipeNextTimeNoteDelete(
+    db: ISQLiteDBConnection,
+    noteId: string,
+  ): Promise<void> {
+    if (this.suppressDepth > 0 || !noteId.trim()) return;
+    await this.recordDelete(db, 'recipe_next_time_note', noteId, { id: noteId });
   }
 
   public async recordShoppingItemSnapshot(
@@ -1493,6 +1521,9 @@ export class SyncTrackingService {
       );
       await backfillIds('cooking_event', 'cooking_events', 'id', id =>
         this.recordCookingEventSnapshot(db, id),
+      );
+      await backfillIds('recipe_next_time_note', 'recipe_next_time_notes', 'id', id =>
+        this.recordRecipeNextTimeNoteSnapshot(db, id),
       );
       await backfillIds('shared_timer', 'shared_timers', 'id', id =>
         this.recordSharedTimerSnapshot(db, id),

@@ -108,6 +108,7 @@ const ENTITY_APPLY_PRIORITY: Record<SyncableEntityType, number> = {
   shopping_purchase: 19,
   cooking_pantry_consumption: 20,
   pantry_stock_movement: 21,
+  recipe_next_time_note: 22,
 };
 
 function computeMondayIso(dateIso: string): string {
@@ -850,6 +851,7 @@ export class SyncConflictResolver {
       shopping_purchase: { table: 'shopping_purchases', col: 'id' },
       pantry_stock_movement: { table: 'pantry_stock_movements', col: 'id' },
       cooking_pantry_consumption: { table: 'cooking_pantry_consumptions', col: 'id' },
+      recipe_next_time_note: { table: 'recipe_next_time_notes', col: 'id' },
       sync_device: { table: 'sync_devices', col: 'device_id' },
     };
     const spec = tableMap[entityType];
@@ -945,6 +947,9 @@ export class SyncConflictResolver {
         return;
       case 'shared_timer':
         await db.run(`DELETE FROM shared_timers WHERE id = ?`, [entityId], false);
+        return;
+      case 'recipe_next_time_note':
+        await db.run(`DELETE FROM recipe_next_time_notes WHERE id = ?`, [entityId], false);
         return;
       case 'shopping_item':
         await db.run(`DELETE FROM shopping_items WHERE id = ?`, [entityId], false);
@@ -1728,8 +1733,8 @@ export class SyncConflictResolver {
             id, name, description, category, category_id, category_ids_json,
             suitable_meal_type_ids_json, main_photo_id,
             default_servings, preparation_minutes, cooking_minutes,
-            is_favorite, created_at, updated_at, archived_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            is_favorite, is_demo, created_at, updated_at, archived_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             name = excluded.name,
             description = excluded.description,
@@ -1742,6 +1747,7 @@ export class SyncConflictResolver {
             preparation_minutes = excluded.preparation_minutes,
             cooking_minutes = excluded.cooking_minutes,
             is_favorite = excluded.is_favorite,
+            is_demo = excluded.is_demo,
             updated_at = excluded.updated_at,
             archived_at = excluded.archived_at`,
           [
@@ -1757,6 +1763,7 @@ export class SyncConflictResolver {
             Number(p.preparation_minutes ?? 0),
             Number(p.cooking_minutes ?? 0),
             p.is_favorite ? 1 : 0,
+            Number(p.is_demo ?? 0) === 1 || p.is_demo === true ? 1 : 0,
             String(p.created_at ?? now),
             String(p.updated_at ?? now),
             p.archived_at ? String(p.archived_at) : null,
@@ -2156,12 +2163,12 @@ export class SyncConflictResolver {
         await db.run(
           `INSERT INTO pantry_items (
             id, name, normalized_name, quantity, unit,
-            storage_location_id, product_photo_id, best_before_date,
+            storage_location_id, product_photo_id, best_before_date, expiry_type,
             brand, barcode, purchase_price, last_purchased_at,
             applied_movement_ids_json, product_id, category,
             ingredients_text, allergens_json, nutriments_json,
             source_attribution, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             name = excluded.name,
             normalized_name = excluded.normalized_name,
@@ -2170,6 +2177,7 @@ export class SyncConflictResolver {
             storage_location_id = excluded.storage_location_id,
             product_photo_id = excluded.product_photo_id,
             best_before_date = excluded.best_before_date,
+            expiry_type = excluded.expiry_type,
             brand = excluded.brand,
             barcode = excluded.barcode,
             purchase_price = excluded.purchase_price,
@@ -2191,6 +2199,7 @@ export class SyncConflictResolver {
             locationId,
             photoId,
             p.best_before_date ? String(p.best_before_date) : null,
+            p.expiry_type === 'use_by' ? 'use_by' : 'mhd',
             String(p.brand ?? ''),
             String(p.barcode ?? ''),
             p.purchase_price === null || p.purchase_price === undefined
@@ -3136,6 +3145,68 @@ export class SyncConflictResolver {
             String(p.device_id ?? event.origin_device_id),
             p.reverted_at ? String(p.reverted_at) : null,
             String(p.reverted_by_device_id ?? ''),
+            String(p.created_at ?? now),
+            String(p.updated_at ?? now),
+          ],
+          false,
+        );
+        return 'ok';
+      }
+
+      case 'recipe_next_time_note': {
+        const noteId = String(p.id ?? event.entity_id);
+        const recipeId = String(p.recipe_id ?? '').trim();
+        const noteText = String(p.note_text ?? '').trim();
+        if (!recipeId || !noteText) return 'ok';
+
+        const rRes = await db.query(`SELECT id FROM recipes WHERE id = ?`, [recipeId]);
+        if ((rRes.values ?? []).length === 0) {
+          return 'missing-parent';
+        }
+
+        const scope = p.scope === 'personal' ? 'personal' : 'family';
+        let memberId =
+          scope === 'personal' && p.member_id ? String(p.member_id).trim() || null : null;
+        if (memberId) {
+          const mRes = await db.query(`SELECT id FROM family_members WHERE id = ?`, [memberId]);
+          if ((mRes.values ?? []).length === 0) {
+            // Niemals eine persönliche Notiz stillschweigend in eine Familiennotiz umwandeln!
+            return 'missing-parent';
+          }
+        }
+
+        let cookingEventId = p.cooking_event_id ? String(p.cooking_event_id).trim() || null : null;
+        if (cookingEventId) {
+          const ceRes = await db.query(`SELECT id FROM cooking_events WHERE id = ?`, [cookingEventId]);
+          if ((ceRes.values ?? []).length === 0) {
+            cookingEventId = null;
+          }
+        }
+
+        const status = p.status === 'archived' ? 'archived' : 'active';
+        await db.run(
+          `INSERT INTO recipe_next_time_notes (
+            id, recipe_id, cooking_event_id, scope, member_id,
+            note_text, status, acknowledged_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            recipe_id = excluded.recipe_id,
+            cooking_event_id = COALESCE(excluded.cooking_event_id, recipe_next_time_notes.cooking_event_id),
+            scope = excluded.scope,
+            member_id = excluded.member_id,
+            note_text = excluded.note_text,
+            status = excluded.status,
+            acknowledged_at = excluded.acknowledged_at,
+            updated_at = excluded.updated_at`,
+          [
+            noteId,
+            recipeId,
+            cookingEventId,
+            scope,
+            memberId,
+            noteText,
+            status,
+            p.acknowledged_at ? String(p.acknowledged_at) : null,
             String(p.created_at ?? now),
             String(p.updated_at ?? now),
           ],

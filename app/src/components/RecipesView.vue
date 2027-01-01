@@ -180,6 +180,14 @@
             Kategorien
           </button>
 
+          <button
+            type="button"
+            class="filter-toggle-btn"
+            @click="emit('open-url-import')"
+          >
+            URL importieren
+          </button>
+
           <button type="button" class="create-btn" @click="emit('open-create')">
             + Rezept erstellen
           </button>
@@ -433,6 +441,9 @@
         <button type="button" class="create-btn" @click="emit('open-create')">
           Rezept erstellen
         </button>
+        <button type="button" class="btn btn-secondary btn-sm" @click="emit('open-cookbook')">
+          Internes Kochbuch (60 Rezepte)
+        </button>
       </div>
 
       <!-- Rezeptliste -->
@@ -580,6 +591,8 @@ const emit = defineEmits<{
   (e: 'remove-ingredient', ingredient: string): void;
   (e: 'reset-filters'): void;
   (e: 'open-create'): void;
+  (e: 'open-url-import'): void;
+  (e: 'open-cookbook'): void;
   (e: 'open-category-manage'): void;
   (e: 'open-recipe', recipe: Recipe): void;
   (e: 'toggle-favorite', recipeId: string): void;

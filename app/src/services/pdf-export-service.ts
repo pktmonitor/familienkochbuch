@@ -1,10 +1,36 @@
 import type { Recipe } from './recipe-repository';
 import { formatIngredientQuantity, scaleIngredientQuantity } from './recipe-scaling';
 
+import type { MealTypeWithSlots } from './meal-config-types';
+import type { PantryCheckItem } from './pantry-check-service';
+import type { ShoppingItem } from './shopping-types';
+import type { WeeklyPlan } from './weekly-plan-repository';
+
+export interface PdfNextTimeNoteItem {
+  label: string;
+  text: string;
+}
+
 export interface PdfExportOptions {
   servings: number;
   categoryLabel?: string | null;
   photoDataUrl?: string | null;
+  exportedAt?: Date;
+  nextTimeNotes?: ReadonlyArray<PdfNextTimeNoteItem>;
+  largePrint?: boolean;
+}
+
+export interface WeeklyPlanPdfOptions {
+  weeklyPlan: WeeklyPlan;
+  weekRangeLabel: string;
+  calendarWeekNumber: number;
+  mealTypes: ReadonlyArray<MealTypeWithSlots>;
+  recipesById: ReadonlyMap<string, Recipe> | Record<string, Recipe>;
+  missingIngredients?: ReadonlyArray<PantryCheckItem>;
+  shoppingItems?: ReadonlyArray<ShoppingItem>;
+  includeMissingIngredients?: boolean;
+  includeShoppingList?: boolean;
+  largePrint?: boolean;
   exportedAt?: Date;
 }
 
@@ -282,6 +308,14 @@ export async function generateRecipePdf(
       ? recipe.default_servings
       : 1;
 
+  const isLarge = Boolean(options.largePrint);
+  const titleSize = isLarge ? 25 : 20;
+  const titleStep = isLarge ? 30 : 25;
+  const headingSize = isLarge ? 16.5 : 13.5;
+  const bodySize = isLarge ? 13 : 10.5;
+  const lineStep = isLarge ? 19 : 15;
+  const metaSize = isLarge ? 12 : 10.5;
+
   const embeddedPhoto = await prepareEmbeddedJpeg(options.photoDataUrl);
   const exportedDateLabel = new Intl.DateTimeFormat('de-DE', {
     day: '2-digit',
@@ -299,7 +333,6 @@ export async function generateRecipePdf(
   const addNewPage = () => {
     pages.push([]);
     cursorY = A4_HEIGHT - MARGIN_TOP;
-    // Dezente Fortsetzungs-Kopfzeile auf Folgeseiten.
     pushCommand('0.45 0.43 0.39 rg');
     pushCommand(
       `BT /F2 9 Tf ${MARGIN_X} ${(A4_HEIGHT - 32).toFixed(2)} Td ${pdfStringHex(recipe.name)} Tj ET`,
@@ -323,7 +356,7 @@ export async function generateRecipePdf(
     y: number,
     font: 'F1' | 'F2',
     size: number,
-    rgb: [number, number, number] = [0.17, 0.16, 0.16],
+    rgb: [number, number, number] = [0.12, 0.12, 0.12],
   ) => {
     pushCommand(`${rgb[0]} ${rgb[1]} ${rgb[2]} rg`);
     pushCommand(`BT /${font} ${size} Tf ${x.toFixed(2)} ${y.toFixed(2)} Td ${pdfStringHex(text)} Tj ET`);
@@ -340,18 +373,18 @@ export async function generateRecipePdf(
       MARGIN_X,
       cursorY,
       'F2',
-      9.5,
+      isLarge ? 10.5 : 9.5,
       [0.77, 0.43, 0.31],
     );
-    cursorY -= 18;
+    cursorY -= isLarge ? 20 : 18;
   }
 
   // Titel
-  const titleLines = wrapPdfLines(recipe.name, CONTENT_WIDTH, 20, true);
+  const titleLines = wrapPdfLines(recipe.name, CONTENT_WIDTH, titleSize, true);
   for (const line of titleLines) {
-    ensureSpace(26);
-    drawTextLine(line, MARGIN_X, cursorY, 'F2', 20);
-    cursorY -= 25;
+    ensureSpace(titleStep + 2);
+    drawTextLine(line, MARGIN_X, cursorY, 'F2', titleSize);
+    cursorY -= titleStep;
   }
 
   cursorY -= 4;
@@ -364,11 +397,11 @@ export async function generateRecipePdf(
   if (recipe.cooking_minutes > 0) {
     metaParts.push(`Kochzeit: ${recipe.cooking_minutes} Min.`);
   }
-  const metaLines = wrapPdfLines(metaParts.join('   ·   '), CONTENT_WIDTH, 10.5, false);
+  const metaLines = wrapPdfLines(metaParts.join('   ·   '), CONTENT_WIDTH, metaSize, false);
   for (const line of metaLines) {
-    ensureSpace(16);
-    drawTextLine(line, MARGIN_X, cursorY, 'F1', 10.5, [0.41, 0.38, 0.35]);
-    cursorY -= 15;
+    ensureSpace(lineStep + 2);
+    drawTextLine(line, MARGIN_X, cursorY, 'F1', metaSize, [0.35, 0.33, 0.3]);
+    cursorY -= lineStep;
   }
 
   // Trennlinie
@@ -380,7 +413,7 @@ export async function generateRecipePdf(
   // Foto einbetten (falls vorhanden)
   if (embeddedPhoto) {
     const maxImgWidth = CONTENT_WIDTH;
-    const maxImgHeight = 215;
+    const maxImgHeight = isLarge ? 190 : 215;
     const scale = Math.min(
       maxImgWidth / embeddedPhoto.width,
       maxImgHeight / embeddedPhoto.height,
@@ -399,26 +432,26 @@ export async function generateRecipePdf(
 
   // Beschreibung
   if (recipe.description?.trim()) {
-    const descLines = wrapPdfLines(recipe.description.trim(), CONTENT_WIDTH, 10.5);
+    const descLines = wrapPdfLines(recipe.description.trim(), CONTENT_WIDTH, bodySize);
     for (const line of descLines) {
-      ensureSpace(16);
+      ensureSpace(lineStep + 2);
       if (line) {
-        drawTextLine(line, MARGIN_X, cursorY, 'F1', 10.5, [0.27, 0.25, 0.23]);
+        drawTextLine(line, MARGIN_X, cursorY, 'F1', bodySize, [0.22, 0.2, 0.19]);
       }
-      cursorY -= 15;
+      cursorY -= lineStep;
     }
     cursorY -= 8;
   }
 
   // Zutaten-Überschrift
-  ensureSpace(34);
-  drawTextLine('Zutaten', MARGIN_X, cursorY, 'F2', 13.5, [0.24, 0.42, 0.35]);
-  cursorY -= 18;
+  ensureSpace(headingSize + lineStep + 14);
+  drawTextLine('Zutaten', MARGIN_X, cursorY, 'F2', headingSize, [0.16, 0.34, 0.27]);
+  cursorY -= headingSize + 8;
 
   if (recipe.ingredients.length === 0) {
-    ensureSpace(16);
-    drawTextLine('Keine Zutaten angegeben.', MARGIN_X, cursorY, 'F1', 10.5, [0.45, 0.42, 0.39]);
-    cursorY -= 18;
+    ensureSpace(lineStep + 4);
+    drawTextLine('Keine Zutaten angegeben.', MARGIN_X, cursorY, 'F1', bodySize, [0.45, 0.42, 0.39]);
+    cursorY -= lineStep + 4;
   } else {
     for (const ingredient of recipe.ingredients) {
       const scaledQty = scaleIngredientQuantity(
@@ -434,17 +467,23 @@ export async function generateRecipePdf(
         ? `• ${amountText}  ${ingredient.name}`
         : `• ${ingredient.name}`;
 
-      const lines = wrapPdfLines(itemText, CONTENT_WIDTH - 8, 10.5);
-      ensureSpace(lines.length * 15 + 4);
+      const lines = wrapPdfLines(itemText, CONTENT_WIDTH - 10, bodySize);
+      // Normale 1-3-zeilige Zutaten zusammenhalten, überlange zeilenweise umbrechen
+      if (lines.length <= 4) {
+        ensureSpace(lines.length * lineStep + 2);
+      } else {
+        ensureSpace(lineStep + 2);
+      }
       for (const [lineIndex, line] of lines.entries()) {
+        ensureSpace(lineStep + 2);
         drawTextLine(
           line,
-          lineIndex === 0 ? MARGIN_X + 4 : MARGIN_X + 14,
+          lineIndex === 0 ? MARGIN_X + 4 : MARGIN_X + 16,
           cursorY,
           'F1',
-          10.5,
+          bodySize,
         );
-        cursorY -= 15;
+        cursorY -= lineStep;
       }
     }
   }
@@ -452,44 +491,333 @@ export async function generateRecipePdf(
   cursorY -= 12;
 
   // Zubereitung-Überschrift
-  ensureSpace(34);
-  drawTextLine('Zubereitung', MARGIN_X, cursorY, 'F2', 13.5, [0.24, 0.42, 0.35]);
-  cursorY -= 18;
+  ensureSpace(headingSize + lineStep + 16);
+  drawTextLine('Zubereitung', MARGIN_X, cursorY, 'F2', headingSize, [0.16, 0.34, 0.27]);
+  cursorY -= headingSize + 8;
 
   if (recipe.steps.length === 0) {
-    ensureSpace(16);
-    drawTextLine('Keine Zubereitungsschritte angegeben.', MARGIN_X, cursorY, 'F1', 10.5, [0.45, 0.42, 0.39]);
-    cursorY -= 18;
+    ensureSpace(lineStep + 4);
+    drawTextLine('Keine Zubereitungsschritte angegeben.', MARGIN_X, cursorY, 'F1', bodySize, [0.45, 0.42, 0.39]);
+    cursorY -= lineStep + 4;
   } else {
+    const stepIndent = isLarge ? 28 : 22;
     for (const [idx, step] of recipe.steps.entries()) {
       const prefix = `${idx + 1}.`;
-      const stepLines = wrapPdfLines(step, CONTENT_WIDTH - 24, 10.5);
-      ensureSpace(stepLines.length * 15 + 8);
+      const stepLines = wrapPdfLines(step, CONTENT_WIDTH - stepIndent - 4, bodySize);
+      const maxBlockHeight = A4_HEIGHT - MARGIN_TOP - MARGIN_BOTTOM - 40;
+      const estimatedBlock = stepLines.length * lineStep + 8;
+      if (estimatedBlock <= maxBlockHeight) {
+        ensureSpace(estimatedBlock);
+      } else {
+        // Sehr langer Schritt darf sinnvoll über mehrere Seiten laufen
+        ensureSpace(lineStep * 2 + 8);
+      }
 
       for (const [lineIdx, line] of stepLines.entries()) {
+        ensureSpace(lineStep + 2);
         if (lineIdx === 0) {
-          drawTextLine(prefix, MARGIN_X, cursorY, 'F2', 10.5, [0.24, 0.42, 0.35]);
+          drawTextLine(prefix, MARGIN_X, cursorY, 'F2', bodySize, [0.16, 0.34, 0.27]);
         }
         if (line) {
-          drawTextLine(line, MARGIN_X + 22, cursorY, 'F1', 10.5);
+          drawTextLine(line, MARGIN_X + stepIndent, cursorY, 'F1', bodySize);
         }
-        cursorY -= 15;
+        cursorY -= lineStep;
       }
-      cursorY -= 6;
+      cursorY -= isLarge ? 9 : 6;
+    }
+  }
+
+  // Optionale „Beim nächsten Mal“-Notizen
+  const notes = (options.nextTimeNotes ?? []).filter(n => n.text.trim().length > 0);
+  if (notes.length > 0) {
+    cursorY -= 8;
+    ensureSpace(headingSize + lineStep + 20);
+    pushCommand('0.86 0.83 0.78 RG 0.8 w');
+    pushCommand(`${MARGIN_X} ${cursorY.toFixed(2)} m ${(A4_WIDTH - MARGIN_X).toFixed(2)} ${cursorY.toFixed(2)} l S`);
+    cursorY -= 18;
+
+    drawTextLine('Beim nächsten Mal beachten', MARGIN_X, cursorY, 'F2', headingSize, [0.16, 0.34, 0.27]);
+    cursorY -= headingSize + 8;
+
+    for (const note of notes) {
+      const formatted = note.label.trim()
+        ? `${note.label.trim()}: ${note.text.trim()}`
+        : note.text.trim();
+      const noteLines = wrapPdfLines(`• ${formatted}`, CONTENT_WIDTH - 10, bodySize);
+      for (const [lineIdx, line] of noteLines.entries()) {
+        ensureSpace(lineStep + 2);
+        drawTextLine(line, lineIdx === 0 ? MARGIN_X + 4 : MARGIN_X + 14, cursorY, 'F1', bodySize, [0.24, 0.22, 0.2]);
+        cursorY -= lineStep;
+      }
+      cursorY -= 4;
     }
   }
 
   // Fußzeile auf jeder Seite ergänzen
   const totalPages = pages.length;
   for (let i = 0; i < totalPages; i += 1) {
-    const footerText = `Familienkochbuch · Exportiert am ${exportedDateLabel} · Seite ${i + 1} von ${totalPages}`;
+    const modeLabel = isLarge ? ' · Großdruck' : '';
+    const footerText = `Familienkochbuch${modeLabel} · Exportiert am ${exportedDateLabel} · Seite ${i + 1} von ${totalPages}`;
     pages[i].push('0.52 0.49 0.45 rg');
     pages[i].push(
       `BT /F1 8.5 Tf ${MARGIN_X} 26 Td ${pdfStringHex(footerText)} Tj ET`,
     );
   }
 
-  // PDF-Objekte zusammenbauen
+  return assemblePdfBytes(pages, embeddedPhoto);
+}
+
+function lookupRecipe(
+  recipesById: ReadonlyMap<string, Recipe> | Record<string, Recipe>,
+  id: string,
+): Recipe | undefined {
+  if (recipesById instanceof Map) {
+    return recipesById.get(id);
+  }
+  return (recipesById as Record<string, Recipe>)[id];
+}
+
+function formatPrintableDayLabel(isoDate: string): string {
+  const parts = isoDate.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return isoDate;
+  const date = new Date(parts[0], parts[1] - 1, parts[2]);
+  return new Intl.DateTimeFormat('de-DE', {
+    weekday: 'long',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(date);
+}
+
+/**
+ * Erstellt einen druckbaren A4-Wochenplan als PDF.
+ * Berücksichtigt ausschließlich aktivierte Mahlzeiten und Gerichtsfelder –
+ * deaktivierte Mahlzeiten erzeugen keine leeren Bereiche.
+ */
+export async function generateWeeklyPlanPdf(
+  options: WeeklyPlanPdfOptions,
+): Promise<Uint8Array> {
+  const isLarge = Boolean(options.largePrint);
+  const titleSize = isLarge ? 23 : 19;
+  const daySize = isLarge ? 14.5 : 12.5;
+  const bodySize = isLarge ? 12 : 10;
+  const lineStep = isLarge ? 17.5 : 14;
+
+  const exportedDateLabel = new Intl.DateTimeFormat('de-DE', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(options.exportedAt ?? new Date());
+
+  const activeMealTypes = [...options.mealTypes]
+    .filter(mt => mt.is_active && mt.archived_at === null)
+    .sort((a, b) => a.sort_order - b.sort_order);
+  const activeMealTypeIds = new Set(activeMealTypes.map(mt => mt.id));
+
+  const pages: string[][] = [[]];
+  let cursorY = A4_HEIGHT - MARGIN_TOP;
+
+  const pushCommand = (cmd: string) => {
+    pages[pages.length - 1].push(cmd);
+  };
+
+  const addNewPage = () => {
+    pages.push([]);
+    cursorY = A4_HEIGHT - MARGIN_TOP;
+    pushCommand('0.45 0.43 0.39 rg');
+    pushCommand(
+      `BT /F2 9 Tf ${MARGIN_X} ${(A4_HEIGHT - 32).toFixed(2)} Td ${pdfStringHex(`Wochenplan KW ${options.calendarWeekNumber} · ${options.weekRangeLabel}`)} Tj ET`,
+    );
+    pushCommand('0.88 0.85 0.80 RG 0.6 w');
+    pushCommand(
+      `${MARGIN_X} ${(A4_HEIGHT - 39).toFixed(2)} m ${(A4_WIDTH - MARGIN_X).toFixed(2)} ${(A4_HEIGHT - 39).toFixed(2)} l S`,
+    );
+    cursorY = A4_HEIGHT - 60;
+  };
+
+  const ensureSpace = (neededHeight: number) => {
+    if (cursorY - neededHeight < MARGIN_BOTTOM) {
+      addNewPage();
+    }
+  };
+
+  const drawTextLine = (
+    text: string,
+    x: number,
+    y: number,
+    font: 'F1' | 'F2',
+    size: number,
+    rgb: [number, number, number] = [0.12, 0.12, 0.12],
+  ) => {
+    pushCommand(`${rgb[0]} ${rgb[1]} ${rgb[2]} rg`);
+    pushCommand(`BT /${font} ${size} Tf ${x.toFixed(2)} ${y.toFixed(2)} Td ${pdfStringHex(text)} Tj ET`);
+  };
+
+  // Kopfbalken
+  pushCommand('0.24 0.42 0.35 rg');
+  pushCommand(`${MARGIN_X} ${(A4_HEIGHT - 34).toFixed(2)} ${CONTENT_WIDTH.toFixed(2)} 4 re f`);
+  cursorY = A4_HEIGHT - 56;
+
+  drawTextLine('FAMILIENKOCHBUCH · WOCHENPLAN', MARGIN_X, cursorY, 'F2', 9.5, [0.77, 0.43, 0.31]);
+  cursorY -= 20;
+
+  const titleText = `Kalenderwoche ${options.calendarWeekNumber}: ${options.weekRangeLabel}`;
+  for (const line of wrapPdfLines(titleText, CONTENT_WIDTH, titleSize, true)) {
+    ensureSpace(titleSize + 6);
+    drawTextLine(line, MARGIN_X, cursorY, 'F2', titleSize);
+    cursorY -= titleSize + 5;
+  }
+
+  cursorY -= 4;
+  pushCommand('0.86 0.83 0.78 RG 0.8 w');
+  pushCommand(`${MARGIN_X} ${cursorY.toFixed(2)} m ${(A4_WIDTH - MARGIN_X).toFixed(2)} ${cursorY.toFixed(2)} l S`);
+  cursorY -= 16;
+
+  const sortedDays = [...options.weeklyPlan.days].sort((a, b) =>
+    a.plan_date.localeCompare(b.plan_date),
+  );
+
+  for (const day of sortedDays) {
+    ensureSpace(daySize + lineStep * 2 + 12);
+    drawTextLine(formatPrintableDayLabel(day.plan_date), MARGIN_X, cursorY, 'F2', daySize, [0.16, 0.34, 0.27]);
+    cursorY -= daySize + 4;
+    pushCommand('0.88 0.85 0.80 RG 0.5 w');
+    pushCommand(`${MARGIN_X} ${(cursorY + 3).toFixed(2)} m ${(A4_WIDTH - MARGIN_X).toFixed(2)} ${(cursorY + 3).toFixed(2)} l S`);
+    cursorY -= 6;
+
+    // Nur aktive Mahlzeiten darstellen – deaktivierte erzeugen keine leeren Zeilen
+    const activeItemsForDay = day.planned_items.filter(item =>
+      activeMealTypeIds.has(item.meal_type_id),
+    );
+    let printedAnyForDay = false;
+
+    for (const mealType of activeMealTypes) {
+      const mealItems = activeItemsForDay.filter(item => item.meal_type_id === mealType.id);
+      if (mealItems.length === 0) continue;
+      printedAnyForDay = true;
+
+      const activeSlots = [...mealType.slots]
+        .filter(slot => slot.is_active && slot.archived_at === null)
+        .sort((a, b) => a.sort_order - b.sort_order);
+      const slotNameById = new Map(activeSlots.map(s => [s.id, s.name]));
+
+      ensureSpace(lineStep + 4);
+      drawTextLine(mealType.name, MARGIN_X + 6, cursorY, 'F2', bodySize, [0.3, 0.28, 0.26]);
+      cursorY -= lineStep;
+
+      for (const item of mealItems) {
+        const slotLabel = slotNameById.get(item.meal_slot_id);
+        const recipe = lookupRecipe(options.recipesById, item.recipe_id);
+        const recipeTitle = recipe?.name ?? 'Rezept';
+        const statusLabel = item.status === 'cooked' ? ' [gekocht]' : '';
+        const servingsLabel = item.servings > 0 ? ` (${item.servings} Port.)` : '';
+        const rowText = slotLabel
+          ? `• ${slotLabel}: ${recipeTitle}${servingsLabel}${statusLabel}`
+          : `• ${recipeTitle}${servingsLabel}${statusLabel}`;
+
+        for (const [idx, line] of wrapPdfLines(rowText, CONTENT_WIDTH - 24, bodySize).entries()) {
+          ensureSpace(lineStep + 2);
+          drawTextLine(line, idx === 0 ? MARGIN_X + 16 : MARGIN_X + 26, cursorY, 'F1', bodySize);
+          cursorY -= lineStep;
+        }
+      }
+      cursorY -= 2;
+    }
+
+    if (!printedAnyForDay) {
+      ensureSpace(lineStep + 2);
+      drawTextLine('Noch keine Gerichte geplant.', MARGIN_X + 10, cursorY, 'F1', bodySize, [0.5, 0.47, 0.44]);
+      cursorY -= lineStep;
+    }
+
+    cursorY -= 10;
+  }
+
+  // Optionale fehlende Zutaten
+  const missing = options.includeMissingIngredients
+    ? (options.missingIngredients ?? [])
+    : [];
+  if (missing.length > 0) {
+    ensureSpace(daySize + lineStep * 2 + 20);
+    pushCommand('0.86 0.83 0.78 RG 0.8 w');
+    pushCommand(`${MARGIN_X} ${cursorY.toFixed(2)} m ${(A4_WIDTH - MARGIN_X).toFixed(2)} ${cursorY.toFixed(2)} l S`);
+    cursorY -= 18;
+
+    drawTextLine('Fehlende Zutaten für diese Woche', MARGIN_X, cursorY, 'F2', daySize, [0.16, 0.34, 0.27]);
+    cursorY -= daySize + 8;
+
+    for (const item of missing) {
+      const amount = item.shortfallDisplay || item.requiredDisplay || '';
+      const lineText = amount ? `[ ] ${amount}  ${item.name}` : `[ ] ${item.name}`;
+      for (const [idx, line] of wrapPdfLines(lineText, CONTENT_WIDTH - 12, bodySize).entries()) {
+        ensureSpace(lineStep + 2);
+        drawTextLine(line, idx === 0 ? MARGIN_X + 6 : MARGIN_X + 20, cursorY, 'F1', bodySize);
+        cursorY -= lineStep;
+      }
+    }
+    cursorY -= 10;
+  }
+
+  // Optionale Einkaufsliste (gruppiert nach Kategorie)
+  const shopping = options.includeShoppingList
+    ? (options.shoppingItems ?? []).filter(item => item.status === 'open')
+    : [];
+  if (shopping.length > 0) {
+    ensureSpace(daySize + lineStep * 2 + 20);
+    pushCommand('0.86 0.83 0.78 RG 0.8 w');
+    pushCommand(`${MARGIN_X} ${cursorY.toFixed(2)} m ${(A4_WIDTH - MARGIN_X).toFixed(2)} ${cursorY.toFixed(2)} l S`);
+    cursorY -= 18;
+
+    drawTextLine('Einkaufsliste', MARGIN_X, cursorY, 'F2', daySize, [0.16, 0.34, 0.27]);
+    cursorY -= daySize + 8;
+
+    const byCategory = new Map<string, ShoppingItem[]>();
+    for (const item of shopping) {
+      const cat = item.category?.trim() || 'Sonstiges';
+      const list = byCategory.get(cat) ?? [];
+      list.push(item);
+      byCategory.set(cat, list);
+    }
+
+    for (const [cat, items] of byCategory.entries()) {
+      ensureSpace(lineStep * 2 + 4);
+      drawTextLine(cat, MARGIN_X + 4, cursorY, 'F2', bodySize, [0.3, 0.28, 0.26]);
+      cursorY -= lineStep;
+
+      for (const item of items) {
+        const qtyStr = item.quantity !== null && Number.isFinite(item.quantity)
+          ? formatIngredientQuantity(item.quantity)
+          : '';
+        const amount = [qtyStr, item.unit?.trim()].filter(Boolean).join(' ');
+        const text = amount ? `[ ] ${amount}  ${item.name}` : `[ ] ${item.name}`;
+        for (const [idx, line] of wrapPdfLines(text, CONTENT_WIDTH - 20, bodySize).entries()) {
+          ensureSpace(lineStep + 2);
+          drawTextLine(line, idx === 0 ? MARGIN_X + 12 : MARGIN_X + 26, cursorY, 'F1', bodySize);
+          cursorY -= lineStep;
+        }
+      }
+      cursorY -= 4;
+    }
+  }
+
+  const totalPages = pages.length;
+  for (let i = 0; i < totalPages; i += 1) {
+    const modeLabel = isLarge ? ' · Großdruck' : '';
+    const footerText = `Familienkochbuch${modeLabel} · Wochenplan KW ${options.calendarWeekNumber} · Exportiert am ${exportedDateLabel} · Seite ${i + 1} von ${totalPages}`;
+    pages[i].push('0.52 0.49 0.45 rg');
+    pages[i].push(
+      `BT /F1 8.5 Tf ${MARGIN_X} 26 Td ${pdfStringHex(footerText)} Tj ET`,
+    );
+  }
+
+  return assemblePdfBytes(pages, null);
+}
+
+function assemblePdfBytes(
+  pages: string[][],
+  embeddedPhoto: EmbeddedJpegImage | null,
+): Uint8Array {
+  const totalPages = pages.length;
   const encoder = new TextEncoder();
   const chunks: Uint8Array[] = [];
   let byteOffset = 0;
@@ -504,7 +832,7 @@ export async function generateRecipePdf(
 
   appendText('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
 
-  const offsets: number[] = [0]; // Index 0 bleibt frei
+  const offsets: number[] = [0];
   const nextObjNum = () => offsets.length;
 
   const catalogObj = nextObjNum();

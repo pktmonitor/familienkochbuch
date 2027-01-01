@@ -1,5 +1,6 @@
 package de.familienkochbuch.app;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Build;
 import android.view.View;
@@ -20,8 +21,17 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ProductScannerPlugin.class);
         registerPlugin(LocalVoiceAiPlugin.class);
         registerPlugin(LocalLlmPlugin.class);
+        registerPlugin(ShareTargetPlugin.class);
         super.onCreate(savedInstanceState);
+        ShareTargetPlugin.captureIntent(getIntent());
         applyImmersiveMode();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        ShareTargetPlugin.captureIntent(intent);
     }
 
     private void applyImmersiveMode() {

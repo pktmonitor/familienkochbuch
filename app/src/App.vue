@@ -264,6 +264,8 @@
         :get-today-displayed-plan-item="getTodayDisplayedPlanItem"
         :timer-refresh-token="timerRefreshToken"
         :pantry-check="todayPantryCheck"
+        :leftover-rescue="leftoverRescueResult"
+        :leftover-warning-days="leftoverWarningDays"
         @open-weekly="openWeeklyPlanView"
         @open-meal-config="openMealConfigModal"
         @open-timers="openTimersView()"
@@ -274,6 +276,8 @@
         @restore-skipped-meal="restoreSkippedMealToday"
         @open-pantry-details="openTodayPantryDetails"
         @open-pantry-shopping="openPantryShoppingProposal('today')"
+        @update-leftover-warning-days="updateLeftoverWarningDays"
+        @open-leftover-suggestion="openLeftoverSuggestion"
       />
 
       <!-- Wochenplanung -->
@@ -386,6 +390,8 @@
         @analyze-template-apply="analyzeWeeklyTemplateApply"
         @clear-apply-preview="clearWeeklyApplyPreview"
         @confirm-apply-preview="confirmWeeklyApplyPreview"
+        @export-weekly-pdf="handleExportWeeklyPlanPdf"
+        @share-weekly-pdf="handleShareWeeklyPlanPdf"
         @create-shopping-list="openWeeklyShoppingPreview"
         @open-weekly-pantry-details="openWeeklyPantryDetails"
         @open-weekly-pantry-shopping="openPantryShoppingProposal('week')"
@@ -402,6 +408,7 @@
         :recipes="recipes"
         :family-members="familyMembers"
         :consumptions-by-event-id="cookingConsumptionsByEventId"
+        :next-time-notes-by-event-id="nextTimeNotesByEventId"
         :pantry-items="pantryCatalog"
         :storage-locations="storageLocationsCatalog"
         :pantry-cooking-settings="pantryCookingSettings"
@@ -546,7 +553,10 @@
         :history-count="cookingHistory.length"
         :timer-count="activeTimerCount"
         :category-count="activeRecipeCategoriesCount"
+        :demo-recipe-count="demoRecipeCount"
         @navigate="openMoreSubView"
+        @open-onboarding="openOnboardingWizard"
+        @remove-demo="requestRemoveDemoRecipes"
       />
 
       <!-- Eigenständige Essens-Timer-Ansicht -->
@@ -589,6 +599,14 @@
         :settings="voiceSettings"
         @update-settings="saveVoiceSettings"
         @open-assistant="openVoiceAssistantModal"
+      />
+
+      <!-- Internes Offline-Kochbuch (60 Rezepte, selektiv übernehmbar & anpassbar) -->
+      <InternalCookbookView
+        v-else-if="currentView === 'cookbook'"
+        @imported="handleCookbookImported"
+        @open-existing-recipe="openExistingRecipeFromCookbook"
+        @open-converter="openMoreSubView('backup')"
       />
 
       <!-- Rezeptübersicht & Archiv -->
@@ -648,6 +666,8 @@
         @remove-ingredient="removeSelectedIngredient"
         @reset-filters="resetRecipeFilters"
         @open-create="openCreateForm"
+        @open-url-import="openUrlRecipeImportModal"
+        @open-cookbook="openCookbookView"
         @open-category-manage="openRecipeCategoryManageModal"
         @open-recipe="openRecipe"
         @toggle-favorite="toggleFavorite"
@@ -701,8 +721,12 @@
       @mark-cooked-now="openCookConfirmForRecipe"
       @start-timer="startTimerForRecipe"
       @add-to-shopping="openRecipeShoppingPreview"
-      @export-pdf="exportSelectedRecipePdf"
+      @open-large-print="openLargePrintRecipeView"
+      @export-pdf="exportSelectedRecipePdf()"
       @open-share="openRecipeShareDialog"
+      @share-text="handleShareRecipeText"
+      @share-pdf="handleShareRecipePdf"
+      @share-card="handleShareRecipeCard"
       @close-share="closeRecipeShareDialog"
       @export-kochbuch="exportSelectedRecipeKochbuch"
       @update:share-password="recipeSharePassword = $event"
@@ -914,6 +938,112 @@
       @apply-weekly-suggestions="applyWeeklySuggestionsFromVoice"
     />
 
+    <!-- Optionaler Einrichtungsassistent bei Erststart oder aus „Mehr“ -->
+    <OnboardingWizardModal
+      v-if="showOnboardingWizard"
+      @completed="handleOnboardingCompleted"
+      @skipped="handleOnboardingSkipped"
+      @open-import="handleOnboardingOpenImport"
+      @open-new-recipe="handleOnboardingOpenNewRecipe"
+    />
+
+    <!-- Reste-Retter Rezeptdetails -->
+    <LeftoverRescueDetailModal
+      v-if="activeLeftoverSuggestion"
+      :suggestion="activeLeftoverSuggestion"
+      :slot-options="todayPlanSlotOptions"
+      :planning-busy="weeklyBusy"
+      @close="activeLeftoverSuggestion = null"
+      @add-missing-to-shopping="handleLeftoverAddToShopping"
+      @assign-today="handleLeftoverAssignToday"
+      @start-cooking="handleLeftoverStartCooking"
+    />
+
+    <!-- Android „Teilen → Familienkochbuch“ & manueller URL-/Text-Rezeptimport -->
+    <UrlRecipeImportModal
+      v-if="showUrlRecipeImportModal"
+      :initial-url="urlRecipeImportInitialUrl"
+      :initial-shared-text="urlRecipeImportInitialText"
+      :from-android-share="urlRecipeImportFromShare"
+      @close="closeUrlRecipeImportModal"
+      @imported="handleUrlRecipeImported"
+      @edit-manual="handleUrlRecipeEditManual"
+    />
+
+    <!-- Großdruck / Einfachansicht (Oma-Modus) -->
+    <LargePrintRecipeView
+      v-if="showLargePrintRecipe && selectedRecipe"
+      :recipe="selectedRecipe"
+      :target-servings="effectiveTargetServings"
+      :category-label="categoryLabelForCard(selectedRecipe)"
+      :photo-preview="selectedRecipePhotoPreview"
+      :scaled-ingredients="largePrintScaledIngredients"
+      :next-time-notes="selectedRecipeNextTimeNotesForPrint"
+      :pdf-busy="pdfExportBusy"
+      @close="showLargePrintRecipe = false"
+      @export-large-pdf="exportSelectedRecipePdf(true)"
+      @open-share="openRecipeShareDialog"
+    />
+
+    <!-- Bestätigungsdialog: Beispieldaten entfernen (ohne window.confirm) -->
+    <div
+      v-if="showRemoveDemoConfirm"
+      class="modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="remove-demo-dialog-title"
+      @click="cancelRemoveDemoRecipes"
+    >
+      <div class="modal-content demo-remove-dialog" @click.stop>
+        <h2 id="remove-demo-dialog-title">Beispieldaten entfernen?</h2>
+        <p>
+          Möchtest du {{ demoRecipeCount === 1 ? 'das 1 Beispielrezept' : 'alle ' + demoRecipeCount + ' Beispielrezepte' }}
+          entfernen?
+        </p>
+        <p class="demo-remove-note">
+          Deine eigenen Rezepte, Vorratsbestände und Notizen bleiben vollständig geschützt.
+          Falls ein Beispielrezept bereits gekocht wurde, wird es nur archiviert, damit die Kochhistorie erhalten bleibt.
+        </p>
+        <p v-if="removeDemoError" class="demo-remove-error" role="alert">
+          {{ removeDemoError }}
+        </p>
+        <div class="demo-remove-actions">
+          <button
+            type="button"
+            class="btn btn-secondary"
+            :disabled="removeDemoBusy"
+            @click="cancelRemoveDemoRecipes"
+          >
+            Abbrechen
+          </button>
+          <button
+            type="button"
+            class="btn btn-danger"
+            :disabled="removeDemoBusy"
+            @click="confirmRemoveDemoRecipes"
+          >
+            {{ removeDemoBusy ? 'Entferne …' : 'Beispieldaten entfernen' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div
+      v-if="removeDemoFeedback"
+      class="demo-feedback-toast"
+      role="status"
+      aria-live="polite"
+    >
+      <span>{{ removeDemoFeedback }}</span>
+      <button
+        type="button"
+        class="btn btn-secondary btn-sm"
+        @click="removeDemoFeedback = ''"
+      >
+        OK
+      </button>
+    </div>
+
     <BottomNavigation
       :current-view="currentView"
       :visible="showBottomNav"
@@ -1027,6 +1157,44 @@ import TimersView from './components/TimersView.vue';
 import CookingModeView, { type CookingModeCompletePayload } from './components/CookingModeView.vue';
 import VoiceAssistantModal, { type CookingVoiceStepCommand } from './components/VoiceAssistantModal.vue';
 import VoiceAiSettingsView from './components/VoiceAiSettingsView.vue';
+import OnboardingWizardModal from './components/OnboardingWizardModal.vue';
+import InternalCookbookView from './components/InternalCookbookView.vue';
+import LeftoverRescueDetailModal, {
+  type TodayPlanSlotOption,
+} from './components/LeftoverRescueDetailModal.vue';
+import UrlRecipeImportModal from './components/UrlRecipeImportModal.vue';
+import LargePrintRecipeView from './components/LargePrintRecipeView.vue';
+import {
+  generateWeeklyPlanPdf,
+  type PdfNextTimeNoteItem,
+} from './services/pdf-export-service';
+import {
+  formatRecipeAsText,
+  generateRecipeShareCardPng,
+  shareBinaryFileLocally,
+  shareTextLocally,
+} from './services/recipe-share-service';
+import {
+  addSharedIntentListener,
+  consumePendingShare,
+  type IncomingSharePayload,
+} from './services/share-target-plugin';
+import type {
+  SaveUrlDraftResult,
+  UrlRecipeImportDraft,
+} from './services/url-recipe-import-service';
+import {
+  computeLeftoverRescue,
+  loadLeftoverRescueSettings,
+  saveLeftoverRescueSettings,
+  type LeftoverRescueResult,
+  type RecipeRescueSuggestion,
+} from './services/leftover-rescue-service';
+import { DemoOnboardingService } from './services/demo-onboarding-service';
+import {
+  RecipeNextTimeNotesRepository,
+  type RecipeNextTimeNote,
+} from './services/recipe-next-time-notes-repository';
 import { LocalVoiceAiService } from './services/local-voice-service';
 import {
   DEFAULT_LOCAL_VOICE_SETTINGS,
@@ -1123,6 +1291,11 @@ export default defineComponent({
     DisplaySettingsView,
     VoiceAssistantModal,
     VoiceAiSettingsView,
+    OnboardingWizardModal,
+    InternalCookbookView,
+    LeftoverRescueDetailModal,
+    UrlRecipeImportModal,
+    LargePrintRecipeView,
   },
 
   setup() {
@@ -1136,6 +1309,19 @@ export default defineComponent({
       const mediaRepository = new MediaRepository();
       const familyRepository = new FamilyRepository();
       const mealConfigRepository = new MealConfigRepository();
+      const demoOnboardingService = new DemoOnboardingService();
+      const showOnboardingWizard = ref(false);
+      const showLargePrintRecipe = ref(false);
+      const selectedRecipeNextTimeNotesForPrint = ref<PdfNextTimeNoteItem[]>([]);
+      const showUrlRecipeImportModal = ref(false);
+      const urlRecipeImportInitialUrl = ref('');
+      const urlRecipeImportInitialText = ref('');
+      const urlRecipeImportFromShare = ref(false);
+      const lastHandledShareIds = new Set<string>();
+      const showRemoveDemoConfirm = ref(false);
+      const removeDemoBusy = ref(false);
+      const removeDemoError = ref('');
+      const removeDemoFeedback = ref('');
 
       const recipeCategories = RECIPE_CATEGORY_OPTIONS;
       const recipeCategoryRecords = ref<RecipeCategoryRecord[]>([]);
@@ -1150,6 +1336,9 @@ export default defineComponent({
     // State
     const recipes = ref<Recipe[]>([]);
     const archivedRecipes = ref<Recipe[]>([]);
+    const demoRecipeCount = computed(() =>
+      recipes.value.filter(r => r.is_demo === true).length,
+    );
     const loading = ref(true);
     const error = ref<string | null>(null);
     const searchQuery = ref('');
@@ -1226,7 +1415,8 @@ export default defineComponent({
       | 'backup'
       | 'devices'
       | 'settings'
-      | 'voice';
+      | 'voice'
+      | 'cookbook';
     const currentView = ref<AppRootView>('home');
     const previousViewBeforeTimers = ref<AppRootView>('home');
     const timerPrefillRecipeId = ref<string | null>(null);
@@ -1236,6 +1426,8 @@ export default defineComponent({
     const cookingConsumptionService = CookingConsumptionService.getInstance();
     const pantryCatalog = ref<PantryItem[]>([]);
     const storageLocationsCatalog = ref<StorageLocation[]>([]);
+    const recipeNextTimeNotesRepo = new RecipeNextTimeNotesRepository();
+    const nextTimeNotesByEventId = ref<Record<string, RecipeNextTimeNote[]>>({});
     const pantryCookingSettings = ref<PantryCookingDeductionSettings>({
       ...DEFAULT_UPGRADED_PANTRY_COOKING_SETTINGS,
     });
@@ -3193,7 +3385,42 @@ export default defineComponent({
       photoError.value = null;
     };
 
-    const exportSelectedRecipePdf = async (): Promise<void> => {
+    const loadActiveNotesForPrint = async (recipeId: string): Promise<PdfNextTimeNoteItem[]> => {
+      try {
+        const notesRepo = new RecipeNextTimeNotesRepository();
+        const active = await notesRepo.listByRecipe(recipeId, { includeArchived: false });
+        const memberNames = new Map(familyMembers.value.map(m => [m.id, m.name]));
+        return active.map(n => ({
+          label:
+            n.scope === 'family'
+              ? 'Familie'
+              : n.member_id
+                ? memberNames.get(n.member_id) || 'Persönlich'
+                : 'Persönlich',
+          text: n.note_text,
+        }));
+      } catch {
+        return [];
+      }
+    };
+
+    const largePrintScaledIngredients = computed(() =>
+      scaledIngredients.value.map((ing, idx) => ({
+        key: ing.id || String(idx),
+        amountText: [ing.displayQuantity, ing.unit?.trim()].filter(Boolean).join(' '),
+        name: ing.name,
+      })),
+    );
+
+    const openLargePrintRecipeView = async (): Promise<void> => {
+      if (!selectedRecipe.value) return;
+      selectedRecipeNextTimeNotesForPrint.value = await loadActiveNotesForPrint(
+        selectedRecipe.value.id,
+      );
+      showLargePrintRecipe.value = true;
+    };
+
+    const exportSelectedRecipePdf = async (largePrint = false): Promise<void> => {
       const recipe = selectedRecipe.value;
       if (!recipe || pdfExportBusy.value) return;
 
@@ -3202,12 +3429,16 @@ export default defineComponent({
       detailExportError.value = null;
 
       try {
+        const nextTimeNotes = await loadActiveNotesForPrint(recipe.id);
         const pdfBytes = await generateRecipePdf(recipe, {
           servings: effectiveTargetServings.value,
           categoryLabel: categoryLabelForCard(recipe),
           photoDataUrl: selectedRecipePhotoPreview.value,
+          nextTimeNotes,
+          largePrint,
         });
-        const filename = sanitizeExportFilename(recipe.name, '.pdf');
+        const suffix = largePrint ? '-grossdruck.pdf' : '.pdf';
+        const filename = sanitizeExportFilename(recipe.name, suffix);
         const result = await exportBinaryFileOffline(
           pdfBytes,
           filename,
@@ -3222,6 +3453,160 @@ export default defineComponent({
           (err instanceof Error ? err.message : String(err));
       } finally {
         pdfExportBusy.value = false;
+      }
+    };
+
+    const handleShareRecipeText = async (): Promise<void> => {
+      const recipe = selectedRecipe.value;
+      if (!recipe || recipeShareBusy.value) return;
+      recipeShareBusy.value = true;
+      recipeShareError.value = null;
+      try {
+        const nextTimeNotes = await loadActiveNotesForPrint(recipe.id);
+        const text = formatRecipeAsText(recipe, {
+          servings: effectiveTargetServings.value,
+          categoryLabel: categoryLabelForCard(recipe),
+          nextTimeNotes,
+        });
+        const result = await shareTextLocally(recipe.name, text);
+        detailExportNotice.value = result.message;
+        showRecipeShareDialog.value = false;
+      } catch (err) {
+        recipeShareError.value =
+          'Teilen fehlgeschlagen: ' + (err instanceof Error ? err.message : String(err));
+      } finally {
+        recipeShareBusy.value = false;
+      }
+    };
+
+    const handleShareRecipePdf = async (): Promise<void> => {
+      const recipe = selectedRecipe.value;
+      if (!recipe || recipeShareBusy.value) return;
+      recipeShareBusy.value = true;
+      recipeShareError.value = null;
+      try {
+        const nextTimeNotes = await loadActiveNotesForPrint(recipe.id);
+        const pdfBytes = await generateRecipePdf(recipe, {
+          servings: effectiveTargetServings.value,
+          categoryLabel: categoryLabelForCard(recipe),
+          photoDataUrl: selectedRecipePhotoPreview.value,
+          nextTimeNotes,
+        });
+        const filename = sanitizeExportFilename(recipe.name, '.pdf');
+        const result = await shareBinaryFileLocally({
+          title: recipe.name,
+          filename,
+          mimeType: 'application/pdf',
+          bytes: pdfBytes,
+        });
+        detailExportNotice.value = result.message;
+        showRecipeShareDialog.value = false;
+      } catch (err) {
+        recipeShareError.value =
+          'PDF-Teilen fehlgeschlagen: ' + (err instanceof Error ? err.message : String(err));
+      } finally {
+        recipeShareBusy.value = false;
+      }
+    };
+
+    const handleShareRecipeCard = async (): Promise<void> => {
+      const recipe = selectedRecipe.value;
+      if (!recipe || recipeShareBusy.value) return;
+      recipeShareBusy.value = true;
+      recipeShareError.value = null;
+      try {
+        const pngBytes = await generateRecipeShareCardPng(recipe, {
+          servings: effectiveTargetServings.value,
+          categoryLabel: categoryLabelForCard(recipe),
+          photoDataUrl: selectedRecipePhotoPreview.value,
+        });
+        const filename = sanitizeExportFilename(recipe.name, '-karte.png');
+        const result = await shareBinaryFileLocally({
+          title: recipe.name,
+          text: `${recipe.name} (${effectiveTargetServings.value} Portionen)`,
+          filename,
+          mimeType: 'image/png',
+          bytes: pngBytes,
+        });
+        detailExportNotice.value = result.message;
+        showRecipeShareDialog.value = false;
+      } catch (err) {
+        recipeShareError.value =
+          'Bildkarten-Teilen fehlgeschlagen: ' + (err instanceof Error ? err.message : String(err));
+      } finally {
+        recipeShareBusy.value = false;
+      }
+    };
+
+    const buildCurrentWeeklyPlanPdf = async (opts: {
+      includeMissingIngredients: boolean;
+      includeShoppingList: boolean;
+      largePrint: boolean;
+    }): Promise<{ bytes: Uint8Array; filename: string } | null> => {
+      if (!weeklyPlan.value) return null;
+      const byId = new Map<string, Recipe>(recipes.value.map(r => [r.id, r]));
+      const calendarWeekNumeric = Number.parseInt(weeklyCalendarWeekNumber.value, 10) || 1;
+      const bytes = await generateWeeklyPlanPdf({
+        weeklyPlan: weeklyPlan.value,
+        weekRangeLabel: weeklyRangeLabel.value,
+        calendarWeekNumber: calendarWeekNumeric,
+        mealTypes: mealTypesAll.value,
+        recipesById: byId,
+        missingIngredients: weeklyPantryCheck.value?.missingItems ?? [],
+        shoppingItems: openShoppingItems.value,
+        includeMissingIngredients: opts.includeMissingIngredients,
+        includeShoppingList: opts.includeShoppingList,
+        largePrint: opts.largePrint,
+      });
+      const filename = sanitizeExportFilename(
+        `wochenplan-kw${calendarWeekNumeric}${opts.largePrint ? '-grossdruck' : ''}`,
+        '.pdf',
+      );
+      return { bytes, filename };
+    };
+
+    const handleExportWeeklyPlanPdf = async (opts: {
+      includeMissingIngredients: boolean;
+      includeShoppingList: boolean;
+      largePrint: boolean;
+    }): Promise<void> => {
+      try {
+        const built = await buildCurrentWeeklyPlanPdf(opts);
+        if (!built) return;
+        const result = await exportBinaryFileOffline(
+          built.bytes,
+          built.filename,
+          'application/pdf',
+        );
+        weeklySuccess.value = result.locationLabel
+          ? `Wochenplan-PDF gespeichert (${result.locationLabel}).`
+          : `Wochenplan-PDF „${built.filename}“ wurde exportiert.`;
+      } catch (err) {
+        weeklyError.value =
+          'Wochenplan-PDF fehlgeschlagen: ' +
+          (err instanceof Error ? err.message : String(err));
+      }
+    };
+
+    const handleShareWeeklyPlanPdf = async (opts: {
+      includeMissingIngredients: boolean;
+      includeShoppingList: boolean;
+      largePrint: boolean;
+    }): Promise<void> => {
+      try {
+        const built = await buildCurrentWeeklyPlanPdf(opts);
+        if (!built) return;
+        const result = await shareBinaryFileLocally({
+          title: `Wochenplan KW ${weeklyCalendarWeekNumber.value}`,
+          filename: built.filename,
+          mimeType: 'application/pdf',
+          bytes: built.bytes,
+        });
+        weeklySuccess.value = result.message;
+      } catch (err) {
+        weeklyError.value =
+          'Wochenplan-Teilen fehlgeschlagen: ' +
+          (err instanceof Error ? err.message : String(err));
       }
     };
 
@@ -5200,6 +5585,19 @@ export default defineComponent({
           );
         }
 
+        if (payload.nextTimeNote && payload.nextTimeNote.text.trim()) {
+          await recipeNextTimeNotesRepo.create({
+            recipe_id: recipe.id,
+            cooking_event_id: eventId,
+            scope: payload.nextTimeNote.scope,
+            member_id:
+              payload.nextTimeNote.scope === 'personal'
+                ? payload.nextTimeNote.memberId
+                : null,
+            note_text: payload.nextTimeNote.text,
+          });
+        }
+
         // Nach erfolgreicher Übernahme verknüpfte Temp-Referenzen vor Clear zurücksetzen,
         // damit das gespeicherte Kochfoto in der Kochhistorie erhalten bleibt.
         cookingModePhotoAsset.value = null;
@@ -5310,6 +5708,193 @@ export default defineComponent({
         case 'voice':
           openVoiceSettingsView();
           break;
+        case 'cookbook':
+          openCookbookView();
+          break;
+      }
+    };
+
+    const openCookbookView = (): void => {
+      currentView.value = 'cookbook';
+    };
+
+    const handleCookbookImported = async (payload: {
+      recipeIds: string[];
+      openEditId?: string;
+    }): Promise<void> => {
+      await loadRecipes();
+      if (payload.openEditId) {
+        const recipe = await repository.getById(payload.openEditId);
+        if (recipe) {
+          currentView.value = 'recipes';
+          await openEditForm(recipe);
+        }
+      }
+    };
+
+    const openExistingRecipeFromCookbook = async (recipeId: string): Promise<void> => {
+      await openRecipeById(recipeId);
+    };
+
+    const refreshAfterOnboarding = async (): Promise<void> => {
+      await loadRecipeCategories();
+      await loadMealConfig();
+      await loadRecipes();
+      await loadFamilyMembers();
+      if (weeklyPlan.value) {
+        await refreshWeeklyPlan().catch(() => {});
+      }
+    };
+
+    const openOnboardingWizard = (): void => {
+      removeDemoFeedback.value = '';
+      showOnboardingWizard.value = true;
+    };
+
+    const openUrlRecipeImportModal = (): void => {
+      urlRecipeImportInitialUrl.value = '';
+      urlRecipeImportInitialText.value = '';
+      urlRecipeImportFromShare.value = false;
+      showUrlRecipeImportModal.value = true;
+    };
+
+    const closeUrlRecipeImportModal = (): void => {
+      showUrlRecipeImportModal.value = false;
+      urlRecipeImportInitialUrl.value = '';
+      urlRecipeImportInitialText.value = '';
+      urlRecipeImportFromShare.value = false;
+    };
+
+    const presentIncomingShare = (share: IncomingSharePayload | null): void => {
+      if (!share || !share.id) return;
+      if (lastHandledShareIds.has(share.id)) return;
+      lastHandledShareIds.add(share.id);
+      if (lastHandledShareIds.size > 20) {
+        const oldest = lastHandledShareIds.values().next().value;
+        if (oldest) lastHandledShareIds.delete(oldest);
+      }
+      // Bewusst KEIN automatischer URL-Abruf im Hintergrund – erst Dialog zur Bestätigung öffnen
+      showOnboardingWizard.value = false;
+      urlRecipeImportInitialUrl.value = share.url || '';
+      urlRecipeImportInitialText.value = share.text || '';
+      urlRecipeImportFromShare.value = true;
+      showUrlRecipeImportModal.value = true;
+    };
+
+    const checkPendingSharedIntent = async (): Promise<void> => {
+      const share = await consumePendingShare();
+      if (share) {
+        presentIncomingShare(share);
+      }
+    };
+
+    const handleUrlRecipeImported = async (result: SaveUrlDraftResult): Promise<void> => {
+      closeUrlRecipeImportModal();
+      await loadRecipes();
+      const created = await repository.getById(result.recipeId);
+      if (created) {
+        currentView.value = 'recipes';
+        await openRecipe(created);
+      }
+    };
+
+    const handleUrlRecipeEditManual = (draft: UrlRecipeImportDraft): void => {
+      closeUrlRecipeImportModal();
+      newRecipePreferenceValues.value = {};
+      if (familyMembers.value.length === 0) {
+        void loadFamilyMembers();
+      }
+      void loadPantryCatalog();
+      const descParts: string[] = [];
+      if (draft.description.trim()) descParts.push(draft.description.trim());
+      if (draft.author.trim()) descParts.push(`Autor: ${draft.author.trim()}`);
+      if (draft.finalUrl.trim()) descParts.push(`Quelle: ${draft.finalUrl.trim()}`);
+
+      newRecipe.value = {
+        name: draft.title.trim(),
+        description: descParts.join('\n\n'),
+        category: draft.category.trim(),
+        category_ids: [],
+        suitable_meal_type_ids: [],
+        default_servings: Math.max(1, Math.round(draft.servings || 4)),
+        preparation_minutes: Math.max(0, Math.round(draft.prepMinutes || 0)),
+        cooking_minutes: Math.max(0, Math.round(draft.cookMinutes || 0)),
+        ingredients:
+          draft.ingredients.length > 0
+            ? draft.ingredients.map(ing => ({
+                name: ing.name,
+                quantity: ing.quantity,
+                unit: ing.unit,
+                pantry_item_id: null,
+                pantry_link_mode: 'auto' as const,
+              }))
+            : [{ name: '', quantity: null, unit: '', pantry_item_id: null, pantry_link_mode: 'auto' as const }],
+        steps:
+          draft.steps.length > 0
+            ? draft.steps.map(instruction => ({ instruction }))
+            : [{ instruction: '' }],
+      };
+      showCreateForm.value = true;
+    };
+
+    const handleOnboardingCompleted = async (): Promise<void> => {
+      showOnboardingWizard.value = false;
+      await refreshAfterOnboarding();
+    };
+
+    const handleOnboardingSkipped = async (): Promise<void> => {
+      showOnboardingWizard.value = false;
+      await refreshAfterOnboarding();
+    };
+
+    const handleOnboardingOpenImport = async (): Promise<void> => {
+      showOnboardingWizard.value = false;
+      await refreshAfterOnboarding();
+      openBackupView();
+    };
+
+    const handleOnboardingOpenNewRecipe = async (): Promise<void> => {
+      showOnboardingWizard.value = false;
+      await refreshAfterOnboarding();
+      openCreateForm();
+    };
+
+    const requestRemoveDemoRecipes = (): void => {
+      removeDemoError.value = '';
+      removeDemoFeedback.value = '';
+      showRemoveDemoConfirm.value = true;
+    };
+
+    const cancelRemoveDemoRecipes = (): void => {
+      if (removeDemoBusy.value) return;
+      showRemoveDemoConfirm.value = false;
+      removeDemoError.value = '';
+    };
+
+    const confirmRemoveDemoRecipes = async (): Promise<void> => {
+      if (removeDemoBusy.value) return;
+      removeDemoBusy.value = true;
+      removeDemoError.value = '';
+      try {
+        const result = await demoOnboardingService.removeDemoRecipes();
+        showRemoveDemoConfirm.value = false;
+        await loadRecipes();
+        await loadCookingHistory();
+        if (weeklyPlan.value) {
+          await refreshWeeklyPlan().catch(() => {});
+        }
+        if (result.archivedWithHistoryCount > 0) {
+          removeDemoFeedback.value = `${result.deletedCount} Beispielrezepte entfernt. ${result.archivedWithHistoryCount} bereits gekochtes Beispielrezept wurde zum Schutz der Kochhistorie archiviert.`;
+        } else {
+          removeDemoFeedback.value = `${result.deletedCount} Beispielrezepte entfernt. Deine eigenen Rezepte bleiben geschützt.`;
+        }
+      } catch (err) {
+        removeDemoError.value =
+          err instanceof Error
+            ? err.message
+            : 'Die Beispielrezepte konnten nicht entfernt werden.';
+      } finally {
+        removeDemoBusy.value = false;
       }
     };
 
@@ -5814,6 +6399,122 @@ export default defineComponent({
         // Alternative-Suche ist optional
       }
     };
+
+    const leftoverWarningDays = ref<number>(loadLeftoverRescueSettings().warningDays);
+    const activeLeftoverSuggestion = ref<RecipeRescueSuggestion | null>(null);
+
+    const leftoverRescueResult = computed<LeftoverRescueResult>(() =>
+      computeLeftoverRescue({
+        pantryItems: pantryCatalog.value,
+        locations: storageLocationsCatalog.value,
+        recipes: hydratedAllRecipesForAlternatives.value,
+        preferences: familyPrefsForAlternatives.value,
+        latestCookedAtByRecipe: latestCookedAtByRecipe.value,
+        warningDays: leftoverWarningDays.value,
+        todayIso: getCurrentLocalDateIso(),
+      }),
+    );
+
+    const todayPlanSlotOptions = computed<TodayPlanSlotOption[]>(() => {
+      const options: TodayPlanSlotOption[] = [];
+      for (const meal of todayActiveMealStructure.value) {
+        for (const slot of meal.slots) {
+          const existing = getTodayDisplayedPlanItem(slot.id);
+          const slotKey =
+            slot.id === 'slot-soup'
+              ? 'soup'
+              : slot.id === 'slot-side'
+                ? 'side'
+                : 'main';
+          options.push({
+            mealTypeId: meal.id,
+            slotId: slot.id,
+            slotKey,
+            label:
+              todayActiveMealStructure.value.length > 1
+                ? `${meal.name} · ${slot.name}`
+                : slot.name,
+            existingRecipeName: existing ? recipeNameForId(existing.recipe_id) : null,
+          });
+        }
+      }
+      return options;
+    });
+
+    const updateLeftoverWarningDays = (days: number): void => {
+      const saved = saveLeftoverRescueSettings({ warningDays: days });
+      leftoverWarningDays.value = saved.warningDays;
+    };
+
+    const openLeftoverSuggestion = (suggestion: RecipeRescueSuggestion): void => {
+      activeLeftoverSuggestion.value = suggestion;
+    };
+
+    const handleLeftoverAddToShopping = (recipe: Recipe): void => {
+      activeLeftoverSuggestion.value = null;
+      openRecipeShoppingPreview(recipe);
+    };
+
+    const handleLeftoverStartCooking = async (recipe: Recipe): Promise<void> => {
+      activeLeftoverSuggestion.value = null;
+      await startCookingModeForRecipe(recipe);
+    };
+
+    const handleLeftoverAssignToday = async (payload: {
+      recipe: Recipe;
+      slot: TodayPlanSlotOption;
+      overwriteConfirmed: boolean;
+    }): Promise<void> => {
+      const existing = getTodayDisplayedPlanItem(payload.slot.slotId);
+      if (existing && !payload.overwriteConfirmed) {
+        return;
+      }
+      const todayIso = getCurrentLocalDateIso();
+      weeklyBusy.value = true;
+      weeklyError.value = null;
+      weeklySuccess.value = null;
+      try {
+        const weekStart = getCurrentMondayIso();
+        const planId =
+          weeklyPlan.value?.week_start_date === weekStart
+            ? weeklyPlan.value.id
+            : await weeklyRepository.getOrCreateWeek(weekStart);
+        await weeklyRepository.savePlannedItem(
+          planId,
+          todayIso,
+          payload.slot.slotKey,
+          payload.recipe.id,
+          payload.recipe.default_servings || 4,
+          familyMembers.value.map(m => m.id),
+          {
+            mealTypeId: payload.slot.mealTypeId,
+            mealSlotId: payload.slot.slotId,
+          },
+        );
+        activeLeftoverSuggestion.value = null;
+        await loadWeeklyPlan(todayIso);
+        void syncMealRemindersFromDatabase();
+        weeklySuccess.value = `„${payload.recipe.name}“ wurde für heute eingeplant (${payload.slot.label}).`;
+      } catch (err) {
+        weeklyError.value = err instanceof Error ? err.message : String(err);
+      } finally {
+        weeklyBusy.value = false;
+      }
+    };
+
+    watch(
+      [
+        currentView,
+        () => recipes.value.length,
+        () => familyMembers.value.length,
+      ],
+      ([view]) => {
+        if (view === 'today') {
+          void loadAlternativeRecipePool();
+        }
+      },
+      { immediate: true },
+    );
 
     const handleShoppingViewChanged = async (): Promise<void> => {
       await Promise.all([refreshShoppingCount(), loadPantryCatalog()]);
@@ -6764,6 +7465,10 @@ export default defineComponent({
           await cookingConsumptionService
             .getConsumptionsByEventIds(cookingHistory.value.map(e => e.id))
             .catch(() => ({}));
+        nextTimeNotesByEventId.value =
+          await recipeNextTimeNotesRepo
+            .listByCookingEventIds(cookingHistory.value.map(e => e.id))
+            .catch(() => ({}));
         void loadCookingHistoryPhotos(cookingHistory.value);
         void refreshAllLatestCookedDates();
       } catch (err) {
@@ -7320,6 +8025,7 @@ export default defineComponent({
       weeklyWeekStartDate.value = getCurrentMondayIso();
       void loadWeeklyPlan(getCurrentLocalDateIso());
       void loadPantryCatalog();
+      void loadAlternativeRecipePool();
       void refreshShoppingCount();
     };
 
@@ -8275,6 +8981,26 @@ export default defineComponent({
         return;
       }
 
+      if (showLargePrintRecipe.value) {
+        showLargePrintRecipe.value = false;
+        return;
+      }
+
+      if (showUrlRecipeImportModal.value) {
+        closeUrlRecipeImportModal();
+        return;
+      }
+
+      if (showRemoveDemoConfirm.value) {
+        cancelRemoveDemoRecipes();
+        return;
+      }
+
+      if (showOnboardingWizard.value) {
+        void handleOnboardingSkipped();
+        return;
+      }
+
       if (showVoiceAssistantModal.value) {
         showVoiceAssistantModal.value = false;
         return;
@@ -8387,7 +9113,8 @@ export default defineComponent({
         currentView.value === 'backup' ||
         currentView.value === 'devices' ||
         currentView.value === 'settings' ||
-        currentView.value === 'voice'
+        currentView.value === 'voice' ||
+        currentView.value === 'cookbook'
       ) {
         openMoreView();
         return;
@@ -8564,6 +9291,7 @@ export default defineComponent({
         void refreshTimerSummary();
         void syncEngine.startSyncRuntime().catch(() => {});
         void syncWakeLockState();
+        void checkPendingSharedIntent();
       } else {
         clearAutomaticDayCloseTimer();
         void CookingWakeLockBridge.setKeepScreenOn(false).then(() => {
@@ -8647,6 +9375,9 @@ export default defineComponent({
       !showRecipeShareDialog.value &&
       !markCookedDialogTarget.value &&
       !showVoiceAssistantModal.value &&
+      !showOnboardingWizard.value &&
+      !showRemoveDemoConfirm.value &&
+      !activeLeftoverSuggestion.value &&
       !isTextInputFocused.value &&
       !isViewportShrunkForKeyboard.value,
     );
@@ -8680,6 +9411,8 @@ export default defineComponent({
     let unsubscribeDataSynced: (() => void) | null = null;
     let globalTimerTickHandle: number | null = null;
     let globalAutoFinishBusy = false;
+    let shareIntentListenerDisposed = false;
+    let shareIntentListenerHandle: { remove: () => Promise<void> } | null = null;
 
     onUnmounted(() => {
       document.removeEventListener('focusin', handleDocumentFocusIn);
@@ -8704,6 +9437,12 @@ export default defineComponent({
       appStateListenerDisposed = true;
       if (appStateListenerHandle) {
         void appStateListenerHandle.remove();
+      }
+
+      shareIntentListenerDisposed = true;
+      if (shareIntentListenerHandle) {
+        void shareIntentListenerHandle.remove();
+        shareIntentListenerHandle = null;
       }
 
       if (unsubscribeSyncStatus) {
@@ -8738,7 +9477,30 @@ export default defineComponent({
       void loadMealConfig();
       void loadRecipes().finally(() => {
         void restoreSavedCookingSession();
+        if (!error.value) {
+          void demoOnboardingService
+            .shouldShowOnboardingOnStart(recipes.value.length)
+            .then(shouldShow => {
+              if (shouldShow && !showUrlRecipeImportModal.value) {
+                showOnboardingWizard.value = true;
+              }
+            })
+            .catch(() => {});
+        }
+        void checkPendingSharedIntent();
       });
+
+      void addSharedIntentListener(payload => {
+        presentIncomingShare(payload);
+      })
+        .then(handle => {
+          if (shareIntentListenerDisposed) {
+            void handle?.remove();
+          } else {
+            shareIntentListenerHandle = handle;
+          }
+        })
+        .catch(() => {});
       void loadCookingHistory();
       void loadPantryCatalog();
       void loadPantryCookingSettings();
@@ -8792,6 +9554,7 @@ export default defineComponent({
       pantryViewRef,
       pantryCatalog,
       storageLocationsCatalog,
+      nextTimeNotesByEventId,
       pantryCookingSettings,
       cookingConsumptionsByEventId,
       updatePantryCookingSettings,
@@ -8839,6 +9602,15 @@ export default defineComponent({
       handlePantryCheckMutateStock,
       handlePantryCheckSetLinkMode,
       handlePantryCheckReplacePlannedMeal,
+      leftoverWarningDays,
+      leftoverRescueResult,
+      activeLeftoverSuggestion,
+      todayPlanSlotOptions,
+      updateLeftoverWarningDays,
+      openLeftoverSuggestion,
+      handleLeftoverAddToShopping,
+      handleLeftoverAssignToday,
+      handleLeftoverStartCooking,
       closeShoppingPreview,
       handleShoppingPreviewApplied,
       syncStatus,
@@ -9112,6 +9884,15 @@ export default defineComponent({
       detailExportNotice,
       detailExportError,
       exportSelectedRecipePdf,
+      showLargePrintRecipe,
+      largePrintScaledIngredients,
+      selectedRecipeNextTimeNotesForPrint,
+      openLargePrintRecipeView,
+      handleShareRecipeText,
+      handleShareRecipePdf,
+      handleShareRecipeCard,
+      handleExportWeeklyPlanPdf,
+      handleShareWeeklyPlanPdf,
       showRecipeShareDialog,
       recipeSharePassword,
       recipeShareIncludePreferences,
@@ -9246,6 +10027,31 @@ export default defineComponent({
       handleVoiceRecipeSaved,
       openRecipeDetailFromVoice,
       handleCookingVoiceStepCommand,
+      showOnboardingWizard,
+      demoRecipeCount,
+      showRemoveDemoConfirm,
+      removeDemoBusy,
+      removeDemoError,
+      removeDemoFeedback,
+      openOnboardingWizard,
+      showUrlRecipeImportModal,
+      urlRecipeImportInitialUrl,
+      urlRecipeImportInitialText,
+      urlRecipeImportFromShare,
+      openUrlRecipeImportModal,
+      closeUrlRecipeImportModal,
+      handleUrlRecipeImported,
+      handleUrlRecipeEditManual,
+      openCookbookView,
+      handleCookbookImported,
+      openExistingRecipeFromCookbook,
+      handleOnboardingCompleted,
+      handleOnboardingSkipped,
+      handleOnboardingOpenImport,
+      handleOnboardingOpenNewRecipe,
+      requestRemoveDemoRecipes,
+      cancelRemoveDemoRecipes,
+      confirmRemoveDemoRecipes,
       editorialImageForRecipe,
       editorialImageForSlot
     };
@@ -9656,5 +10462,73 @@ export default defineComponent({
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+.demo-remove-dialog {
+  max-width: 440px;
+  width: min(100%, 440px);
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.demo-remove-dialog h2 {
+  margin: 0;
+  font-size: var(--text-xl);
+  color: var(--color-text-primary);
+}
+
+.demo-remove-dialog p {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-primary);
+  line-height: 1.5;
+}
+
+.demo-remove-note {
+  color: var(--color-text-secondary) !important;
+}
+
+.demo-remove-error {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-danger-border);
+  background: var(--color-danger-soft);
+  color: var(--color-danger-text) !important;
+  font-weight: 600;
+}
+
+.demo-remove-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.demo-feedback-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 950;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: min(calc(100% - 24px), 520px);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-primary-border);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-elevated);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+
+.demo-feedback-toast span {
+  flex: 1;
+  min-width: 0;
 }
 </style>

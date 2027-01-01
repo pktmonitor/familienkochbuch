@@ -32,6 +32,7 @@ export interface PantryItem {
   storage_location_id: string | null;
   product_photo_id: string | null;
   best_before_date: string | null;
+  expiry_type?: PantryExpiryType;
   brand: string;
   barcode: string;
   purchase_price: number | null;
@@ -53,6 +54,7 @@ export interface PantryItemDraft {
   unit: string;
   storage_location_id: string | null;
   best_before_date: string | null;
+  expiry_type?: PantryExpiryType;
   brand?: string;
   barcode?: string;
   purchase_price?: number | null;
@@ -76,7 +78,13 @@ export type DeleteLocationStrategy =
   | { mode: 'unassign' }
   | { mode: 'move'; targetLocationId: string | null };
 
+export type PantryExpiryType = 'mhd' | 'use_by';
+
 export type ExpiryStatus = 'none' | 'expired' | 'soon' | 'ok';
+
+export function normalizeExpiryType(value: unknown): PantryExpiryType {
+  return value === 'use_by' ? 'use_by' : 'mhd';
+}
 
 
 
@@ -642,6 +650,7 @@ export class PantryRepository {
       storage_location_id: row.storage_location_id ? String(row.storage_location_id) : null,
       product_photo_id: row.product_photo_id ? String(row.product_photo_id) : null,
       best_before_date: row.best_before_date ? String(row.best_before_date) : null,
+      expiry_type: normalizeExpiryType(row.expiry_type),
       brand: String(row.brand ?? ''),
       barcode: String(row.barcode ?? ''),
       purchase_price:
@@ -665,7 +674,7 @@ export class PantryRepository {
     const db = await this.connection();
     const result = await db.query(`
       SELECT id, name, normalized_name, quantity, unit,
-             storage_location_id, product_photo_id, best_before_date,
+             storage_location_id, product_photo_id, best_before_date, expiry_type,
              brand, barcode, purchase_price, last_purchased_at,
              applied_movement_ids_json, product_id, category,
              ingredients_text, allergens_json, nutriments_json,
@@ -686,7 +695,7 @@ export class PantryRepository {
     const db = await this.connection();
     const result = await db.query(`
       SELECT id, name, normalized_name, quantity, unit,
-             storage_location_id, product_photo_id, best_before_date,
+             storage_location_id, product_photo_id, best_before_date, expiry_type,
              brand, barcode, purchase_price, last_purchased_at,
              applied_movement_ids_json, product_id, category,
              ingredients_text, allergens_json, nutriments_json,
@@ -763,6 +772,7 @@ export class PantryRepository {
     const unit = draft.unit.trim();
     const locationId = draft.storage_location_id?.trim() || null;
     const bestBeforeDate = normalizeBestBeforeDate(draft.best_before_date);
+    const expiryType = normalizeExpiryType(draft.expiry_type);
     const brand = (draft.brand ?? '').trim();
     const barcode = (draft.barcode ?? '').trim();
     const purchasePrice = normalizePurchasePrice(draft.purchase_price);
@@ -801,12 +811,12 @@ export class PantryRepository {
       await db.run(
         `INSERT INTO pantry_items
          (id, name, normalized_name, quantity, unit,
-          storage_location_id, product_photo_id, best_before_date,
+          storage_location_id, product_photo_id, best_before_date, expiry_type,
           brand, barcode, purchase_price, last_purchased_at,
           applied_movement_ids_json, product_id, category,
           ingredients_text, allergens_json, nutriments_json,
           source_attribution, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
           name,
@@ -816,6 +826,7 @@ export class PantryRepository {
           locationId,
           photo?.mediaId ?? null,
           bestBeforeDate,
+          expiryType,
           brand,
           barcode,
           purchasePrice,
@@ -886,7 +897,7 @@ export class PantryRepository {
 
     try {
       const existingRes = await db.query(
-        `SELECT id, product_photo_id, brand, barcode, purchase_price, last_purchased_at,
+        `SELECT id, product_photo_id, expiry_type, brand, barcode, purchase_price, last_purchased_at,
                 product_id, category, ingredients_text, allergens_json, nutriments_json, source_attribution
          FROM pantry_items WHERE id = ?`,
         [id],
@@ -895,6 +906,7 @@ export class PantryRepository {
         | {
             id: string;
             product_photo_id?: string | null;
+            expiry_type?: string;
             brand?: string;
             barcode?: string;
             purchase_price?: number | null;
@@ -972,10 +984,15 @@ export class PantryRepository {
           ? draft.source_attribution.trim()
           : String(existing.source_attribution ?? '');
 
+      const expiryType =
+        draft.expiry_type !== undefined
+          ? normalizeExpiryType(draft.expiry_type)
+          : normalizeExpiryType(existing.expiry_type);
+
       await db.run(
         `UPDATE pantry_items
          SET name = ?, normalized_name = ?, quantity = ?, unit = ?,
-             storage_location_id = ?, best_before_date = ?,
+             storage_location_id = ?, best_before_date = ?, expiry_type = ?,
              brand = ?, barcode = ?, purchase_price = ?, last_purchased_at = ?,
              product_id = ?, category = ?, ingredients_text = ?,
              allergens_json = ?, nutriments_json = ?, source_attribution = ?,
@@ -988,6 +1005,7 @@ export class PantryRepository {
           unit,
           locationId,
           bestBeforeDate,
+          expiryType,
           brand,
           barcode,
           purchasePrice,

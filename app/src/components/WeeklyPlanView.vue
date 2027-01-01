@@ -124,6 +124,14 @@
       >
         Mahlzeiten
       </button>
+      <button
+        type="button"
+        class="btn btn-secondary btn-sm"
+        :disabled="weeklyBusy || weeklyShuffleBusy"
+        @click="showWeeklyPrintDialog = true"
+      >
+        Wochenplan drucken
+      </button>
     </div>
 
     <section
@@ -1362,6 +1370,59 @@
         </div>
       </section>
     </div>
+
+    <!-- Druck- und PDF-Dialog für den Wochenplan -->
+    <div
+      v-if="showWeeklyPrintDialog && weeklyPlan"
+      class="modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="weekly-print-title"
+      @click.self="showWeeklyPrintDialog = false"
+    >
+      <div class="modal-content weekly-print-modal" @click.stop>
+        <h3 id="weekly-print-title">Wochenplan drucken (A4-PDF)</h3>
+        <p class="weekly-print-hint">
+          Nur aktivierte Mahlzeiten und Gerichtsfelder werden in das PDF aufgenommen.
+        </p>
+        <label class="weekly-print-check">
+          <input v-model="printIncludeMissing" type="checkbox" />
+          <span>Fehlende Zutaten für diese Woche einschließen</span>
+        </label>
+        <label class="weekly-print-check">
+          <input v-model="printIncludeShopping" type="checkbox" />
+          <span>Offene Einkaufsliste einschließen</span>
+        </label>
+        <label class="weekly-print-check">
+          <input v-model="printLargePrint" type="checkbox" />
+          <span>Großdruck-Schrift verwenden</span>
+        </label>
+
+        <div class="weekly-print-actions">
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            @click="showWeeklyPrintDialog = false"
+          >
+            Abbrechen
+          </button>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            @click="triggerShareWeeklyPdf"
+          >
+            Über Android teilen
+          </button>
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            @click="triggerExportWeeklyPdf"
+          >
+            Als A4-PDF speichern
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -1561,7 +1622,38 @@ const emit = defineEmits<{
   (e: 'create-shopping-list'): void;
   (e: 'open-weekly-pantry-details'): void;
   (e: 'open-weekly-pantry-shopping'): void;
+  (
+    e: 'export-weekly-pdf',
+    options: { includeMissingIngredients: boolean; includeShoppingList: boolean; largePrint: boolean },
+  ): void;
+  (
+    e: 'share-weekly-pdf',
+    options: { includeMissingIngredients: boolean; includeShoppingList: boolean; largePrint: boolean },
+  ): void;
 }>();
+
+const showWeeklyPrintDialog = ref(false);
+const printIncludeMissing = ref(true);
+const printIncludeShopping = ref(true);
+const printLargePrint = ref(false);
+
+function triggerExportWeeklyPdf(): void {
+  emit('export-weekly-pdf', {
+    includeMissingIngredients: printIncludeMissing.value,
+    includeShoppingList: printIncludeShopping.value,
+    largePrint: printLargePrint.value,
+  });
+  showWeeklyPrintDialog.value = false;
+}
+
+function triggerShareWeeklyPdf(): void {
+  emit('share-weekly-pdf', {
+    includeMissingIngredients: printIncludeMissing.value,
+    includeShoppingList: printIncludeShopping.value,
+    largePrint: printLargePrint.value,
+  });
+  showWeeklyPrintDialog.value = false;
+}
 
 const newTemplateName = ref('');
 const customSourceDate = ref('');
@@ -3173,5 +3265,38 @@ function conflictLabelFor(conflict: WeekPlanConflict): string {
   .weekly-recipe-picker-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+.weekly-print-modal {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 460px;
+}
+
+.weekly-print-modal h3 {
+  margin: 0;
+}
+
+.weekly-print-hint {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.weekly-print-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.weekly-print-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
 }
 </style>

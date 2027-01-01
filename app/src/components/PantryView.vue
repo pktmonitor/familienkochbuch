@@ -323,19 +323,29 @@
                 v-if="getItemExpiryStatus(item.best_before_date) === 'expired'"
                 class="status-badge pantry-badge-expired"
               >
-                ⚠ Abgelaufen ({{ formatDateDe(item.best_before_date!) }})
+                <template v-if="item.expiry_type === 'use_by'">
+                  ⚠ Verbrauchsdatum überschritten ({{ formatDateDe(item.best_before_date!) }}) · nicht verzehren
+                </template>
+                <template v-else>
+                  ⚠ MHD erreicht ({{ formatDateDe(item.best_before_date!) }}) · bitte prüfen
+                </template>
               </span>
               <span
                 v-else-if="getItemExpiryStatus(item.best_before_date) === 'soon'"
                 class="status-badge pantry-badge-soon"
               >
-                ⏳ Bald fällig ({{ formatDateDe(item.best_before_date!) }})
+                <template v-if="item.expiry_type === 'use_by'">
+                  ⏳ Verbrauchsdatum bald ({{ formatDateDe(item.best_before_date!) }})
+                </template>
+                <template v-else>
+                  ⏳ MHD bald erreicht ({{ formatDateDe(item.best_before_date!) }})
+                </template>
               </span>
               <span
                 v-else-if="item.best_before_date"
                 class="status-badge status-badge-muted"
               >
-                MHD: {{ formatDateDe(item.best_before_date) }}
+                {{ item.expiry_type === 'use_by' ? 'Verbrauchen bis' : 'MHD' }}: {{ formatDateDe(item.best_before_date) }}
               </span>
             </div>
 
@@ -502,13 +512,23 @@
             </select>
           </label>
 
-          <label class="pantry-field">
-            <span>Mindesthaltbarkeitsdatum (optional)</span>
-            <input
-              v-model="itemDraft.best_before_date"
-              type="date"
-            />
-          </label>
+          <div class="pantry-field-row">
+            <label class="pantry-field">
+              <span>{{ itemDraft.expiry_type === 'use_by' ? 'Verbrauchsdatum (optional)' : 'Mindesthaltbarkeitsdatum (optional)' }}</span>
+              <input
+                v-model="itemDraft.best_before_date"
+                type="date"
+              />
+            </label>
+
+            <label class="pantry-field">
+              <span>Art des Datums</span>
+              <select v-model="itemDraft.expiry_type">
+                <option value="mhd">MHD (Mindestens haltbar bis)</option>
+                <option value="use_by">Verbrauchsdatum (Zu verbrauchen bis)</option>
+              </select>
+            </label>
+          </div>
 
           <div class="pantry-field-row">
             <label class="pantry-field">
@@ -877,6 +897,7 @@ import {
   normalizePantryName,
   type ExpiryStatus,
   type LocationDeleteImpact,
+  type PantryExpiryType,
   type PantryItem,
   type StorageLocation,
 } from '../services/pantry-repository';
@@ -926,6 +947,7 @@ const itemDraft = ref({
   unit: '',
   storage_location_id: '',
   best_before_date: '',
+  expiry_type: 'mhd' as PantryExpiryType,
   brand: '',
   barcode: '',
   purchasePriceText: '',
@@ -1296,6 +1318,7 @@ function openItemCreate(): void {
         ? locationFilterId.value
         : '',
     best_before_date: '',
+    expiry_type: 'mhd',
     brand: '',
     barcode: '',
     purchasePriceText: '',
@@ -1321,6 +1344,7 @@ function openItemEdit(item: PantryItem): void {
     unit: item.unit,
     storage_location_id: item.storage_location_id ?? '',
     best_before_date: item.best_before_date ?? '',
+    expiry_type: item.expiry_type === 'use_by' ? 'use_by' : 'mhd',
     brand: item.brand ?? '',
     barcode: item.barcode ?? '',
     purchasePriceText:
@@ -1418,6 +1442,7 @@ async function saveItem(): Promise<void> {
       unit: itemDraft.value.unit.trim(),
       storage_location_id: itemDraft.value.storage_location_id || null,
       best_before_date: itemDraft.value.best_before_date || null,
+      expiry_type: itemDraft.value.expiry_type,
       brand: itemDraft.value.brand.trim(),
       barcode: itemDraft.value.barcode.trim(),
       purchase_price: parsedPrice,

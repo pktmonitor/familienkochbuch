@@ -33,6 +33,7 @@ export interface RecipeDraft {
   default_servings: number;
   preparation_minutes: number;
   cooking_minutes: number;
+  is_demo?: boolean;
   ingredients: IngredientDraft[];
   steps: string[];
 }
@@ -55,6 +56,7 @@ export interface Recipe extends RecipeDraft {
   suitable_meal_type_ids: string[];
   main_photo_id: string | null;
   is_favorite: boolean;
+  is_demo?: boolean;
   created_at: string;
   updated_at: string;
   archived_at?: string | null;
@@ -73,6 +75,7 @@ interface RecipeRow {
   cooking_minutes: number;
   main_photo_id?: string | null;
   is_favorite: number;
+  is_demo?: number;
   created_at: string;
   updated_at: string;
   archived_at?: string | null;
@@ -149,6 +152,7 @@ export class RecipeRepository {
       preparation_minutes: Number(row.preparation_minutes ?? 0),
       cooking_minutes: Number(row.cooking_minutes ?? 0),
       is_favorite: Number(row.is_favorite) === 1,
+      is_demo: Number(row.is_demo ?? 0) === 1,
       archived_at: row.archived_at ?? null,
       ingredients: [],
       steps: [],
@@ -417,8 +421,8 @@ export class RecipeRepository {
         `INSERT INTO recipes (
           id, name, description, category, category_id, category_ids_json,
           suitable_meal_type_ids_json, default_servings, preparation_minutes,
-          cooking_minutes, is_favorite, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          cooking_minutes, is_favorite, is_demo, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
           recipe.name.trim(),
@@ -431,6 +435,7 @@ export class RecipeRepository {
           recipe.preparation_minutes,
           recipe.cooking_minutes,
           0,
+          recipe.is_demo ? 1 : 0,
           now,
           now,
         ], false

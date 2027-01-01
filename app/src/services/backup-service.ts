@@ -14,6 +14,7 @@ import type { Recipe, RecipeIngredient } from './recipe-repository';
 import type { PantryItem, StorageLocation } from './pantry-repository';
 import type { ProductCatalogItem, ProductNutriments } from './product-recognition-types';
 import type { CookingEvent } from './cooking-history-repository';
+import type { RecipeNextTimeNote } from './recipe-next-time-notes-repository';
 import type {
   PantryStockMovementRecord,
   ShoppingItem,
@@ -188,6 +189,7 @@ export interface BackupDataBundle {
   weekTemplates?: BackupWeekTemplateRow[];
   weekTemplateItems?: BackupWeekTemplateItemRow[];
   cookingEvents: CookingEvent[];
+  recipeNextTimeNotes?: RecipeNextTimeNote[];
   storageLocations: StorageLocation[];
   productCatalog?: ProductCatalogItem[];
   pantryItems: PantryItem[];
@@ -210,6 +212,7 @@ export interface BackupCounts {
   weeklyPlans: number;
   plannedItems: number;
   cookingEvents: number;
+  recipeNextTimeNotes?: number;
   storageLocations: number;
   productCatalog?: number;
   pantryItems: number;
@@ -693,6 +696,7 @@ function buildRecipeFingerprint(
     preparation_minutes: number;
     cooking_minutes: number;
     is_favorite: boolean;
+    is_demo?: boolean;
     archived_at?: string | null;
   },
   ingredients: Array<{ name: string; quantity: number | null; unit: string; position: number }>,
@@ -719,6 +723,7 @@ function buildRecipeFingerprint(
     preparation_minutes: Number(recipe.preparation_minutes ?? 0),
     cooking_minutes: Number(recipe.cooking_minutes ?? 0),
     is_favorite: Boolean(recipe.is_favorite),
+    is_demo: Boolean(recipe.is_demo),
     archived_at: recipe.archived_at ?? null,
     ingredients: sortedIngredients,
     steps: sortedSteps,
@@ -906,6 +911,7 @@ export class BackupService {
         preparation_minutes: Number(row.preparation_minutes ?? 0),
         cooking_minutes: Number(row.cooking_minutes ?? 0),
         is_favorite: Number(row.is_favorite ?? 0) === 1 || row.is_favorite === true,
+        is_demo: Number(row.is_demo ?? 0) === 1 || row.is_demo === true,
         archived_at: (row.archived_at as string | null) ?? null,
         ingredients: [],
         steps: [],
@@ -1084,6 +1090,7 @@ export class BackupService {
       cookingPantryConsumptionsRes,
       pantryCookingSettingsRes,
       productCatalogRes,
+      recipeNextTimeNotesRes,
     ] = await Promise.all([
       db.query('SELECT * FROM recipes ORDER BY created_at ASC, id ASC'),
       db.query('SELECT * FROM recipe_ingredients ORDER BY recipe_id ASC, position ASC'),
@@ -1114,6 +1121,7 @@ export class BackupService {
       Promise.resolve(db.query('SELECT * FROM cooking_pantry_consumptions ORDER BY created_at ASC, id ASC')).catch(() => ({ values: [] })),
       Promise.resolve(db.query('SELECT value_json FROM app_settings WHERE key = ? LIMIT 1', [PANTRY_COOKING_DEDUCTION_SETTINGS_KEY])).catch(() => ({ values: [] })),
       Promise.resolve(db.query('SELECT * FROM product_catalog ORDER BY last_used_at DESC, id ASC')).catch(() => ({ values: [] })),
+      Promise.resolve(db.query('SELECT * FROM recipe_next_time_notes ORDER BY created_at ASC, id ASC')).catch(() => ({ values: [] })),
     ]);
 
     const recipes = this.mapRecipeRows((recipesRes.values ?? []) as Record<string, unknown>[]);
@@ -1280,6 +1288,7 @@ export class BackupService {
         storage_location_id: row.storage_location_id ? String(row.storage_location_id) : null,
         product_photo_id: row.product_photo_id ? String(row.product_photo_id) : null,
         best_before_date: row.best_before_date ? String(row.best_before_date) : null,
+        expiry_type: row.expiry_type === 'use_by' ? 'use_by' : 'mhd',
         brand: String(row.brand ?? ''),
         barcode: String(row.barcode ?? ''),
         purchase_price:
@@ -1364,6 +1373,18 @@ export class BackupService {
       weekTemplates: (weekTemplatesRes.values ?? []) as BackupWeekTemplateRow[],
       weekTemplateItems: (weekTemplateItemsRes.values ?? []) as BackupWeekTemplateItemRow[],
       cookingEvents,
+      recipeNextTimeNotes: ((recipeNextTimeNotesRes?.values ?? []) as Record<string, unknown>[]).map(row => ({
+        id: String(row.id),
+        recipe_id: String(row.recipe_id),
+        cooking_event_id: row.cooking_event_id ? String(row.cooking_event_id) : null,
+        scope: row.scope === 'personal' ? 'personal' : 'family',
+        member_id: row.scope === 'personal' && row.member_id ? String(row.member_id) : null,
+        note_text: String(row.note_text ?? ''),
+        status: row.status === 'archived' ? 'archived' : 'active',
+        acknowledged_at: row.acknowledged_at ? String(row.acknowledged_at) : null,
+        created_at: String(row.created_at ?? ''),
+        updated_at: String(row.updated_at ?? ''),
+      })),
       storageLocations,
       productCatalog,
       pantryItems,
@@ -1429,6 +1450,7 @@ export class BackupService {
         weeklyPlans: data.weeklyPlans.length,
         plannedItems: data.plannedItems.length,
         cookingEvents: data.cookingEvents.length,
+        recipeNextTimeNotes: (data.recipeNextTimeNotes ?? []).length,
         storageLocations: data.storageLocations.length,
         productCatalog: (data.productCatalog ?? []).length,
         pantryItems: data.pantryItems.length,
@@ -1664,6 +1686,7 @@ export class BackupService {
       await db.run('DELETE FROM week_templates', [], false).catch(() => {});
       await db.run('DELETE FROM weekly_shuffle_confirmations', [], false);
       await db.run('DELETE FROM planned_item_attendees', [], false);
+      await db.run('DELETE FROM recipe_next_time_notes', [], false).catch(() => {});
       await db.run('DELETE FROM cooking_events', [], false);
       await db.run('DELETE FROM planned_items', [], false);
       await db.run('DELETE FROM weekly_plan_attendees', [], false);
@@ -1959,11 +1982,11 @@ export class BackupService {
         await db.run(
           `INSERT INTO pantry_items
            (id, name, normalized_name, quantity, unit, storage_location_id,
-            product_photo_id, best_before_date, brand, barcode, purchase_price,
+            product_photo_id, best_before_date, expiry_type, brand, barcode, purchase_price,
             last_purchased_at, applied_movement_ids_json, product_id, category,
             ingredients_text, allergens_json, nutriments_json, source_attribution,
             created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             pantry.id,
             pantry.name,
@@ -1973,6 +1996,7 @@ export class BackupService {
             pantry.storage_location_id ?? null,
             mapMediaId(pantry.product_photo_id),
             pantry.best_before_date ?? null,
+            pantry.expiry_type === 'use_by' ? 'use_by' : 'mhd',
             pantry.brand ?? '',
             pantry.barcode ?? '',
             pantry.purchase_price ?? null,
@@ -2046,11 +2070,11 @@ export class BackupService {
             : (recipe.category ?? '');
 
         await db.run(
-          `INSERT INTO recipes
+            `INSERT INTO recipes
            (id, name, description, category, category_id, category_ids_json, suitable_meal_type_ids_json, main_photo_id,
             default_servings, preparation_minutes, cooking_minutes,
-            is_favorite, created_at, updated_at, archived_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            is_favorite, is_demo, created_at, updated_at, archived_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             recipe.id,
             recipe.name,
@@ -2064,6 +2088,7 @@ export class BackupService {
             recipe.preparation_minutes,
             recipe.cooking_minutes,
             recipe.is_favorite ? 1 : 0,
+            recipe.is_demo ? 1 : 0,
             recipe.created_at || now,
             recipe.updated_at || now,
             recipe.archived_at ?? null,
@@ -2264,6 +2289,29 @@ export class BackupService {
             event.note ?? '',
             event.created_at || now,
             event.updated_at || now,
+          ],
+          false,
+        );
+      }
+
+      for (const note of payload.data.recipeNextTimeNotes ?? []) {
+        const scope = note.scope === 'personal' ? 'personal' : 'family';
+        await db.run(
+          `INSERT INTO recipe_next_time_notes
+           (id, recipe_id, cooking_event_id, scope, member_id,
+            note_text, status, acknowledged_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            note.id,
+            note.recipe_id,
+            note.cooking_event_id ?? null,
+            scope,
+            scope === 'personal' ? note.member_id ?? null : null,
+            note.note_text,
+            note.status === 'archived' ? 'archived' : 'active',
+            note.acknowledged_at ?? null,
+            note.created_at || now,
+            note.updated_at || now,
           ],
           false,
         );
@@ -2771,8 +2819,8 @@ export class BackupService {
           `INSERT INTO recipes
            (id, name, description, category, category_id, category_ids_json, suitable_meal_type_ids_json, main_photo_id,
             default_servings, preparation_minutes, cooking_minutes,
-            is_favorite, created_at, updated_at, archived_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            is_favorite, is_demo, created_at, updated_at, archived_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             recipe.id,
             recipe.name,
@@ -2786,6 +2834,7 @@ export class BackupService {
             recipe.preparation_minutes,
             recipe.cooking_minutes,
             recipe.is_favorite ? 1 : 0,
+            recipe.is_demo ? 1 : 0,
             recipe.created_at || now,
             recipe.updated_at || now,
             recipe.archived_at ?? null,
@@ -2845,7 +2894,7 @@ export class BackupService {
                suitable_meal_type_ids_json = ?,
                main_photo_id = COALESCE(?, main_photo_id),
                default_servings = ?, preparation_minutes = ?,
-               cooking_minutes = ?, is_favorite = ?,
+               cooking_minutes = ?, is_favorite = ?, is_demo = ?,
                updated_at = ?, archived_at = ?
            WHERE id = ?`,
           [
@@ -2860,6 +2909,7 @@ export class BackupService {
             recipe.preparation_minutes,
             recipe.cooking_minutes,
             recipe.is_favorite ? 1 : 0,
+            recipe.is_demo ? 1 : 0,
             now,
             recipe.archived_at ?? null,
             recipe.id,
@@ -3129,6 +3179,54 @@ export class BackupService {
         }
       }
 
+      if (includeSections.recipes || includeSections.cookingHistory) {
+        const [knownRecipesRes, knownMembersRes, knownEventsRes] = await Promise.all([
+          db.query('SELECT id FROM recipes'),
+          db.query('SELECT id FROM family_members'),
+          db.query('SELECT id FROM cooking_events'),
+        ]);
+        const knownRecipeIds = new Set(
+          ((knownRecipesRes.values ?? []) as Array<{ id: string }>).map(r => r.id),
+        );
+        const knownMemberIds = new Set(
+          ((knownMembersRes.values ?? []) as Array<{ id: string }>).map(m => m.id),
+        );
+        const knownEventIds = new Set(
+          ((knownEventsRes.values ?? []) as Array<{ id: string }>).map(e => e.id),
+        );
+
+        for (const note of payload.data.recipeNextTimeNotes ?? []) {
+          if (!knownRecipeIds.has(note.recipe_id)) continue;
+          const scope = note.scope === 'personal' ? 'personal' : 'family';
+          if (scope === 'personal' && (!note.member_id || !knownMemberIds.has(note.member_id))) {
+            continue;
+          }
+          const cookingEventId =
+            note.cooking_event_id && knownEventIds.has(note.cooking_event_id)
+              ? note.cooking_event_id
+              : null;
+          await db.run(
+            `INSERT OR IGNORE INTO recipe_next_time_notes
+             (id, recipe_id, cooking_event_id, scope, member_id,
+              note_text, status, acknowledged_at, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              note.id,
+              note.recipe_id,
+              cookingEventId,
+              scope,
+              scope === 'personal' ? note.member_id : null,
+              note.note_text,
+              note.status === 'archived' ? 'archived' : 'active',
+              note.acknowledged_at ?? null,
+              note.created_at || now,
+              note.updated_at || now,
+            ],
+            false,
+          );
+        }
+      }
+
       if (includeSections.pantry) {
         const sortedLocations = sortStorageLocationsTopologically(
           payload.data.storageLocations,
@@ -3222,11 +3320,11 @@ export class BackupService {
           const res = await db.run(
             `INSERT OR IGNORE INTO pantry_items
              (id, name, normalized_name, quantity, unit, storage_location_id,
-              product_photo_id, best_before_date, brand, barcode, purchase_price,
+              product_photo_id, best_before_date, expiry_type, brand, barcode, purchase_price,
               last_purchased_at, applied_movement_ids_json, product_id, category,
               ingredients_text, allergens_json, nutriments_json, source_attribution,
               created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               pantry.id,
               pantry.name,
@@ -3238,6 +3336,7 @@ export class BackupService {
                 : null,
               mapMediaId(pantry.product_photo_id),
               pantry.best_before_date ?? null,
+              pantry.expiry_type === 'use_by' ? 'use_by' : 'mhd',
               pantry.brand ?? '',
               pantry.barcode ?? '',
               pantry.purchase_price ?? null,

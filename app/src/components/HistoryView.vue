@@ -416,6 +416,19 @@
                 📝 {{ entry.note.trim() }}
               </p>
 
+              <ul
+                v-if="entryNextTimeNotes(entry.id).length > 0"
+                class="history-ntn-list"
+              >
+                <li
+                  v-for="ntn in entryNextTimeNotes(entry.id)"
+                  :key="ntn.id"
+                  class="history-ntn-item"
+                >
+                  Fürs nächste Mal ({{ ntn.scope === 'personal' ? 'persönlich' : 'Familie' }}): {{ ntn.note_text }}
+                </li>
+              </ul>
+
               <div
                 v-if="entryConsumptions(entry.id).length > 0"
                 class="history-consumption-summary"
@@ -845,6 +858,19 @@
                   📝 {{ entry.note.trim() }}
                 </p>
 
+                <ul
+                  v-if="entryNextTimeNotes(entry.id).length > 0"
+                  class="history-ntn-list"
+                >
+                  <li
+                    v-for="ntn in entryNextTimeNotes(entry.id)"
+                    :key="ntn.id"
+                    class="history-ntn-item"
+                  >
+                    Fürs nächste Mal ({{ ntn.scope === 'personal' ? 'persönlich' : 'Familie' }}): {{ ntn.note_text }}
+                  </li>
+                </ul>
+
                 <div
                   v-if="entryConsumptions(entry.id).length > 0"
                   class="history-consumption-summary"
@@ -1077,6 +1103,7 @@ import type { MealTypeWithSlots } from '../services/meal-config-types';
 import type { PantryItem, StorageLocation } from '../services/pantry-repository';
 import type { RecipeCategoryRecord } from '../services/recipe-category-types';
 import type { Recipe } from '../services/recipe-repository';
+import type { RecipeNextTimeNote } from '../services/recipe-next-time-notes-repository';
 import {
   buildCategoryLookupMap,
   getRecipeCategoryDisplayLabel,
@@ -1094,6 +1121,7 @@ const props = defineProps<{
   recipes: ReadonlyArray<Recipe>;
   familyMembers: ReadonlyArray<FamilyMember>;
   consumptionsByEventId?: Record<string, CookingPantryConsumptionRecord[]>;
+  nextTimeNotesByEventId?: Record<string, RecipeNextTimeNote[]>;
   pantryItems?: ReadonlyArray<PantryItem>;
   storageLocations?: ReadonlyArray<StorageLocation>;
   pantryCookingSettings?: PantryCookingDeductionSettings;
@@ -1292,6 +1320,10 @@ function setManualMapping(
     };
     emit('update:manualHistoryMappings', next);
   }
+}
+
+function entryNextTimeNotes(eventId: string): RecipeNextTimeNote[] {
+  return props.nextTimeNotesByEventId?.[eventId] ?? [];
 }
 
 function entryConsumptions(eventId: string): CookingPantryConsumptionRecord[] {
@@ -2005,6 +2037,25 @@ function formatEntryMealLabel(entry: CookingHistoryEntry): string {
   font-size: var(--text-sm);
   line-height: 1.4;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.history-ntn-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.history-ntn-item {
+  padding: 5px 8px;
+  border-left: 3px solid var(--color-primary-border);
+  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+  background: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+  font-size: var(--text-xs);
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 </style>
